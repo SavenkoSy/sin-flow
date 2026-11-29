@@ -35,3 +35,9 @@ board	*	cheap	low
 review-poster	*	mid	low
 learning-reader	*	mid	medium
 learning-consolidator	*	strong	high
+qa-scope	*	mid	medium
+qa-designer	*	strong	high
+qa-executor-api	*	mid	medium
+qa-executor-ui	*	mid	medium
+qa-triage	*	mid	high
+qa-validator	*	strong	high

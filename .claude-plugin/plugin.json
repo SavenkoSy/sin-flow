@@ -1,6 +1,6 @@
 {
   "name": "sin-flow",
-  "description": "Ticket-to-PR flow for a live codebase: setup, sync, ingest, plan, exec, review and learning stages with their agents, hooks and CLIs.",
+  "description": "Ticket-to-PR flow for a live codebase: setup, sync, ingest, plan, exec, qa, review and learning stages with their agents, hooks and CLIs.",
   "author": {
     "name": "SavenkoSy"
   },
@@ -171,6 +171,42 @@
       "type": "string",
       "title": "Note globs",
       "description": "Space-separated globs of agent notes in every repo. The shipper never stages a match. Empty: only the symlink and hash checks against the work folder and the profile key notes.paths."
+    },
+    "hook_plan_ask": {
+      "type": "string",
+      "title": "Rule hook: plan never asks",
+      "description": "Rule hook: the plan stage never asks. log: write each match to the hook log. block: deny the call.",
+      "options": [
+        "off",
+        "log",
+        "block"
+      ],
+      "default": "off"
+    },
+    "hook_impl_suite": {
+      "type": "string",
+      "title": "Rule hook: no whole-project gate in an implementer",
+      "description": "Rule hook: an implementer never runs a whole-project gate command. log: write each match. block: deny the call.",
+      "options": [
+        "off",
+        "log",
+        "block"
+      ],
+      "default": "off"
+    },
+    "outcome_days": {
+      "type": "number",
+      "title": "Outcome window",
+      "description": "Days after a merge in which a commit on the same lines counts as corrective. 0: the column stays na.",
+      "default": 0,
+      "min": 0
+    },
+    "check_repeat": {
+      "type": "number",
+      "title": "Check repeat",
+      "description": "How many PRs of one repo with the same confirmed review kind make a check proposal. 0: never.",
+      "default": 0,
+      "min": 0
     }
   }
 }

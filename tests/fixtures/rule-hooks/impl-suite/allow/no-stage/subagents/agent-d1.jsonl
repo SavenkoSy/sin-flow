@@ -1,0 +1,1 @@
+{"type":"assistant","cwd":"/example/demo-repo","message":{"content":[{"type":"tool_use","id":"allow-2","name":"Bash","input":{"command":"bundle exec rspec","description":"Run a command"}}]}}

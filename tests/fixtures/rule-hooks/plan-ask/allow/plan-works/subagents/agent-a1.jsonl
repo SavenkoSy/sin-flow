@@ -1,0 +1,1 @@
+{"type":"assistant","cwd":"/example/demo-repo","message":{"content":[{"type":"tool_use","id":"allow-3","name":"AskUserQuestion","input":{"questions":[{"question":"Which option do we take?","header":"Option","options":[{"label":"A","description":"first"},{"label":"B","description":"second"}],"multiSelect":false}]}}]}}

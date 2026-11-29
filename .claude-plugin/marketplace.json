@@ -10,7 +10,7 @@
     {
       "name": "sin-flow",
       "source": "./",
-      "description": "Ticket-to-PR flow for a live codebase: setup, sync, ingest, plan, exec, review and learning stages with their agents, hooks and CLIs."
+      "description": "Ticket-to-PR flow for a live codebase: setup, sync, ingest, plan, exec, qa, review and learning stages with their agents, hooks and CLIs."
     }
   ]
 }

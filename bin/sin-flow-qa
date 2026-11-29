@@ -1,0 +1,437 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+BIN="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+FLOW_HOME="${FLOW_HOME:-$HOME/.claude/sin-flow}"
+HUMAN_PATHS="$BIN/../examples/human-paths.tsv"
+CONDITIONS_HEADER=$'id\tround\tsource\tsurface\tstatement\texpected\toracle\tL\tI\trpn\ttier\trun'
+SCOPE_LINES=('# QA scope:' 'ticket:' 'pr:' 'merge:' 'surfaces:' '## Acceptance criteria' '## Changed' '## Features' '## Known bugs' '## Rulings' '## Open')
+
+usage() {
+  cat >&2 <<'EOF'
+usage: sin-flow-qa live <key> <merge sha> [<checkout>]
+       sin-flow-qa scope <qa dir>
+       sin-flow-qa size <qa dir> <key>
+       sin-flow-qa conditions <qa dir>
+       sin-flow-qa verdict <qa dir> <round> <key> <id> <pr url>
+       sin-flow-qa wait <key> <id> <merge sha> <pr url>
+       sin-flow-qa waiting <key>
+       sin-flow-qa done <key> <id>
+EOF
+  exit 2
+}
+
+bad() { echo "sin-flow-qa: $*" >&2; exit 2; }
+
+field() { sin-flow-profile "$1" get "$2" 2>/dev/null || true; }
+
+same_subject() {
+  local slug=$1 merge=$2 live=$3 want lines page
+  want=$(gh api "repos/$slug/commits/$merge" --jq '.commit.message | split("\n")[0]' 2>/dev/null)
+  [[ $want =~ \(#[0-9]+\)$ ]] || return 1
+  for page in 1 2 3; do
+    lines=$(gh api "repos/$slug/commits?sha=$live&per_page=100&page=$page" --jq '.[].commit.message | split("\n")[0]' 2>/dev/null)
+    [ -n "$lines" ] || return 1
+    if grep -qxF -- "$want" <<<"$lines"; then return 0; fi
+    [ "$(wc -l <<<"$lines")" -ge 100 ] || return 1
+  done
+  return 1
+}
+
+live_by_cmd() {
+  local cmd=$1 merge=$2 checkout=$3 slug=$4 match=$5 live
+  live=$(bash -c "$cmd" 2>/dev/null | tr -s '[:space:]' '\n' | grep -E '^[0-9a-f]{7,40}$' | tail -1)
+  [ -n "$live" ] || { why="qa.live_cmd printed no SHA"; return 1; }
+  git -C "$checkout" cat-file -e "$live^{commit}" 2>/dev/null || git -C "$checkout" fetch -q origin 2>/dev/null
+  if git -C "$checkout" merge-base --is-ancestor "$merge" "$live" 2>/dev/null; then
+    echo "LIVE $live via qa.live_cmd"
+    return 0
+  fi
+  if [ "$match" = subject ] && same_subject "$slug" "$merge" "$live"; then
+    echo "LIVE $live via subject"
+    return 0
+  fi
+  why="live commit $live does not hold $merge"
+  return 1
+}
+
+live_by_environment() {
+  local slug=$1 name=$2 merge=$3 match=$4 id sha state rel
+  while IFS=$'\t' read -r id sha; do
+    [ -n "$id" ] || continue
+    state=$(gh api "repos/$slug/deployments/$id/statuses" --jq '.[0].state' 2>/dev/null)
+    [ "$state" = success ] || continue
+    case "$sha" in "$merge"*) rel=identical ;; *) rel=$(gh api "repos/$slug/compare/$merge...$sha" --jq .status 2>/dev/null) ;; esac
+    case "$rel" in
+      ahead|identical) echo "LIVE $sha via qa.environment"; return 0 ;;
+    esac
+    if [ "$match" = subject ] && same_subject "$slug" "$merge" "$sha"; then
+      echo "LIVE $sha via subject"
+      return 0
+    fi
+  done < <(gh api "repos/$slug/deployments?environment=$name" --jq '.[] | [.id, .sha] | @tsv' 2>/dev/null)
+  why="no successful deployment of $merge on $name"
+  return 1
+}
+
+live_by_runs() {
+  local slug=$1 merge=$2 runs
+  runs=$(gh api "repos/$slug/actions/runs?head_sha=$merge" --jq '.workflow_runs[] | [.status, .conclusion] | @tsv' 2>/dev/null)
+  [ -n "$runs" ] || { why="no workflow run on $merge"; return 1; }
+  if awk -F'\t' '$1 != "completed" || $2 != "success" { bad = 1 } END { exit bad }' <<<"$runs"; then
+    echo "LIVE $merge via ci.after_merge"
+    return 0
+  fi
+  why="a workflow run on $merge did not end in success"
+  return 1
+}
+
+cmd_live() {
+  local key=$1 merge=$2 checkout=${3:-$PWD} cmd name ci slug match wait pause tries n=0
+  cmd=$(field "$key" qa.live_cmd)
+  name=$(field "$key" qa.environment)
+  ci=$(field "$key" ci.after_merge)
+  [ "$ci" = on ] || ci=""
+  if [ -z "$cmd$name$ci" ]; then
+    echo "NOT DEPLOYED: no live route in the profile"
+    return 4
+  fi
+  slug=$(field "$key" repo.slug)
+  match=subject
+  wait=$(field "$key" qa.live_wait)
+  [ -n "$wait" ] || { [ "$(field "$key" qa.check)" = manual ] && wait=0; }
+  pause=${FLOW_QA_POLL:-60}
+  tries=$(( ${wait:-30} * 60 / (pause > 0 ? pause : 1) ))
+  why="no answer"
+  while :; do
+    if [ -n "$cmd" ] && live_by_cmd "$cmd" "$merge" "$checkout" "$slug" "$match"; then return 0; fi
+    if [ -n "$name" ] && live_by_environment "$slug" "$name" "$merge" "$match"; then return 0; fi
+    if [ -n "$ci" ] && live_by_runs "$slug" "$merge"; then return 0; fi
+    n=$((n + 1))
+    [ "$n" -lt "$tries" ] || break
+    sleep "$pause"
+  done
+  echo "NOT DEPLOYED: $why"
+  return 4
+}
+
+cmd_scope() {
+  local qa=$1 scope="$1/scope.md" ticket="$1/ticket.md" problems line
+  [ -f "$scope" ] || { echo "SCOPE no scope.md"; return 1; }
+  [ -s "$ticket" ] || { echo "SCOPE no ticket.md"; return 1; }
+  problems=$(
+    for line in "${SCOPE_LINES[@]}"; do
+      grep -q "^$line" "$scope" || echo "SCOPE no line: $line"
+    done
+    awk '
+      function flat(s) { gsub(/[[:space:]]+/, " ", s); sub(/^ /, "", s); sub(/ $/, "", s); return s }
+      FNR == NR { ticket = ticket " " $0; next }
+      FNR == 1 { ticket = flat(ticket) }
+      /^## / { changed = ($0 == "## Changed"); next }
+      changed && $0 != "" {
+        cells = split($0, cell, / \| /)
+        if (cells != 4 || cell[3] !~ /^[0-9]+$/) print "SCOPE Changed row is not <path> | <surface> | <commits 30d> | <phrase>: " $0
+      }
+      /^AC[0-9]+:/ {
+        id = $0; sub(/:.*/, "", id)
+        text = $0; sub(/^AC[0-9]+:/, "", text); text = flat(text)
+        if (text == "") print "SCOPE " id ": empty"
+        else if (!index(ticket, text)) print "SCOPE " id ": not word for word in ticket.md"
+      }' "$ticket" "$scope"
+  )
+  grep -qE '^AC[0-9]+:' "$scope" || problems="${problems:+$problems$'\n'}SCOPE no AC line"
+  if [ -n "$problems" ]; then
+    printf '%s\n' "$problems"
+    return 1
+  fi
+  echo "SCOPE ok: $(grep -cE '^AC[0-9]+:' "$scope") AC"
+}
+
+critical_globs() {
+  local key=$1 list
+  list=$(field "$key" qa.critical_paths)
+  [ -n "$list" ] || list=$(field "$key" merge.human_paths)
+  if [[ $list == \[* ]]; then
+    jq -er '.[]' <<<"$list" 2>/dev/null || return 1
+  elif [ -n "$list" ]; then
+    tr ',' '\n' <<<"$list" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' | grep -v '^$' || return 1
+  elif [ -f "$HUMAN_PATHS" ]; then
+    awk -F'\t' '$1 == "human" { print $3 }' "$HUMAN_PATHS"
+  fi
+}
+
+cmd_size() {
+  local qa=$1 key=$2 pattern files surfaces globs hit reasons=""
+  [ -f "$qa/files.txt" ] || bad "no files.txt in $qa"
+  [ -f "$qa/scope.md" ] || bad "no scope.md in $qa"
+  pattern=$(sed -n "s/^TEST_PATH='\(.*\)'$/\1/p" "$BIN/sin-flow-gate")
+  [ -n "$pattern" ] || bad "no TEST_PATH in sin-flow-gate"
+  files=$(grep -v '^[[:space:]]*$' "$qa/files.txt" | grep -cvE "$pattern")
+  surfaces=$(sed -n 's/^surfaces://p' "$qa/scope.md" | head -1 | wc -w | tr -d ' ')
+  globs=$(critical_globs "$key") || bad "the critical path list of $key is not a JSON list or a comma list"
+  hit=$(GLOBS="$globs" awk '
+    function g2r(g,    bare, rooted) {
+      g = tolower(g)
+      sub(/^\.\//, "", g)
+      rooted = sub(/^\//, "", g)
+      while (sub(/^\*\*\//, "", g)) rooted = 0
+      bare = g !~ /\*/
+      gsub(/[.+^$(){}|\\]/, "\\\\&", g)
+      gsub(/\]/, "\001", g)
+      gsub(/\[/, "[[]", g)
+      gsub(/\001/, "[]]", g)
+      gsub(/\*+/, ".*", g)
+      gsub(/\?/, ".", g)
+      return "^" (rooted ? "" : "(.*/)?") g (bare ? "(/.*)?" : "") "$"
+    }
+    BEGIN { n = split(ENVIRON["GLOBS"], glob, "\n"); for (i = 1; i <= n; i++) if (glob[i] != "") re[++m] = g2r(glob[i]) }
+    { for (i = 1; i <= m; i++) if (tolower($0) ~ re[i]) { print; exit } }' "$qa/files.txt")
+  [ "$files" -lt 8 ] || reasons="$files non-test files"
+  [ "$surfaces" -lt 2 ] || reasons="${reasons:+$reasons, }$surfaces surfaces"
+  [ -z "$hit" ] || reasons="${reasons:+$reasons, }critical path $hit"
+  if [ -n "$reasons" ]; then echo "GAP yes: $reasons"; else echo "GAP no"; fi
+}
+
+cmd_conditions() {
+  local file="$1/conditions.tsv" out
+  [ -f "$file" ] || { echo "CONDITIONS no conditions.tsv"; return 1; }
+  out=$(awk -F'\t' -v header="$CONDITIONS_HEADER" -v zero_ok="${2:-0}" '
+    function problem(text) { print "CONDITIONS " text; failed = 1 }
+    NR == 1 { if ($0 != header) problem("line 1: the header is not: " header); next }
+    $0 == "" { next }
+    {
+      rows++
+      if (NF != 12) { problem($1 ": " NF " columns, not 12"); next }
+      if ($8 !~ /^[1-5]$/ || $9 !~ /^[1-5]$/) { problem($1 ": L and I are not 1 to 5"); next }
+      if ($10 != $8 * $9) problem($1 ": rpn " $10 " is not L × I = " $8 * $9)
+      want = $8 * $9 >= 15 ? "P0" : $8 * $9 >= 8 ? "P1" : "P2"
+      if ($11 != want) problem($1 ": tier " $11 " is not " want)
+      if (want != "P2" && $12 != "yes") problem($1 ": a " want " row has run " $12 ", not yes")
+      if ($12 != "yes" && $12 != "deferred") problem($1 ": run is " $12 ", not yes or deferred")
+      if ($7 !~ /^(AC[0-9]+|map:.+)$/) problem($1 ": oracle " $7 " is not AC<n> or map:<name>")
+      tier[want]++
+      if ($12 == "yes") run++
+    }
+    END {
+      if (!run && !zero_ok) problem("zero rows with run yes")
+      if (run >= 5 && tier["P0"] * 100 > rows * 40) problem("impact too high: " tier["P0"] " of " rows " rows are P0")
+      if (!failed) printf "CONDITIONS ok: P0 %d P1 %d P2 %d\n", tier["P0"], tier["P1"], tier["P2"]
+      exit failed
+    }' "$file")
+  local status=$?
+  printf '%s\n' "$out"
+  return $status
+}
+
+evidence_ok() {
+  local r=$1 f id status ev p
+  for f in "$r"/results-*.tsv; do
+    [ -f "$f" ] || continue
+    while IFS= read -r line; do
+      id=$(cut -f1 <<<"$line"); status=$(cut -f2 <<<"$line"); ev=$(cut -f3 <<<"$line")
+      [ "$status" = pass ] && [ -n "$ev" ] || continue
+      case "$ev" in
+        /*|*..*) continue ;;
+        evidence/*) p="$r/$ev" ;;
+        *) p="$r/evidence/$ev" ;;
+      esac
+      if [ -f "$p" ] && [ -s "$p" ]; then echo "$id"; fi
+    done <"$f"
+  done
+}
+
+guard_lines() {
+  awk -F'\t' '
+    FNR == 1 { next }
+    FNR == NR { order[++n] = $1; statement[$1] = $5; expected[$1] = $6; oracle[$1] = $7; l[$1] = $8; i[$1] = $9; run[$1] = $12; next }
+    { now[$1] = 1; s[$1] = $5; e[$1] = $6; o[$1] = $7; nl[$1] = $8; ni[$1] = $9; nr[$1] = $12 }
+    END {
+      for (k = 1; k <= n; k++) {
+        id = order[k]
+        if (!(id in now)) { print "GUARD: " id " row present → removed"; continue }
+        if (s[id] != statement[id]) print "GUARD: " id " statement " statement[id] " → " s[id]
+        if (e[id] != expected[id]) print "GUARD: " id " expected " expected[id] " → " e[id]
+        if (o[id] != oracle[id]) print "GUARD: " id " oracle " oracle[id] " → " o[id]
+        if (nl[id] + 0 < l[id] + 0) print "GUARD: " id " L " l[id] " → " nl[id]
+        if (ni[id] + 0 < i[id] + 0) print "GUARD: " id " I " i[id] " → " ni[id]
+        if (run[id] == "yes" && nr[id] != "yes") print "GUARD: " id " run " run[id] " → " nr[id]
+      }
+    }' "$1" "$2"
+}
+
+cmd_verdict() {
+  local qa=$1 round=$2 key=$3 id=$4 pr=$5 r profile today merge scratch stats verdict status first name guards=0
+  [[ $round =~ ^[1-9][0-9]*$ ]] || bad "round is not a number: $round"
+  [ -f "$qa/conditions.tsv" ] || bad "no conditions.tsv in $qa"
+  r="$qa/r$round"
+  today=$(date +%F)
+  merge=$(sed -n 's/^merge:[[:space:]]*//p' "$qa/scope.md" 2>/dev/null | head -1)
+  [ -f "$qa/live.txt" ] || bad "no live.txt in $qa"
+  if grep -q '^NOT DEPLOYED' "$qa/live.txt" 2>/dev/null; then
+    mkdir -p "$r"
+    first="QA NOT DEPLOYED · round $round · P0 0/0 · P1 0/0 · blocked 0 · bugs 0"
+    { echo "$first"; head -1 "$qa/live.txt"; } >"$r/verdict.md"
+    log_row "$today" "$key" "$id" "$pr" "$merge" "$round" "NOT DEPLOYED" 0/0 0/0 0 0
+    echo "$first"
+    return 4
+  fi
+  [ -n "$merge" ] || bad "no merge value in $qa/scope.md"
+  merge=$(awk '/^LIVE / { print $2; exit }' "$qa/live.txt")
+  [ -n "$merge" ] || bad "no LIVE line in $qa/live.txt"
+  cmd_conditions "$qa" 1 >"$qa/conditions.problems" || { cat "$qa/conditions.problems" >&2; rm -f "$qa/conditions.problems"; exit 2; }
+  rm -f "$qa/conditions.problems"
+  profile=$(sin-flow-profile "$key" dir 2>/dev/null) || bad "no profile: $key"
+  mkdir -p "$r" "$profile/qa"
+  cp "$qa/conditions.tsv" "$r/conditions.tsv"
+  scratch=$(mktemp -d)
+  evidence_ok "$r" >"$scratch/evidence"
+  : >"$scratch/guard"
+  if [ "$round" -gt 1 ]; then
+    if [ -f "$qa/r$((round - 1))/conditions.tsv" ]; then
+      guard_lines "$qa/r$((round - 1))/conditions.tsv" "$r/conditions.tsv" >"$scratch/guard"
+    else
+      echo "GUARD: - snapshot r$((round - 1))/conditions.tsv → absent" >"$scratch/guard"
+    fi
+  fi
+  guards=$(wc -l <"$scratch/guard" | tr -d ' ')
+  for name in triage.tsv validated.tsv results-api.tsv results-ui.tsv; do
+    [ -f "$r/$name" ] && cp "$r/$name" "$scratch/$name" || : >"$scratch/$name"
+  done
+  stats=$(awk -F'\t' -v today="$today" -v ticket="$id" -v r="$r" \
+    -v rows_out="$scratch/rows" -v bugs_out="$scratch/bugs" -v found_out="$scratch/found" -v rulings_out="$scratch/rulings" '
+    function cell(s) { gsub(/\|/, "/", s); return s }
+    function settle(id, tier, surface,    status, class, note, bug) {
+      class = ""
+      if (!(id in res)) { status = "blocked"; note = "not run" }
+      else { status = res[id]; note = resnote[id] }
+      if (status == "pass") { if (!(id in proof)) { status = "blocked"; note = "no evidence" } }
+      else if (status == "fail") {
+        class = kind[id]; bug = bugof[id]
+        if (class == "") { status = "blocked"; note = "not triaged" }
+        else if (class == "environment") { status = "blocked"; note = "environment: " why[id] }
+        else if (class == "app-change" && why[id] == "") { status = "blocked"; note = "app-change with no reason" }
+        else if (class == "app-change") {
+          status = "ruled"; note = why[id]
+          print today "\t" ticket "\t" text[id] "\t" why[id] >> rulings_out
+        }
+        else if (repro[bug] == "yes") {
+          if (!(bug in ids)) { bugs[++bugn] = bug; first[bug] = id }
+          ids[bug] = (bug in ids) ? ids[bug] "," id : id
+        }
+        else if (repro[bug] == "no") { status = "blocked"; note = "not reproduced" }
+        else { status = "blocked"; note = "not validated" }
+      }
+      else if (status != "blocked" && status != "pass") { note = "status " status; status = "blocked" }
+      else if (status == "blocked" && note == "") note = "no reason"
+      if (tier == "P0" || tier == "P1") { total[tier]++; if (status == "pass") passed[tier]++ }
+      if (status == "blocked") blocked++
+      ran++
+      print "| " id " | " tier " | " surface " | " status " | " class " | " cell(ev[id]) " | " cell(note) " |" >> rows_out
+    }
+    FILENAME ~ /\/evidence$/ { proof[$1] = 1; next }
+    FILENAME ~ /\/triage\.tsv$/ { if ($1 != "id") { kind[$1] = $2; why[$1] = $3; bugof[$1] = $4 } next }
+    FILENAME ~ /\/validated\.tsv$/ { if ($1 != "bug") repro[$1] = $2; next }
+    FILENAME ~ /\/results-[a-z]+\.tsv$/ {
+      if ($1 == "id" || $1 == "") next
+      if (!($1 in res)) seen[++seenn] = $1
+      res[$1] = $2; ev[$1] = $3; resnote[$1] = $4
+      next
+    }
+    FNR == 1 { next }
+    $1 == "" { next }
+    {
+      known[$1] = 1; text[$1] = $5; where[$1] = $4
+      if ($12 == "yes") settle($1, $11, $4); else deferred++
+    }
+    END {
+      for (k = 1; k <= seenn; k++) if (!(seen[k] in known)) { where[seen[k]] = "ui"; text[seen[k]] = resnote[seen[k]]; settle(seen[k], "-", "ui") }
+      for (k = 1; k <= bugn; k++) {
+        b = bugs[k]
+        print "BUG: " b " " ids[b] " " r "/bugs/" b ".md" >> bugs_out
+        print today "\t" ticket "\t" b "\t" where[first[b]] "\t" text[first[b]] "\t" r "/bugs/" b ".md" >> found_out
+      }
+      printf "%d %d %d %d %d %d %d %d\n", passed["P0"], total["P0"], passed["P1"], total["P1"], blocked, bugn, deferred, ran
+    }' "$scratch/evidence" "$scratch/triage.tsv" "$scratch/validated.tsv" "$scratch/results-api.tsv" "$scratch/results-ui.tsv" "$r/conditions.tsv")
+  read -r p0 n0 p1 n1 blocked bugs deferred ran <<<"$stats"
+  if [ "$bugs" -gt 0 ]; then verdict=FAIL; status=1
+  elif [ "$blocked" -gt 0 ] || [ "$guards" -gt 0 ] || [ "$ran" -eq 0 ]; then verdict=PARTIAL; status=3
+  else verdict=PASS; status=0
+  fi
+  first="QA $verdict · round $round · P0 $p0/$n0 · P1 $p1/$n1 · blocked $blocked · bugs $bugs"
+  {
+    echo "$first"
+    echo "| id | tier | surface | status | class | evidence | note |"
+    echo "|---|---|---|---|---|---|---|"
+    cat "$scratch/rows" 2>/dev/null
+    [ "$ran" -gt 0 ] || echo "NOTE: no condition ran"
+    cat "$scratch/bugs" 2>/dev/null
+    cat "$scratch/guard"
+    echo "DEFERRED: $deferred P2"
+  } >"$r/verdict.md"
+  append_new "$profile/qa/bugs.tsv" $'date\tid\tbug\tsurface\tstatement\tpath' "$scratch/found"
+  append_new "$profile/qa/rulings.tsv" $'date\tid\tstatement\treason' "$scratch/rulings"
+  log_row "$today" "$key" "$id" "$pr" "$merge" "$round" "$verdict" "$p0/$n0" "$p1/$n1" "$blocked" "$bugs"
+  rm -rf "$scratch"
+  echo "$first"
+  return $status
+}
+
+append_new() {
+  local file=$1 header=$2 rows=$3 line
+  [ -s "$rows" ] || return 0
+  [ -f "$file" ] || printf '%s\n' "$header" >"$file"
+  while IFS= read -r line; do
+    grep -qxF -- "$line" "$file" || printf '%s\n' "$line" >>"$file"
+  done <"$rows"
+}
+
+log_row() {
+  local log="$FLOW_HOME/qa.tsv" IFS=$'\t'
+  mkdir -p "$FLOW_HOME"
+  [ -f "$log" ] || printf '%s\n' $'date\tkey\tid\tpr\tmerge\tround\tverdict\tp0\tp1\tblocked\tbugs' >"$log"
+  printf '%s\n' "$*" >>"$log"
+}
+
+waiting_file() { echo "$FLOW_HOME/work/$1/qa-waiting.tsv"; }
+
+drop_row() {
+  local file=$1 id=$2 rest
+  [ -f "$file" ] || return 0
+  rest=$(awk -F'\t' -v id="$id" '$1 != id' "$file")
+  if [ -n "$rest" ]; then printf '%s\n' "$rest" >"$file"; else rm -f "$file"; fi
+}
+
+cmd_wait() {
+  local key=$1 id=$2 sha=$3 pr=$4 file arg
+  for arg in "$key" "$id" "$sha" "$pr"; do
+    case "$arg" in ''|*[[:space:]]*) bad "an empty value or a value with a space: '$arg'" ;; esac
+  done
+  case "$key" in */*|.*) bad "not a profile key: $key" ;; esac
+  file=$(waiting_file "$key")
+  mkdir -p "$(dirname "$file")"
+  drop_row "$file" "$id"
+  printf '%s\t%s\t%s\t%s\n' "$id" "$sha" "$pr" "$(date +%F)" >>"$file"
+}
+
+cmd_waiting() {
+  local file
+  file=$(waiting_file "$1")
+  [ ! -f "$file" ] || cat "$file"
+}
+
+cmd_done() { drop_row "$(waiting_file "$1")" "$2"; }
+
+[ $# -ge 1 ] || usage
+mode=$1
+shift
+case "$mode" in
+  live) [ $# -eq 2 ] || [ $# -eq 3 ] || usage; cmd_live "$@" ;;
+  scope) [ $# -eq 1 ] || usage; cmd_scope "$1" ;;
+  size) [ $# -eq 2 ] || usage; cmd_size "$@" ;;
+  conditions) [ $# -eq 1 ] || usage; cmd_conditions "$1" ;;
+  verdict) [ $# -eq 5 ] || usage; cmd_verdict "$@" ;;
+  wait) [ $# -eq 4 ] || usage; cmd_wait "$@" ;;
+  waiting) [ $# -eq 1 ] || usage; cmd_waiting "$1" ;;
+  done) [ $# -eq 2 ] || usage; cmd_done "$@" ;;
+  *) usage ;;
+esac

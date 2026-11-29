@@ -337,6 +337,14 @@ validate_key() {
   done
   v=$(field_in "$f" tracker.stale_days) || true
   case "$v" in ""|[1-9]|[1-9][0-9]) ;; *) errs+=("tracker.stale_days '$v' is not a number from 1 to 99") ;; esac
+  v=$(field_in "$f" qa.check) || true
+  case "$v" in ""|on|off|manual) ;; *) errs+=("qa.check '$v' is not on, off or manual") ;; esac
+  v=$(field_in "$f" merge.auto) || true
+  case "$v" in ""|off|shadow|on) ;; *) errs+=("merge.auto '$v' is not off, shadow or on") ;; esac
+  v=$(field_in "$f" qa.live_wait) || true
+  case "$v" in ""|[1-9]|[1-9][0-9]|[1-9][0-9][0-9]) ;; *) errs+=("qa.live_wait '$v' is not a number from 1 to 999") ;; esac
+  v=$(field_in "$f" qa.map) || true
+  case "$v" in ""|on|/*|"~"/*) ;; *) errs+=("qa.map '$v' is not on, an absolute path or a ~ path") ;; esac
   v=$(field_in "$f" group_by) || true
   case "$v" in ""|epic|milestone|priority|label|rules|field:?*) ;; *) errs+=("group_by '$v' is not one of epic, milestone, priority, label, rules, field:<name>") ;; esac
   v=$(field_in "$f" tracker.adapter) || true

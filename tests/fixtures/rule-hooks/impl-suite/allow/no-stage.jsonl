@@ -1,0 +1,2 @@
+{"type":"user","cwd":"/example/demo-repo","message":{"content":"Run the tests of the project."}}
+{"type":"assistant","cwd":"/example/demo-repo","message":{"content":[{"type":"tool_use","id":"allow-1","name":"Agent","input":{"description":"Do one task","prompt":"Read the brief and do the task.","subagent_type":"sin-flow:implementer"}}]}}

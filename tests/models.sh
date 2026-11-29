@@ -84,6 +84,12 @@ board * haiku low
 review-poster * sonnet low
 learning-reader * sonnet medium
 learning-consolidator * opus high
+qa-scope * sonnet medium
+qa-designer * opus high
+qa-executor-api * sonnet medium
+qa-executor-ui * sonnet medium
+qa-triage * sonnet high
+qa-validator * opus high
 TABLE
 
 expect_eq "each default role is in the table" "" "$(cut -f1 "$root/examples/models.tsv" | sed 1d | sort -u | while read -r r; do grep -q "^$r " "$0" || echo "$r"; done)"
