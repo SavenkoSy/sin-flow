@@ -28,7 +28,7 @@ field() { sin-flow-profile "$1" get "$2" 2>/dev/null || true; }
 same_subject() {
   local slug=$1 merge=$2 live=$3 want lines page
   want=$(gh api "repos/$slug/commits/$merge" --jq '.commit.message | split("\n")[0]' 2>/dev/null)
-  [ -n "$want" ] || return 1
+  [[ $want =~ \(#[0-9]+\)$ ]] || return 1
   for page in 1 2 3; do
     lines=$(gh api "repos/$slug/commits?sha=$live&per_page=100&page=$page" --jq '.[].commit.message | split("\n")[0]' 2>/dev/null)
     [ -n "$lines" ] || return 1
@@ -97,8 +97,9 @@ cmd_live() {
     return 4
   fi
   slug=$(field "$key" repo.slug)
-  match=$(field "$key" qa.live_match)
+  match=subject
   wait=$(field "$key" qa.live_wait)
+  [ -n "$wait" ] || { [ "$(field "$key" qa.check)" = manual ] && wait=0; }
   pause=${FLOW_QA_POLL:-60}
   tries=$(( ${wait:-30} * 60 / (pause > 0 ? pause : 1) ))
   why="no answer"
