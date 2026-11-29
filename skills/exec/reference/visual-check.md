@@ -129,7 +129,7 @@ sign-in URL that the measure doc names for that host, and when it names none, th
   one `SHOT:` line for each item with a `FAIL` and a screenshot (an item that fails `signs in`, or fails `opens` after two
   `goto` errors, has none). No `ui.sweep` → no sweep. Ledger `Sweep: <green | red | blocked>`.
 - Merge check: the merged diff changed a rendered surface, and the profile sets `ui.after_merge` or the ledger says
-  `blocked`, `red` or has a `SKIP`. The same check as before the merge, through the profile's sign-in route.
+  `blocked`, `red` or has a `SKIP`. The same check as before the merge, through the profile's sign-in route. With `qa.check: on` the QA check does this job when its conditions hold a `ui` row. Otherwise this bullet runs as before.
 
 A `FAIL` of either job → a fix PR at once, from a one-block plan that names each failing item, in this same workspace
 in a new tab: the § Hand-off command of the exec skill with `--cwd <this checkout>`. The new exec switches to the

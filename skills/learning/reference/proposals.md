@@ -55,7 +55,8 @@ One proposal for each numbered entry, each with:
 - **target**: a `file:line` in `${CLAUDE_PLUGIN_ROOT}/skills/<stage>/SKILL.md`,
   `${CLAUDE_PLUGIN_ROOT}/agents/<name>.md` or `${CLAUDE_PLUGIN_ROOT}/skills/review/reference/lenses/<lens>.md`, a hook
   path, `${CLAUDE_PLUGIN_ROOT}/bin/…`, `~/.claude/sin-flow/profiles/<key>/profile.md`, a plugin option by its key,
-  or the user's copy of an `examples/` script under `~/.claude/sin-flow/`. Never another file.
+  the user's copy of an `examples/` script under `~/.claude/sin-flow/`, or a check seed
+  `~/.claude/sin-flow/work/<key>/check-<slug>/seed.md` by `checks.md`. Never another file.
 - **writers**: every place that writes or repeats the thing the proposal fixes, found by grep, listed. A proposal
   that changes fewer than all of them says which it leaves and why.
 - **now**: the current text, verbatim, 6 lines or fewer. **proposed**: the replacement, verbatim.

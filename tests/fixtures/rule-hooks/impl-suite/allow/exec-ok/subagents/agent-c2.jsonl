@@ -1,0 +1,2 @@
+{"type":"assistant","cwd":"/example/demo-repo","message":{"content":[{"type":"tool_use","id":"allow-8","name":"Bash","input":{"command":"bundle exec rspec","description":"Run a command"}}]}}
+{"type":"assistant","cwd":"/example/demo-repo","message":{"content":[{"type":"tool_use","id":"allow-9","name":"Bash","input":{"command":"cd app && bundle exec rubocop","description":"Run a command"}}]}}

@@ -63,4 +63,5 @@ jq -r '.userConfig | to_entries[] | "\(.key)\t\(.value.default // "")\t\(.value.
 | `reference/gates.md` | how to name the gates from the CI and lefthook files |
 | `reference/check.md` | `sin-flow-check`, how to read its rows, the session checks, the output block |
 | `reference/add.md` | the credential file, the harmless call for each provider, the profile keys of a source |
+| `reference/feature-map.md` | the first feature map, when the profile sets `qa.map` |
 | `reference/user-scripts.md` | "Your own scripts": the contract of each script of the user. Other stages cite it |

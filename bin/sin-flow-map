@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+header='| feature | behaviour | roles | entry | globs | tickets | updated |'
+title='# Feature map'
+
+usage() {
+  cat >&2 <<'USAGE'
+usage: sin-flow-map path <key>
+       sin-flow-map init <file>
+       sin-flow-map check <file> <checkout>
+       sin-flow-map touch <file> <files.txt>
+USAGE
+  exit 2
+}
+
+trim() { sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'; }
+
+rows() {
+  awk 'BEGIN { seen = 0 }
+    /^\|/ {
+      if (!seen) { seen = 1; next }
+      line = $0
+      gsub(/[|:[:space:]-]/, "", line)
+      if (line == "") next
+      print
+    }' "$1"
+}
+
+cells() {
+  local line=${1#|}
+  line=${line%|}
+  awk -v l="$line" 'BEGIN { n = split(l, c, "|"); for (i = 1; i <= n; i++) print c[i] }' | trim
+}
+
+valid_date() {
+  [[ $1 =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || return 1
+  local y=${BASH_REMATCH[0]:0:4} m=${1:5:2} d=${1:8:2}
+  ((10#$m >= 1 && 10#$m <= 12 && 10#$d >= 1)) || return 1
+  local max=31
+  case $((10#$m)) in
+    4|6|9|11) max=30 ;;
+    2) if (((10#$y % 4 == 0 && 10#$y % 100 != 0) || 10#$y % 400 == 0)); then max=29; else max=28; fi ;;
+  esac
+  ((10#$d <= max))
+}
+
+glob_regex() {
+  printf '%s' "$1" | awk '{
+    out = "^"; s = $0; n = length(s); i = 1
+    while (i <= n) {
+      c = substr(s, i, 1)
+      if (c == "*" && substr(s, i, 3) == "**/") { out = out "(.*/)?"; i += 3; continue }
+      if (c == "*" && substr(s, i, 2) == "**") { out = out ".*"; i += 2; continue }
+      if (c == "*") { out = out "[^/]*"; i++; continue }
+      if (c == "?") { out = out "[^/]"; i++; continue }
+      if (index(".+()[]{}^$|\\", c)) { out = out "\\" c; i++; continue }
+      out = out c; i++
+    }
+    print out "$"
+  }'
+}
+
+glob_matches() {
+  local re
+  re=$(glob_regex "$1")
+  grep -Eq -- "$re" "$2"
+}
+
+cmd_path() {
+  [ $# -eq 1 ] || usage
+  local v
+  v=$(sin-flow-profile "$1" get qa.map 2>/dev/null) || exit 1
+  [ -n "$v" ] || exit 1
+  if [ "$v" = on ]; then
+    printf '%s/feature-map.md\n' "$(sin-flow-profile "$1" dir)"
+  else
+    printf '%s\n' "${v/#\~/$HOME}"
+  fi
+}
+
+cmd_init() {
+  [ $# -eq 1 ] || usage
+  [ ! -e "$1" ] || exit 0
+  mkdir -p "$(dirname "$1")"
+  printf '%s\n\n%s\n|---|---|---|---|---|---|---|\n' "$title" "$header" > "$1"
+}
+
+cmd_check() {
+  [ $# -eq 2 ] || usage
+  [ -f "$1" ] || { echo "MAP: no file $1"; exit 1; }
+  local tracked count=0 bad=0 line name
+  tracked=$(mktemp)
+  trap "rm -f '$tracked'" EXIT
+  git -C "$2" ls-files > "$tracked"
+  while IFS= read -r line; do
+    count=$((count + 1))
+    local c=()
+    while IFS= read -r cell; do c+=("$cell"); done < <(cells "$line")
+    name=${c[0]:-?}
+    [ -n "$name" ] || name="row $count"
+    if [ ${#c[@]} -ne 7 ]; then
+      echo "MAP $name: ${#c[@]} cells, need 7"; bad=1; continue
+    fi
+    local i empty=""
+    local labels=(feature behaviour roles entry globs tickets updated)
+    for i in 0 1 2 3 4 5 6; do
+      [ -n "${c[$i]}" ] || empty="$empty ${labels[$i]}"
+    done
+    if [ -n "$empty" ]; then
+      echo "MAP $name: empty cell:${empty}"; bad=1
+    fi
+    if [ -n "${c[6]}" ] && ! valid_date "${c[6]}"; then
+      echo "MAP $name: updated '${c[6]}' is not a date YYYY-MM-DD"; bad=1
+    fi
+    local g
+    for g in ${c[4]}; do
+      glob_matches "$g" "$tracked" || { echo "MAP $name: glob '$g' matches no file"; bad=1; }
+    done
+  done < <(rows "$1")
+  [ "$bad" -eq 0 ] || exit 1
+  echo "MAP ok: $count features"
+}
+
+cmd_touch() {
+  [ $# -eq 2 ] || usage
+  [ -f "$1" ] || exit 1
+  local line c g name
+  while IFS= read -r line; do
+    local c=()
+    while IFS= read -r cell; do c+=("$cell"); done < <(cells "$line")
+    [ ${#c[@]} -eq 7 ] || continue
+    for g in ${c[4]}; do
+      if glob_matches "$g" "$2"; then printf '%s\n' "${c[0]}"; break; fi
+    done
+  done < <(rows "$1")
+}
+
+[ $# -ge 1 ] || usage
+sub=$1
+shift
+case "$sub" in
+  path) cmd_path "$@" ;;
+  init) cmd_init "$@" ;;
+  check) cmd_check "$@" ;;
+  touch) cmd_touch "$@" ;;
+  *) usage ;;
+esac

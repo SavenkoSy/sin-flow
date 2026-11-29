@@ -1,0 +1,2 @@
+{"type":"user","cwd":"/example/no-profile","message":{"content":"<command-name>/sin-flow:plan</command-name><command-args>GH-1</command-args>"}}
+{"type":"assistant","cwd":"/example/no-profile","message":{"content":[{"type":"tool_use","id":"allow-1","name":"AskUserQuestion","input":{"questions":[{"question":"Which option do we take?","header":"Option","options":[{"label":"A","description":"first"},{"label":"B","description":"second"}],"multiSelect":false}]}}]}}

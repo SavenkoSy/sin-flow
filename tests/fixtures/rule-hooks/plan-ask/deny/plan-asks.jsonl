@@ -1,0 +1,3 @@
+{"type":"user","cwd":"/example/demo-repo","message":{"content":"<command-name>/sin-flow:plan</command-name><command-args>GH-1</command-args>"}}
+{"type":"assistant","cwd":"/example/demo-repo","message":{"content":[{"type":"tool_use","id":"allow-1","name":"Bash","input":{"command":"git status","description":"Run a command"}}]}}
+{"type":"assistant","cwd":"/example/demo-repo","message":{"content":[{"type":"tool_use","id":"deny-1","name":"AskUserQuestion","input":{"questions":[{"question":"Which option do we take?","header":"Option","options":[{"label":"A","description":"first"},{"label":"B","description":"second"}],"multiSelect":false}]}}]}}

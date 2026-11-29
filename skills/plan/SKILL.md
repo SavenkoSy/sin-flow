@@ -167,7 +167,7 @@ concurrently. Give each the text you already fetched — never make agents re-fe
   and an explicit instruction to say when the ticket's root cause is wrong;
 - the repo's constraints from its `CLAUDE.md` and the profile's `## Never`; in upstream mode also the files of `upstream.md` § Rules to read;
 - the required reply, ≤ 60 lines with `file:line` and quoted code: verdict; mechanism; exact
-  insertion points and **the existing analogue to copy** (a new pattern is a finding, not a default);
+  insertion points and **the existing analogue to copy** (a new pattern is a finding, not a default), the analogue checked against each `## Never` line, and an analogue that breaks one is a finding, never the pattern to copy;
   new files with full paths; the minimal change as before/after; migration shape if any; a re-verify
   assertion with expected before→after values; tests — which files, what they assert now, what to
   add, what breaks; i18n keys when the repo has locales;
@@ -321,7 +321,7 @@ returns, with `file:line`: every seed unit without a section or a verdicts row; 
 a dependency; every method, constant, keyword or i18n key a `Change` calls but neither creates nor
 finds defined; every file a change touches that is not in its owned row; every value two sections
 state differently; every unit missing `Every copy` or `Every writer`; every claim about existing
-behaviour or data with no `file:line`, query or evidence path behind it. Fix each hit in the plan,
+behaviour or data with no `file:line`, query or evidence path behind it; every analogue that a `Change` copies and that breaks a `## Never` line. Fix each hit in the plan,
 not in the check. Re-mirror if the plan changed.
 
 ## Step 8 — Disposition the no-code tickets, now

@@ -24,12 +24,13 @@ The script reads every value with `sin-flow-profile user <key>`.
 
 ## Session checks
 
-The script cannot do these two. It prints a `?` row for each one. Change that row to `✓` or to a problem row.
+The script cannot do these. It prints a `?` row for each of the first two. Change that row to `✓` or to a problem row.
 
 - **Gates.** Read `gates.md`. Name the gates again from the files on the `gate files:` line. Compare them with the
   stored `gates` lines of `## Inferred`. Changed → a `!` row, fix: `sin-flow-infer --write <key>`, then name the gates.
 - **Sources.** Run each source's preflight/verify, as the profile gives them. Fix: "open the tunnel: <tunnel>".
   A source that is unreachable now (tunnel closed, VPN off, SSO expired) is a `!` row with its human step, never a failure.
+- **Map.** The profile sets `qa.map` → run `sin-flow-map check <map file> <checkout>`. Each `MAP` line is a `!` row, fix: read `feature-map.md`.
 
 ## Fixes
 

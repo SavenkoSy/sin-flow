@@ -14,7 +14,7 @@ Chat with the user in the `chat_language` option (`sin-flow-profile user chat_la
 
 - **Plan**: `~/.claude/sin-flow/work/<key>/<id>/plan.md`. `<key>` and `<id>` are its two parent folders. The plan's folder
   is the **workspace**: `progress.md` (the ledger), `briefs/`, `evidence/`, `pr-body.md`, `gate-*.log`,
-  `final-review*/`, `playwright/`. Nothing of it is ever written inside the repo — agent notes never go into a
+  `final-review*/`, `playwright/`, `qa/`. Nothing of it is ever written inside the repo — agent notes never go into a
   product repo.
 - **Profile**: `sin-flow-profile validate` first, silently. A failure is handled as `/sin-flow:setup` says (no profile → run
   its onboarding here and continue; `gh` not logged in → one line with the fix, stop; a gate that cannot run → stop
@@ -44,6 +44,7 @@ session's and burns it on mechanical work.
 | Final review | `sin-flow:reviewer`, one per lens | `lens-<lens>` | none |
 | Pre-ship reviewer | the profile's `review.preship_agent` | `preship` | none |
 | Visual check | `sin-flow:implementer` | `visual` | none |
+| QA check after the merge | `qa-scope`, `qa-designer`, `qa-executor-api`, `qa-executor-ui`, `qa-triage`, `qa-validator` | the role with the agent's name | none |
 | Gate, commit, push, PR | `sin-flow:shipper` | `shipper` | none |
 | Rebase onto a moved base | `sin-flow:implementer` | `rebase` | none |
 | Hand-off of this session | `sin-flow-handoff --level` | `exec` | the highest `builder:` of the plan |
@@ -87,7 +88,7 @@ The dispatching thread is the most expensive place in the chain when it fills wi
 3. **Read the plan once.** Header, verdicts, waves, Finish line. **`exit: hotfix`** in the header (a one-block plan
    from ingest) is one unit: `## Files` is its ownership, `## Tasks` its brief, `## Verification` its definition of
    done, `## Gates` the `commands` for every `sin-flow:shipper` gate; `builder: mid`, `audit: run`; review depth quick, one
-   round; the rest of this skill applies unchanged. A unit marked `RULING_NEEDED: measure before exec`
+   round; the rest of this skill applies unchanged. A header line `check:` → read `reference/check-unit.md` before the first wave. A header line `qa-of:` → this plan is a QA fix, and `qa-round:` is its round. A unit marked `RULING_NEEDED: measure before exec`
    does not start until the user says «without measuring» — every other unit goes on; say so in one line.
 4. **Base and branch.** Base = the plan header's `base:`, else the profile's base (`repo.base` or `## Inferred`).
    A base that is not ready never stops you: when the plan depends on an unmerged branch or PR, start from that
@@ -287,7 +288,7 @@ merged PRs means team. **Team → the post-PR loop. Solo → the user's review.*
 2. A state the app cannot reach on its own (an empty table a check needs rows in, a role the user must be in) → hand the
    user a console snippet that uses the repo's own write path, never raw inserts; run it only when the user says
    «you run it».
-3. **Wait for the user's verdict.** This is the one place where waiting is correct: shipping was pre-authorized,
+3. **Wait for the user's verdict.** The profile sets `merge.auto` to `shadow` or `on` → read `reference/auto-merge.md` and follow it first. This is the one place where waiting is correct: shipping was pre-authorized,
    judging is the user's. Do not declare the work done, do not start the next plan. The user's findings come back
    **collected, not one at a time**: one implementer (grid role `fix`), the visual check again when a rendered surface changed, then one
    `sin-flow:shipper` gate + `commit` for the batch (a new commit); ledger `Round <k>: complete (<sha>)`.
@@ -303,7 +304,7 @@ merged PRs means team. **Team → the post-PR loop. Solo → the user's review.*
    merges by that method (squash when empty) and prints the merge commit. What it removed (a branch, the worktree) is
    only what its output and the disk show, never what this text or the example says. Ledger
    `Plan <id>: merged <sha>`, `status: merged` in the plan header; one line back; then § After the merge of
-   `reference/visual-check.md` (one `sin-flow:implementer`, grid role `visual`: the route sweep and the merge check). The profile sets `ci.after_merge: on` → watch each workflow run on the merge commit
+   `reference/visual-check.md` (one `sin-flow:implementer`, grid role `visual`: the route sweep and the merge check). The profile sets `qa.check: on` → then read `reference/qa-check.md` and follow it. The profile sets `ci.after_merge: on` → watch each workflow run on the merge commit
    to its end (`gh run list --commit <sha>`, then `gh run watch <id> --exit-status`). A red run → a fix PR at once,
    as § After the merge of that file says for a `FAIL`. No key → no watch. Exit 3 — the PR conflicts with its
    base → the rebase round (`reference/team-loop.md` step 1), then `merge.sh` once more, no question. Any other non-zero exit → paste its
@@ -346,7 +347,7 @@ going. Only four things stop you: an irreversible or destructive operation, a se
 effect outside this checkout that norms say to ask about, a plan so broken every path is a guess. Stopping writes
 `Plan <id>: blocked — <why>` to the ledger and says so in one line.
 
-- A found defect is fixed in this PR — never parked as a follow-up, a separate ticket or a separate PR.
+- A found defect is fixed in this PR — never parked as a follow-up, a separate ticket or a separate PR. With `qa.check: on`, a bug that the QA check finds after the merge gets its own fix PR.
 - A measurement that contradicts the plan → `⚠ CORRECTION` at that place in the plan, and say so.
 - Never start a whole-suite gate while an implementer is live.
 - Hand over paths, not pasted content. Do not delete the workspace.

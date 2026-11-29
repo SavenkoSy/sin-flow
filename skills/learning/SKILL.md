@@ -74,6 +74,10 @@ column, not a separate flow.
    The script also takes a sample of the clean sessions of each stage: a tenth of them, and at least 2. The sample
    grows until flagged plus sampled sessions are a third of the stage. Readers open only these sessions. The
    numbers in `stages.tsv` cover every row.
+
+   **Outcome and kinds.** Run `$S/outcome.sh D/run` before `flag.sh`, then `$S/findings.sh D/run` and
+   `$S/never.sh <key>` for each repo of the run. A row that `findings.sh` prints, or an `enforced: none` line →
+   read `reference/checks.md`.
 5. **Consolidators.** Each stage with 3 or more rows goes to one consolidator, at most 4 in flight. The stage
    `learning` gets none: its rows are the rows of `reference/self.md`. A stage with
    fewer rows, or a stage the user leaves out, is skipped and named in the ledger entry. The brief names the stage,
@@ -131,6 +135,7 @@ that line exists in the transcript.
   profile, read-only. It finds the checkout with `sin-flow-profile <key> get repo.path`. A claim that needs more says
   "not checked" and names the path to check.
 - Never writes to an external system or a product repo except the author-mode plugin PR, and never merges that PR.
+  A check seed in `~/.claude/sin-flow/work/` is the one file that this stage writes for a product repo.
 - Never edits a skill, agent, hook, profile, plugin option or launcher without the user's approval and a backup made
   first. In user mode never edits the flow layer.
 - Never turns on a hook that can deny or stop a session before the live probe named in the proposal has run.

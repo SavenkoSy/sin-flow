@@ -65,6 +65,45 @@ for sw in light status; do
   expect_eq "bad switch $sw" "FAIL p: tracker.write.$sw 'maybe' is not on or off" "$out"
 done
 
+mk p 'merge.auto: maybe'
+run sin-flow-profile validate p
+expect_eq "bad merge.auto rc" 1 "$rc"
+expect_eq "bad merge.auto" "FAIL p: merge.auto 'maybe' is not off, shadow or on" "$out"
+
+for v in off shadow on; do
+  mk p "merge.auto: $v"
+  run sin-flow-profile validate p
+  expect_eq "merge.auto $v" "OK p" "$out"
+done
+
+mk p 'qa.check: on' 'qa.live_wait: 30' 'qa.map: on'
+run sin-flow-profile validate p
+expect_eq "qa keys rc" 0 "$rc"
+expect_eq "qa keys" "OK p" "$out"
+
+mk p 'qa.check: off' 'qa.live_wait: 999' 'qa.map: ~/maps/p.md'
+run sin-flow-profile validate p
+expect_eq "qa.map ~ path" "OK p" "$out"
+
+mk p 'qa.map: /maps/p.md'
+run sin-flow-profile validate p
+expect_eq "qa.map absolute path" "OK p" "$out"
+
+mk p 'qa.check: yes'
+run sin-flow-profile validate p
+expect_eq "bad qa.check" "FAIL p: qa.check 'yes' is not on or off" "$out"
+
+for v in 0 1000 soon; do
+  mk p "qa.live_wait: $v"
+  run sin-flow-profile validate p
+  expect_eq "bad qa.live_wait $v" "FAIL p: qa.live_wait '$v' is not a number from 1 to 999" "$out"
+done
+
+mk p 'qa.map: maps/p.md'
+run sin-flow-profile validate p
+expect_eq "bad qa.map rc" 1 "$rc"
+expect_eq "bad qa.map" "FAIL p: qa.map 'maps/p.md' is not on, an absolute path or a ~ path" "$out"
+
 mk p 'tracker.write.light: off' 'tracker.write.assign: off' 'tracker.write.status: off'
 run sin-flow-profile validate p
 expect_eq "switches off" "OK p" "$out"
@@ -214,6 +253,14 @@ run sin-flow-profile user branch_prefix
 expect_eq "user no default" "" "$out"
 run sin-flow-profile user nope
 expect_eq "user unknown rc" 2 "$rc"
+run sin-flow-profile user hook_plan_ask
+expect_eq "user hook_plan_ask default" off "$out"
+run sin-flow-profile user hook_impl_suite
+expect_eq "user hook_impl_suite default" off "$out"
+run sin-flow-profile user outcome_days
+expect_eq "user outcome_days default" 0 "$out"
+run sin-flow-profile user check_repeat
+expect_eq "user check_repeat default" 0 "$out"
 run sin-flow-profile model strong "$nongit"
 expect_eq "model tier default" opus "$out"
 

@@ -14,6 +14,8 @@ const LOCALE = process.env.FLOW_UI_LOCALE || 'en-US';
 const ROLES = JSON.parse(process.env.FLOW_UI_ROLES || '{}');
 const CONSOLE_ALLOW = process.env.FLOW_UI_CONSOLE_ALLOW ? new RegExp(process.env.FLOW_UI_CONSOLE_ALLOW) : null;
 const ERROR_SCREEN = process.env.FLOW_UI_ERROR_TEXT ? new RegExp(process.env.FLOW_UI_ERROR_TEXT) : null;
+const HTTP_FAIL = process.env.FLOW_UI_HTTP_FAIL === '1';
+const HTTP_ALLOW = process.env.FLOW_UI_HTTP_ALLOW ? new RegExp(process.env.FLOW_UI_HTTP_ALLOW) : null;
 
 function silenceMedia() {
   const proto = HTMLMediaElement.prototype;
@@ -67,6 +69,13 @@ async function run(label, checks, engines = Object.keys(HOSTS)) {
         pageFault(page, `console.error ${message.text().split('\n')[0]}${source ? ` @ ${source}` : ''}`);
       });
       page.on('pageerror', (error) => pageFault(page, `pageerror ${error.message}`));
+      if (!HTTP_FAIL) return;
+      page.on('response', (response) => {
+        const target = new URL(response.url());
+        const line = `${response.status()} ${target.pathname}`;
+        if (response.status() < 400 || target.origin !== new URL(base).origin || HTTP_ALLOW?.test(line)) return;
+        pageFault(page, `http ${line}`);
+      });
     };
     const session = (role) => {
       if (!sessions.has(role)) {

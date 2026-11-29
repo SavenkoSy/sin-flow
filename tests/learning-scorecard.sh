@@ -88,6 +88,17 @@ stage() { awk -F'\t' -v st="$1" -v c="$2" 'NR == 1 { for (i = 1; i <= NF; i++) i
 [ "$(stage exec sessions_n)/$(stage exec no_transcript)/$(stage exec red_final_gates)/$(stage exec prs)/$(stage exec readers)" = 13/1/1/1/3 ] || fail "case 21: exec summary $(stage exec sessions_n)/$(stage exec no_transcript)/$(stage exec red_final_gates)/$(stage exec prs)/$(stage exec readers)"
 [ "$(stage plan zero_user_turn_sessions)/$(stage plan handoffs)/$(stage plan readers)" = 2/2/1 ] || fail "case 22: plan summary"
 
+header=$(head -1 "$out/stages.tsv")
+[ "${header##*readers}" = $'\tcorrected_prs\tcorrected_qa_found' ] || fail "case 30: the header ends with the two outcome columns"
+[ "$(cut -f17 <<<"$header")" = post_pr_defects ] || fail "case 30: post_pr_defects stays column 17"
+[ "$(stage exec corrected_prs)/$(stage exec corrected_qa_found)" = na/na ] || fail "case 31: no outcome file gives na: $(stage exec corrected_prs)/$(stage exec corrected_qa_found)"
+printf 'pr\trepo\tmerged_at\tdays\tcorrected\tcommits\tqa_found\np1\tacme\t-\t14\tyes\tabc\tyes\np2\tacme\t-\t14\tyes\tdef\tno\np3\tacme\t-\t14\tno\t-\tyes\n' > "$out/outcome-new.tsv"
+"$S/flag.sh" "$out" 2026-01-02 >/dev/null
+[ "$(stage exec corrected_prs)/$(stage exec corrected_qa_found)" = 2/3/1 ] || fail "case 32: exec outcome $(stage exec corrected_prs)/$(stage exec corrected_qa_found)"
+[ "$(stage plan corrected_prs)/$(stage plan corrected_qa_found)" = na/na ] || fail "case 32: another stage stays na"
+rm "$out/outcome-new.tsv"
+"$S/flag.sh" "$out" 2026-01-02 >/dev/null
+
 card="$FLOW_LEARNING_DIR/scorecard.tsv"
 printf 'date\told\theader\n' > "$card"
 "$S/scorecard.sh" append "$out" exec=4 >/dev/null
@@ -112,4 +123,4 @@ awk -F'\t' 'NR == 1 || $4 == "sess03-0"' "$out/sessions.tsv" > "$all_flagged/ses
 "$S/flag.sh" "$all_flagged" 2026-01-02 >/dev/null
 [ "$(awk -F'\t' 'NR > 1 { print $4 ":" $6 }' "$all_flagged/flags.tsv")" = "sess03-0:flag" ] || fail "case 29: a run with no clean session keeps its flagged rows: $(cat "$all_flagged/flags.tsv")"
 
-echo "ok: 29 cases"
+echo "ok: 32 cases"

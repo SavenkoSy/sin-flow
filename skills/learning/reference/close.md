@@ -17,3 +17,4 @@
   `inbox-archive.md`.
 - An item a reader could not answer is marked so in the digest. The ledger entry names the absent input (a run-log
   column, a dump field) as a proposal, not as a fact.
+- `LD/outcome.tsv` and `LD/prs.tsv` stay between runs.

@@ -18,6 +18,7 @@ ticket: <carried from the seed>
 worktree: <path>
 spec: <carried from the seed, when present>
 after: <carried from the seed, when present>
+check: <carried from the seed, when present>
 measure: <measure.doc path | none> · sources used: <names | none>
 RULING_NEEDED: measure before exec — <units>          ← only when Step 4 could not measure
 

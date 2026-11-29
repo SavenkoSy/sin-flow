@@ -76,7 +76,7 @@ Header, before the first `## `:
 Body:
 0. **The user's question**, if they asked one: 6 sentences or fewer, each tagged.
 0a. **Scorecard**: the row of your stage from `stages.tsv`, and the rows of the same stage from `LD/scorecard.tsv`
-    above it. Say which numbers moved.
+    above it. Say which numbers moved. For stage `exec`, name `corrected_prs` and `corrected_qa_found`.
 0b. **Effect check**: for each proposal that an earlier digest of this stage applied, read the metric it named. The
     result is shifted as expected, not shifted, or moved the wrong way. The wrong way proposes the revert.
 0c. **Inbox**: for each open `inbox.md` row of this stage, the problem it removes, what these sessions show for or

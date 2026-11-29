@@ -1,0 +1,5 @@
+{"type":"assistant","cwd":"/example/demo-repo","message":{"content":[{"type":"tool_use","id":"allow-3","name":"Bash","input":{"command":"bundle exec rspec spec/models/user_spec.rb","description":"Run a command"}}]}}
+{"type":"assistant","cwd":"/example/demo-repo","message":{"content":[{"type":"tool_use","id":"allow-4","name":"Bash","input":{"command":"cd app && bundle exec rspec spec/models/user_spec.rb | tail -5","description":"Run a command"}}]}}
+{"type":"assistant","cwd":"/example/demo-repo","message":{"content":[{"type":"tool_use","id":"allow-5","name":"Bash","input":{"command":"echo \"then run && bundle exec rspec && report\"","description":"Run a command"}}]}}
+{"type":"assistant","cwd":"/example/demo-repo","message":{"content":[{"type":"tool_use","id":"allow-6","name":"Bash","input":{"command":"cat > notes.txt <<'TXT'\nbundle exec rspec\nTXT","description":"Run a command"}}]}}
+{"type":"assistant","cwd":"/example/demo-repo","message":{"content":[{"type":"tool_use","id":"allow-7","name":"Bash","input":{"command":"grep -rn \"bundle exec rspec\" docs","description":"Run a command"}}]}}

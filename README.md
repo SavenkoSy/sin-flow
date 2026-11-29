@@ -53,7 +53,7 @@ and opens the PR without asking. You come back to a PR and a final message.
 | `/sin-flow:review` | reviews any PR (quick or thorough), sorts findings into reproduces / possible / invented, posts the high and medium reproducing ones as one review when the `review_action` option says so |
 | `/sin-flow:learning` | reads the logged runs of every stage and proposes changes to the flow |
 
-On a solo repo, exec waits for your "merge" and merges (squash by default, or your `merge` option). It takes a draft PR out of draft before the merge. On a team repo, it follows the PR through review.
+On a solo repo, exec waits for your "merge" and merges (squash by default, or your `merge` option). It takes a draft PR out of draft before the merge. On a team repo, it follows the PR through review. With the profile key `merge.auto: on`, a script merges a PR that passes five checks. With `qa.check: on`, exec checks the merged change on the test environment.
 
 ## Five exits
 
@@ -96,6 +96,8 @@ ranks what went wrong per stage, and proposes diffs. You say yes or no; a yes is
 
 You start it yourself, or the plugin does: when an exec session ends with `learning_runs` (default 0: never)
 undigested exec runs in the log, a SessionEnd hook opens `/sin-flow:learning all` in a new tab in `learning_cwd` (default `learning_dir`), once per digest. Run it outside your product repos. Both are plugin options.
+
+Two more options are off at 0. `outcome_days` is the window after a merge in which a commit on the same lines counts as corrective, and the scorecard shows it. `check_repeat` is how many PRs of one repo with the same confirmed review kind make a proposal for a check.
 
 - **User mode** (marketplace install): proposals change only your plugin options and repo profiles. Ideas for the
   plugin itself are written to `proposals-for-author.md` in your learning folder.
@@ -166,6 +168,9 @@ the ticket) and `tracker.adapter` (the board), take a path. `examples/` holds on
 The `context_guard` option (default 40) is the percent of the 1M-token context window at which a stage hands off to a fresh session; setup never stops on it.
 
 The `limit_guard` option picks what a session does near a usage limit. `off` (the setup choice when you keep the built-in) leaves it to Claude Code, which waits and continues after the reset. `on` (the plugin default) adds the sin-flow LIMIT GUARD. Setup asks before it puts a small status line wrapper in your settings, and your own status line keeps working.
+
+The `hook_plan_ask` option is a rule hook: the plan stage never asks. The `hook_impl_suite` option is a rule hook: an implementer never runs a whole-project gate command.
+Each option takes `off` (the default), `log` (the hook writes each match and blocks nothing) or `block` (the hook denies the call and names the next step).
 
 ### Models
 

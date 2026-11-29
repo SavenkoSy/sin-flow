@@ -1,0 +1,138 @@
+#!/bin/bash
+set -u
+[ -n "${CLAUDE_PLUGIN_ROOT:-}" ] || exit 0
+ask_mode=${CLAUDE_PLUGIN_OPTION_HOOK_PLAN_ASK:-}
+suite_mode=${CLAUDE_PLUGIN_OPTION_HOOK_IMPL_SUITE:-}
+if [ -z "$ask_mode" ] || [ -z "$suite_mode" ]; then
+  settings="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+  stored=""
+  [ ! -r "$settings" ] || stored=$(<"$settings")
+  case "$stored" in
+    *'"hook_plan_ask"'*|*'"hook_impl_suite"'*)
+      read -r stored_ask stored_suite <<<"$(jq -r --slurpfile manifest "${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json" '
+        ([(.pluginConfigs // {}) | to_entries[] | select(.key | startswith("sin-flow@"))][0].value.options // {}) as $options
+        | ["hook_plan_ask", "hook_impl_suite"]
+        | map(. as $k | ($options[$k] // "" | tostring) | if . == "" then ($manifest[0].userConfig[$k].default // "off" | tostring) else . end | gsub("\\s"; ""))
+        | join(" ")' "$settings" 2>/dev/null)"
+      ask_mode=${ask_mode:-${stored_ask:-}}
+      suite_mode=${suite_mode:-${stored_suite:-}}
+      ;;
+  esac
+fi
+case "$ask_mode" in log|block) ;; *) ask_mode=off ;; esac
+case "$suite_mode" in log|block) ;; *) suite_mode=off ;; esac
+[ "$ask_mode:$suite_mode" != off:off ] || exit 0
+
+command -v jq >/dev/null 2>&1 || exit 0
+profile="${CLAUDE_PLUGIN_ROOT}/bin/sin-flow-profile"
+replay=${RULE_GUARD_REPLAY:-}
+input=$(cat)
+sid=$(jq -r '.session_id // empty' <<<"$input" 2>/dev/null) || exit 0
+[ -n "$sid" ] || exit 0
+tp=$(jq -r '.transcript_path // empty' <<<"$input")
+cwd=$(jq -r '.cwd // empty' <<<"$input")
+tool=$(jq -r '.tool_name // empty' <<<"$input")
+agent_id=$(jq -r '.agent_id // empty' <<<"$input")
+agent_type=$(jq -r '.agent_type // empty' <<<"$input")
+
+source "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/stage.sh" 2>/dev/null || exit 0
+stage_line=$(flow_stage "$sid" "$tp" 2>/dev/null)
+[ -n "$stage_line" ] || exit 0
+stage=${stage_line%% *}
+
+profile_key() {
+  [ -n "$cwd" ] && [ -d "$cwd" ] || return 1
+  "$profile" key "$cwd" 2>/dev/null
+}
+
+one_line() { tr '\t\n\r' '   ' | cut -c1-200 | sed -E 's/[[:space:]]+$//'; }
+
+segments_of() {
+  awk '
+    function keep(s) { gsub(/\n/, "\001", s); seg = seg s }
+    function flush() {
+      sub(/^[ \t]+/, "", seg); sub(/[ \t]+$/, "", seg)
+      if (seg != "") out[++count] = seg
+      seg = ""
+    }
+    { text = text (NR > 1 ? "\n" : "") $0 }
+    END {
+      n = length(text); seg = ""; quote = ""
+      for (i = 1; i <= n; i++) {
+        c = substr(text, i, 1)
+        if (quote == "\047") { if (c == "\047") quote = ""; keep(c); continue }
+        if (c == "\\") { keep(c substr(text, i + 1, 1)); i++; continue }
+        if (quote == "\"") { if (c == "\"") quote = ""; keep(c); continue }
+        if (c == "\047" || c == "\"") { quote = c; keep(c); continue }
+        if (c == "\n") { flush(); continue }
+        if (c == "&" && substr(text, i + 1, 1) == "&") { flush(); i++; continue }
+        if (c == "|") { if (substr(text, i + 1, 1) == "|") i++; flush(); continue }
+        keep(c)
+      }
+      flush()
+      if (quote != "") exit
+      for (j = 1; j <= count; j++) print out[j]
+    }'
+}
+
+gate_entries() {
+  local key=$1 whole commands
+  whole=$("$profile" "$key" get gates.whole_project 2>/dev/null)
+  if [ -n "$whole" ]; then
+    jq -r 'if type == "array" then .[] | strings else empty end' <<<"$whole" 2>/dev/null
+    return 0
+  fi
+  commands=$("$profile" "$key" get gates.commands 2>/dev/null)
+  [ -n "$commands" ] || return 0
+  if [[ $commands == *'`'* ]]; then
+    grep -oE '`[^`]+`' <<<"$commands" | sed -E 's/^`//; s/`$//'
+  else
+    printf '%s\n' "$commands"
+    tr ';' '\n' <<<"$commands"
+  fi
+}
+
+trimmed() { sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' | grep -v '^$'; }
+
+rule="" mode="" detail="" reason=""
+case "$stage:$tool" in
+  plan:AskUserQuestion)
+    [ "$ask_mode" != off ] && [ -z "$agent_id" ] || exit 0
+    key=$(profile_key) && [ -n "$key" ] || exit 0
+    rule=plan-ask mode=$ask_mode
+    detail=$(jq -r '.tool_input.questions[0].question // empty' <<<"$input" 2>/dev/null | one_line)
+    reason='sin-flow:plan asks the user no question. Decide the point, write it as a `Ruling:` line in the plan, and go on. If no path is safe, set `status: blocked — <why>` in the plan header and end the turn.'
+    ;;
+  exec:Bash)
+    [ "$suite_mode" != off ] || exit 0
+    case "$agent_type" in sin-flow:implementer|implementer) ;; *) exit 0 ;; esac
+    cmd=$(jq -r '.tool_input.command // empty' <<<"$input" 2>/dev/null)
+    [ -n "$cmd" ] || exit 0
+    case "$cmd" in *'<<'*) exit 0 ;; esac
+    key=$(profile_key) && [ -n "$key" ] || exit 0
+    entries=$(gate_entries "$key" | trimmed)
+    [ -n "$entries" ] || exit 0
+    detail=$(segments_of <<<"$cmd" | grep -Fx -f <(printf '%s\n' "$entries") | head -1)
+    [ -n "$detail" ] || exit 0
+    rule=impl-suite mode=$suite_mode
+    spec_cmd=$("$profile" "$key" get gates.spec_cmd 2>/dev/null)
+    reason="An implementer runs only the spec files that its brief names. Run \`${spec_cmd:-<the test command>} <those files>\`. If the brief orders this exact command, write \`RULING_NEEDED: the brief orders a whole-project run\` in the return block and finish."
+    ;;
+  *) exit 0 ;;
+esac
+
+if [ -n "$replay" ]; then
+  printf 'MATCH %s\t%s\n' "$rule" "$detail"
+  exit 0
+fi
+
+log="${FLOW_HOME:-$HOME/.claude/sin-flow}/hook-log.tsv"
+[ -f "$log" ] || header=1
+{
+  [ -z "${header:-}" ] || printf 'time\tsid\tstage\trule\tmode\tagent_type\ttool\tdetail\n'
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$sid" "$stage" "$rule" "$mode" "${agent_type:--}" "$tool" "$detail"
+} >> "$log" 2>/dev/null
+
+[ "$mode" = block ] || exit 0
+jq -cn --arg r "$reason" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'
+exit 0

@@ -44,6 +44,7 @@ const newContext = async (options = {}) => {
       url = target.includes('/away') ? 'https://app.test/sign-in' : target.includes('/offsite') ? 'https://other.test/offsite' : target.includes('/slash') ? target + '/' : target;
       if (process.env.STUB_CONSOLE) emit('console', { type: () => 'error', text: () => process.env.STUB_CONSOLE, location: () => ({ url: 'https://cdn.test/x.jpg' }) });
       if (process.env.STUB_PAGEERROR) emit('pageerror', new Error(process.env.STUB_PAGEERROR));
+      if (process.env.STUB_RESPONSE) emit('response', { status: () => Number(process.env.STUB_RESPONSE.split(' ')[0]), url: () => process.env.STUB_RESPONSE.split(' ')[1] });
       return { status: () => Number(process.env.STUB_STATUS || 200) };
     },
     getByLabel: (label) => ({
@@ -113,6 +114,25 @@ expect_has "allowed console error passes exit 0" "exit=0" "$out"
 
 out=$(check "run('pageerror', async (t) => { const p = await t.newPage(); await p.goto('/a'); t.check(true, 'a'); });" STUB_PAGEERROR='undefined is not a function')
 expect_has "page error fails" "FAIL /a: pageerror undefined is not a function" "$out"
+
+http="run('http', async (t) => { const p = await t.newPage(); await p.goto('/a'); t.check(true, 'a'); });"
+out=$(check "$http" STUB_RESPONSE='500 https://app.test/api/orders?page=2' FLOW_UI_HTTP_FAIL=1)
+expect_has "a 5xx response fails with the variable set" "chromium FAIL /a: http 500 /api/orders" "$out"
+expect_has "a 5xx response exit 1" "exit=1" "$out"
+
+out=$(check "$http" STUB_RESPONSE='500 https://app.test/api/orders')
+expect_not "a 5xx response does not fail without the variable" "FAIL" "$out"
+expect_has "a 5xx response without the variable exit 0" "exit=0" "$out"
+
+out=$(check "$http" STUB_RESPONSE='404 https://app.test/api/orders' FLOW_UI_HTTP_FAIL=1 FLOW_UI_HTTP_ALLOW='^404 /api/')
+expect_not "an allowed response does not fail" "FAIL" "$out"
+expect_has "an allowed response exit 0" "exit=0" "$out"
+
+out=$(check "$http" STUB_RESPONSE='500 https://cdn.test/x.jpg' FLOW_UI_HTTP_FAIL=1)
+expect_not "a response from another origin does not fail" "FAIL" "$out"
+
+out=$(check "$http" STUB_RESPONSE='200 https://app.test/api/orders' FLOW_UI_HTTP_FAIL=1)
+expect_not "a 2xx response does not fail" "FAIL" "$out"
 
 out=$(check "run('roles', async (t) => { await t.newPage({ as: 'pro' }); await t.newPage({ as: 'pro' }); t.check(true, 'x'); });")
 log=$(cat "$scratch/stub.log")
