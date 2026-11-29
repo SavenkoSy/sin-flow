@@ -419,6 +419,111 @@ expect_has "guard names a row moved to deferred" "GUARD: C03 run yes → deferre
 
 run verdict "$qa" x demo 7 https://github.com/o/r/pull/7
 expect_eq "verdict with a wrong round rc" 2 "$rc"
+cat > "$scratch/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+filter=""
+prev=""
+for a in "$@"; do
+  [ "$prev" = --jq ] && filter=$a
+  prev=$a
+done
+case "$2" in
+  repos/o/r/commits/*) f="$GH_FIX/commit.json" ;;
+  "repos/o/r/commits?"*) f="$GH_FIX/page-${2##*page=}.json" ;;
+  repos/o/r/deployments/*/statuses) f="$GH_FIX/statuses.json" ;;
+  "repos/o/r/deployments?"*) f="$GH_FIX/deployments.json" ;;
+  repos/o/r/compare/*) f="$GH_FIX/compare.json" ;;
+  *) exit 1 ;;
+esac
+[ -f "$f" ] || exit 1
+jq -r "$filter" "$f"
+EOF
+export GH_FIX="$scratch/gh"
+mkdir -p "$GH_FIX"
+subjects() { jq -n '[$ARGS.positional[] | {commit: {message: (. + "\n\nbody")}}]' --args "$@"; }
+jq -n '{commit: {message: "later\n\nthe body of the merge commit"}}' > "$GH_FIX/commit.json"
+subjects "release 12" later merge > "$GH_FIX/page-1.json"
+
+keys "qa.live_cmd=echo $merged" "qa.live_wait=1" "repo.slug=o/r" "qa.live_match=subject"
+run live demo "$later" "$repo"
+expect_eq "live by subject rc" 0 "$rc"
+expect_eq "live by subject" "LIVE $merged via subject" "$out"
+
+keys "qa.live_cmd=echo $later" "qa.live_wait=1" "repo.slug=o/r" "qa.live_match=subject"
+run live demo "$merged" "$repo"
+expect_eq "an ancestor stays live by the SHA" "LIVE $later via qa.live_cmd" "$out"
+
+keys "qa.live_cmd=echo $merged" "qa.live_wait=1" "repo.slug=o/r"
+run live demo "$later" "$repo"
+expect_eq "no qa.live_match rc" 4 "$rc"
+expect_has "no qa.live_match" "NOT DEPLOYED: live commit $merged does not hold" "$out"
+
+subjects "release 12" "later on" merge > "$GH_FIX/page-1.json"
+keys "qa.live_cmd=echo $merged" "qa.live_wait=1" "repo.slug=o/r" "qa.live_match=subject"
+run live demo "$later" "$repo"
+expect_eq "no commit with the subject rc" 4 "$rc"
+expect_has "no commit with the subject" "NOT DEPLOYED: live commit $merged does not hold" "$out"
+
+subjects $(seq 1 100) > "$GH_FIX/page-1.json"
+subjects other later > "$GH_FIX/page-2.json"
+run live demo "$later" "$repo"
+expect_eq "the subject on the second page" "LIVE $merged via subject" "$out"
+
+subjects $(seq 1 100) > "$GH_FIX/page-2.json"
+subjects $(seq 1 100) > "$GH_FIX/page-3.json"
+subjects later > "$GH_FIX/page-4.json"
+run live demo "$later" "$repo"
+expect_eq "the subject after 300 commits rc" 4 "$rc"
+
+subjects later > "$GH_FIX/page-1.json"
+echo '[{"id": 1, "sha": "fedcba9"}]' > "$GH_FIX/deployments.json"
+echo '[{"state": "success"}]' > "$GH_FIX/statuses.json"
+echo '{"status": "diverged"}' > "$GH_FIX/compare.json"
+keys "qa.environment=test" "qa.live_wait=1" "repo.slug=o/r" "qa.live_match=subject"
+run live demo "$later" "$repo"
+expect_eq "an environment deployment by subject" "LIVE fedcba9 via subject" "$out"
+
+keys "qa.environment=test" "qa.live_wait=1" "repo.slug=o/r"
+run live demo "$later" "$repo"
+expect_eq "an environment deployment with no qa.live_match rc" 4 "$rc"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$scratch/bin/gh"
+
+list="$FLOW_HOME/work/demo/qa-waiting.tsv"
+run waiting demo
+expect_eq "waiting with no file rc" 0 "$rc"
+expect_eq "waiting with no file" "" "$out"
+
+run wait demo 7 abc1234 https://github.com/o/r/pull/7
+expect_eq "wait rc" 0 "$rc"
+expect_eq "wait prints nothing" "" "$out"
+run wait demo 8 bcd2345 https://github.com/o/r/pull/8
+run waiting demo
+expect_eq "waiting prints each row" "$(row 7 abc1234 https://github.com/o/r/pull/7 "$(date +%F)"; row 8 bcd2345 https://github.com/o/r/pull/8 "$(date +%F)")" "$out"
+
+run wait demo 7 cde3456 https://github.com/o/r/pull/9
+run waiting demo
+expect_eq "wait with a known id replaces the row" "$(row 8 bcd2345 https://github.com/o/r/pull/8 "$(date +%F)"; row 7 cde3456 https://github.com/o/r/pull/9 "$(date +%F)")" "$out"
+
+run done demo 77
+expect_eq "done of an unknown id rc" 0 "$rc"
+expect_eq "done of an unknown id keeps the rows" 2 "$(wc -l < "$list" | tr -d ' ')"
+
+run done demo 8
+expect_eq "done rc" 0 "$rc"
+run waiting demo
+expect_eq "done removes the row" "$(row 7 cde3456 https://github.com/o/r/pull/9 "$(date +%F)")" "$out"
+
+run done demo 7
+run waiting demo
+expect_eq "waiting after the last done" "" "$out"
+run done demo 7
+expect_eq "done with no list rc" 0 "$rc"
+
+run wait demo "7 8" abc1234 https://github.com/o/r/pull/7
+expect_eq "wait with a space in the id rc" 2 "$rc"
+run wait demo 7 abc1234
+expect_eq "wait with three values rc" 2 "$rc"
+
 run nope
 expect_eq "unknown mode rc" 2 "$rc"
 

@@ -304,7 +304,7 @@ merged PRs means team. **Team → the post-PR loop. Solo → the user's review.*
    merges by that method (squash when empty) and prints the merge commit. What it removed (a branch, the worktree) is
    only what its output and the disk show, never what this text or the example says. Ledger
    `Plan <id>: merged <sha>`, `status: merged` in the plan header; one line back; then § After the merge of
-   `reference/visual-check.md` (one `sin-flow:implementer`, grid role `visual`: the route sweep and the merge check). The profile sets `qa.check: on` → then read `reference/qa-check.md` and follow it. The profile sets `ci.after_merge: on` → watch each workflow run on the merge commit
+   `reference/visual-check.md` (one `sin-flow:implementer`, grid role `visual`: the route sweep and the merge check). The profile sets `qa.check: on` → then read `reference/qa-check.md` and follow it. The profile sets `qa.check: manual` → run `sin-flow-qa wait <key> <id> <sha> <PR url>`, ledger `QA: waiting`, tell the user in one line that `/sin-flow:qa` runs the check, and run no QA step. The profile sets `ci.after_merge: on` → watch each workflow run on the merge commit
    to its end (`gh run list --commit <sha>`, then `gh run watch <id> --exit-status`). A red run → a fix PR at once,
    as § After the merge of that file says for a `FAIL`. No key → no watch. Exit 3 — the PR conflicts with its
    base → the rebase round (`reference/team-loop.md` step 1), then `merge.sh` once more, no question. Any other non-zero exit → paste its

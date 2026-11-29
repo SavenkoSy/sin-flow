@@ -1,6 +1,6 @@
 ---
 name: qa-executor-api
-description: Runs the API and database conditions of one QA check after the merge against the test environment and writes one result row and one evidence file for each. Dispatched by sin-flow:exec only. Never fixes, never changes a condition, never spawns agents.
+description: Runs the API and database conditions of one QA check after the merge against the test environment and writes one result row and one evidence file for each. Dispatched by sin-flow:exec and sin-flow:qa only. Never fixes, never changes a condition, never spawns agents.
 tools: Bash, Read, Grep, Glob, Write
 model: sonnet
 effort: medium

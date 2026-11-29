@@ -1,0 +1,92 @@
+---
+name: qa
+description: 'QA stage of the flow, for any repo whose flow profile sets `qa.check` to `on` or `manual`. Runs the QA check after the merge when the user starts it, not when exec merges. With no argument or `all` it takes each merged plan in the waiting list that exec wrote with `sin-flow-qa wait`. With ids it takes those rows. With a PR url it takes that merged PR, also when no plan of the flow made it. For each item it runs the Order of the QA check of the exec skill — live check, scope, conditions, run, triage, verdict — with the six QA agents, one item after the other. An item that is not on the test environment stays in the list. A PASS or a PARTIAL removes the row. A FAIL opens a fix plan for exec and removes the row. Ends in one line for each item with its verdict. Must run inside the product repo. Use when invoked as "/sin-flow:qa [key] [<id>... | <PR url>... | all]", or when the user says "run the QA check", "check what waits for QA", "QA this PR".'
+argument-hint: "[key] [<id>... | <PR url>... | all]"
+---
+
+# sin-flow:qa — the QA check, started by the user
+
+```
+/sin-flow:qa [key] [<id>... | <PR url>... | all]
+```
+
+Chat with the user in the `chat_language` option (`sin-flow-profile user chat_language`), or in the language the user writes in when it is absent. Headings and fixed phrases defined here are rendered in that language. Files, commits, PRs and issues are always English.
+
+`CHECK=${CLAUDE_PLUGIN_ROOT}/skills/exec/reference/qa-check.md` is the one definition of the QA check. This skill
+selects the items and gives each item its values. It does not hold a second copy of the Order.
+
+A flaw of the flow (a tool, script, hook or rule of this plugin fails, or a different rule of the user conflicts
+with this skill) goes to one `open` row of `inbox.md` in the folder that
+`${CLAUDE_PLUGIN_ROOT}/skills/learning/scripts/learning-dir.sh` prints, in the same turn: the date, `qa`, the exact
+error or the two rules, and what you did. Then go on. Never offer a change to the plugin, a profile or memory in
+this chat.
+
+## Where it runs
+
+Inside the checkout of the product repo. `git rev-parse --show-toplevel` must succeed. If it does not, say in one
+line which repo the check needs and stop.
+
+`KEY` is the first argument when `sin-flow-profile <argument> dir` exits 0. Otherwise it is the line that
+`sin-flow-profile key` prints. No profile → one line that names `/sin-flow:setup`, stop.
+
+`sin-flow-profile <KEY> get qa.check` must print `on` or `manual`. With any other result, say in one line that the
+profile key `qa.check: on` or `qa.check: manual` turns on the QA check, and stop.
+
+## Items
+
+`sin-flow-qa waiting <KEY>` prints the waiting list. Each row has four columns: the id, the merge SHA, the PR url
+and the date.
+
+- **No argument, or `all`**: each row of the list. No row → say that no plan waits for the QA check, and stop.
+- **An id**: the row with that id. No such row → the final message names the id with `not in the waiting list`.
+- **A PR url**: the row with that PR url, when the list has one. Otherwise run
+  `gh pr view <url> --json number,state,title,body,mergeCommit,closingIssuesReferences`. A `state` that is not
+  `MERGED` → the final message names the PR with `not merged`, and no check runs. The id is `pr-<number>`. The
+  merge SHA is `mergeCommit.oid`.
+
+## Each item, one after the other
+
+Give the names of `CHECK` these values. Then run § Order of `CHECK` for the item, from step 1 to its last step.
+
+- **The plan** is `~/.claude/sin-flow/work/<KEY>/<id>/plan.md`. Read only the header lines `ticket:`, `source:`,
+  `qa-of:` and `qa-round:`. Read no other part of the plan. No QA agent gets the plan path.
+- **An item with no plan** (a PR url that no row holds): `ROOT` is `pr-<number>` and the round is 1. The ticket is
+  the first issue of `closingIssuesReferences`, read from the tracker. When the PR closes no issue,
+  `QA/ticket.md` is the title and the body of the PR, word for word.
+- **`<sha>` and the PR url** are the values of the row. Step 2 reads the diff of this PR url.
+- **`CHECKOUT`** is this checkout.
+- **The ledger** is `~/.claude/sin-flow/work/<KEY>/<id>/progress.md`. Add each ledger line to its end. Make the
+  file when it is absent.
+- **The model and the effort** of each dispatch are the two words that
+  `sin-flow-profile model <role> CHECKOUT` prints. An effort of `-` means: pass no effort.
+
+A `stop` in `CHECK` stops the item, not this session. Go to the next item.
+
+| result of the item | what to do with its row |
+|---|---|
+| `NOT DEPLOYED` (step 1, exit 4) | keep the row |
+| a stop in step 3, or exit 2 of `sin-flow-qa` | keep the row |
+| `PASS` or `PARTIAL` | `sin-flow-qa done <KEY> <id>` |
+| `FAIL` in round 1 or 2 | step 10 of `CHECK` to its end, then `sin-flow-qa done <KEY> <id>` |
+| `FAIL` in round 3 | step 11 of `CHECK`, then `sin-flow-qa done <KEY> <id>` |
+
+The fix plan of step 10 keeps `qa-of: <ROOT>` and `qa-round: <k>`. With `qa.check: manual`, exec merges the fix
+PR and puts it in the waiting list with `sin-flow-qa wait`. The next `/sin-flow:qa` takes that row as round
+`<k>` plus 1, thus the limit of two fix rounds holds. With `qa.check: on`, exec runs the check of the fix PR after
+its merge.
+
+For an item with no plan, step 10 has no header to copy. Write the header lines that
+`${CLAUDE_PLUGIN_ROOT}/skills/ingest/reference/exits.md` shows: `profile:`, `repo:` and `base:` from the profile,
+`exit: hotfix`, `status: ready-for-dev`, a new `branch:`, `source: <PR url>`, `ticket:` as the issue that the PR
+closes or `none`, `qa-of: pr-<number>` and `qa-round: 1`.
+
+## Final message
+
+One line for each item, in the order of the run, and nothing else:
+
+```
+<id> · <PR url> · <the first line of the verdict | NOT DEPLOYED: <reason>, the row stays | not in the waiting list | not merged | stopped: <reason>, the row stays>
+```
+
+A `FAIL` line also names the tab of the fix plan. The lines that steps 9 to 11 of `CHECK` tell you to give the
+user go below the line of their item.

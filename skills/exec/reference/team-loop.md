@@ -9,7 +9,7 @@ the user only when you wait for a person outside this session.
 1. **State.** `gh pr view <url> --json state,reviewDecision,reviews,comments,mergeStateStatus,mergeCommit > <workspace>/pr.json`,
    grep it. `state` is `MERGED` → ledger `Plan <id>: merged <mergeCommit.oid>`, `status: merged` in the plan header, then
    § After the merge of `reference/visual-check.md` (one `sin-flow:implementer`, grid role `visual`: the route sweep and
-   the merge check), then `reference/qa-check.md` when the profile sets `qa.check: on`, once, and the loop ends; a `WAKE merged` takes this same path. `DIRTY` → one rebase round onto the base. `BEHIND` alone is no reason to rebase: the team merges it as is, and GitHub asks for an update when a rule needs one. A rebase round — an `sin-flow:implementer` (grid role `rebase`)
+   the merge check), then `reference/qa-check.md` when the profile sets `qa.check: on` (with `qa.check: manual`, the `sin-flow-qa wait` line of the exec skill in its place), once, and the loop ends; a `WAKE merged` takes this same path. `DIRTY` → one rebase round onto the base. `BEHIND` alone is no reason to rebase: the team merges it as is, and GitHub asks for an update when a rule needs one. A rebase round — an `sin-flow:implementer` (grid role `rebase`)
    rebases and pushes with `--force-with-lease` (the shipper never rewrites history) — your branch, not a question.
    Size the check by `git range-diff <old base>..<old head> <new base>..HEAD`: only docs, deploy-notes numbering or
    generated API docs in it, and no new base commit touches a non-doc file of the branch → the range-diff plus the

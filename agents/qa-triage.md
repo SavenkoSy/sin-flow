@@ -1,6 +1,6 @@
 ---
 name: qa-triage
-description: Sorts each failed condition of one QA check after the merge into bug, app change or environment fault, and groups the rows that have one cause. Dispatched by sin-flow:exec only. Never fixes, never drops a row, never spawns agents.
+description: Sorts each failed condition of one QA check after the merge into bug, app change or environment fault, and groups the rows that have one cause. Dispatched by sin-flow:exec and sin-flow:qa only. Never fixes, never drops a row, never spawns agents.
 tools: Read, Grep, Glob, Write
 model: sonnet
 effort: medium

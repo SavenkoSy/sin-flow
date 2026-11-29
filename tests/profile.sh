@@ -91,7 +91,15 @@ expect_eq "qa.map absolute path" "OK p" "$out"
 
 mk p 'qa.check: yes'
 run sin-flow-profile validate p
-expect_eq "bad qa.check" "FAIL p: qa.check 'yes' is not on or off" "$out"
+expect_eq "bad qa.check" "FAIL p: qa.check 'yes' is not on, off or manual" "$out"
+
+mk p 'qa.check: manual' 'qa.live_match: subject'
+run sin-flow-profile validate p
+expect_eq "qa.check manual and qa.live_match subject" "OK p" "$out"
+
+mk p 'qa.live_match: sha'
+run sin-flow-profile validate p
+expect_eq "bad qa.live_match" "FAIL p: qa.live_match 'sha' is not subject" "$out"
 
 for v in 0 1000 soon; do
   mk p "qa.live_wait: $v"

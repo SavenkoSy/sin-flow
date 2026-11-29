@@ -14,6 +14,9 @@ usage: sin-flow-qa live <key> <merge sha> [<checkout>]
        sin-flow-qa size <qa dir> <key>
        sin-flow-qa conditions <qa dir>
        sin-flow-qa verdict <qa dir> <round> <key> <id> <pr url>
+       sin-flow-qa wait <key> <id> <merge sha> <pr url>
+       sin-flow-qa waiting <key>
+       sin-flow-qa done <key> <id>
 EOF
   exit 2
 }
@@ -22,8 +25,21 @@ bad() { echo "sin-flow-qa: $*" >&2; exit 2; }
 
 field() { sin-flow-profile "$1" get "$2" 2>/dev/null || true; }
 
+same_subject() {
+  local slug=$1 merge=$2 live=$3 want lines page
+  want=$(gh api "repos/$slug/commits/$merge" --jq '.commit.message | split("\n")[0]' 2>/dev/null)
+  [ -n "$want" ] || return 1
+  for page in 1 2 3; do
+    lines=$(gh api "repos/$slug/commits?sha=$live&per_page=100&page=$page" --jq '.[].commit.message | split("\n")[0]' 2>/dev/null)
+    [ -n "$lines" ] || return 1
+    if grep -qxF -- "$want" <<<"$lines"; then return 0; fi
+    [ "$(wc -l <<<"$lines")" -ge 100 ] || return 1
+  done
+  return 1
+}
+
 live_by_cmd() {
-  local cmd=$1 merge=$2 checkout=$3 live
+  local cmd=$1 merge=$2 checkout=$3 slug=$4 match=$5 live
   live=$(bash -c "$cmd" 2>/dev/null | tr -s '[:space:]' '\n' | grep -E '^[0-9a-f]{7,40}$' | tail -1)
   [ -n "$live" ] || { why="qa.live_cmd printed no SHA"; return 1; }
   git -C "$checkout" cat-file -e "$live^{commit}" 2>/dev/null || git -C "$checkout" fetch -q origin 2>/dev/null
@@ -31,12 +47,16 @@ live_by_cmd() {
     echo "LIVE $live via qa.live_cmd"
     return 0
   fi
+  if [ "$match" = subject ] && same_subject "$slug" "$merge" "$live"; then
+    echo "LIVE $live via subject"
+    return 0
+  fi
   why="live commit $live does not hold $merge"
   return 1
 }
 
 live_by_environment() {
-  local slug=$1 name=$2 merge=$3 id sha state rel
+  local slug=$1 name=$2 merge=$3 match=$4 id sha state rel
   while IFS=$'\t' read -r id sha; do
     [ -n "$id" ] || continue
     state=$(gh api "repos/$slug/deployments/$id/statuses" --jq '.[0].state' 2>/dev/null)
@@ -45,6 +65,10 @@ live_by_environment() {
     case "$rel" in
       ahead|identical) echo "LIVE $sha via qa.environment"; return 0 ;;
     esac
+    if [ "$match" = subject ] && same_subject "$slug" "$merge" "$sha"; then
+      echo "LIVE $sha via subject"
+      return 0
+    fi
   done < <(gh api "repos/$slug/deployments?environment=$name" --jq '.[] | [.id, .sha] | @tsv' 2>/dev/null)
   why="no successful deployment of $merge on $name"
   return 1
@@ -63,7 +87,7 @@ live_by_runs() {
 }
 
 cmd_live() {
-  local key=$1 merge=$2 checkout=${3:-$PWD} cmd name ci slug wait pause tries n=0
+  local key=$1 merge=$2 checkout=${3:-$PWD} cmd name ci slug match wait pause tries n=0
   cmd=$(field "$key" qa.live_cmd)
   name=$(field "$key" qa.environment)
   ci=$(field "$key" ci.after_merge)
@@ -73,13 +97,14 @@ cmd_live() {
     return 4
   fi
   slug=$(field "$key" repo.slug)
+  match=$(field "$key" qa.live_match)
   wait=$(field "$key" qa.live_wait)
   pause=${FLOW_QA_POLL:-60}
   tries=$(( ${wait:-30} * 60 / (pause > 0 ? pause : 1) ))
   why="no answer"
   while :; do
-    if [ -n "$cmd" ] && live_by_cmd "$cmd" "$merge" "$checkout"; then return 0; fi
-    if [ -n "$name" ] && live_by_environment "$slug" "$name" "$merge"; then return 0; fi
+    if [ -n "$cmd" ] && live_by_cmd "$cmd" "$merge" "$checkout" "$slug" "$match"; then return 0; fi
+    if [ -n "$name" ] && live_by_environment "$slug" "$name" "$merge" "$match"; then return 0; fi
     if [ -n "$ci" ] && live_by_runs "$slug" "$merge"; then return 0; fi
     n=$((n + 1))
     [ "$n" -lt "$tries" ] || break
@@ -366,6 +391,35 @@ log_row() {
   printf '%s\n' "$*" >>"$log"
 }
 
+waiting_file() { echo "$FLOW_HOME/work/$1/qa-waiting.tsv"; }
+
+drop_row() {
+  local file=$1 id=$2 rest
+  [ -f "$file" ] || return 0
+  rest=$(awk -F'\t' -v id="$id" '$1 != id' "$file")
+  if [ -n "$rest" ]; then printf '%s\n' "$rest" >"$file"; else rm -f "$file"; fi
+}
+
+cmd_wait() {
+  local key=$1 id=$2 sha=$3 pr=$4 file arg
+  for arg in "$key" "$id" "$sha" "$pr"; do
+    case "$arg" in ''|*[[:space:]]*) bad "an empty value or a value with a space: '$arg'" ;; esac
+  done
+  case "$key" in */*|.*) bad "not a profile key: $key" ;; esac
+  file=$(waiting_file "$key")
+  mkdir -p "$(dirname "$file")"
+  drop_row "$file" "$id"
+  printf '%s\t%s\t%s\t%s\n' "$id" "$sha" "$pr" "$(date +%F)" >>"$file"
+}
+
+cmd_waiting() {
+  local file
+  file=$(waiting_file "$1")
+  [ ! -f "$file" ] || cat "$file"
+}
+
+cmd_done() { drop_row "$(waiting_file "$1")" "$2"; }
+
 [ $# -ge 1 ] || usage
 mode=$1
 shift
@@ -375,5 +429,8 @@ case "$mode" in
   size) [ $# -eq 2 ] || usage; cmd_size "$@" ;;
   conditions) [ $# -eq 1 ] || usage; cmd_conditions "$1" ;;
   verdict) [ $# -eq 5 ] || usage; cmd_verdict "$@" ;;
+  wait) [ $# -eq 4 ] || usage; cmd_wait "$@" ;;
+  waiting) [ $# -eq 1 ] || usage; cmd_waiting "$1" ;;
+  done) [ $# -eq 2 ] || usage; cmd_done "$@" ;;
   *) usage ;;
 esac

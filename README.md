@@ -51,9 +51,10 @@ and opens the PR without asking. You come back to a PR and a final message.
 | `/sin-flow:plan` | turns a seed into a measured plan, one block per ticket, then hands off to exec; never asks |
 | `/sin-flow:exec` | executes the plan with subagents in waves, runs the gates and a review, opens the PR without asking (upstream, from your fork, for an open-source repo) |
 | `/sin-flow:review` | reviews any PR (quick or thorough), sorts findings into reproduces / possible / invented, posts the high and medium reproducing ones as one review when the `review_action` option says so |
+| `/sin-flow:qa` | runs the QA check for each merged plan that waits for it, or for a merged PR that you name, when the profile key `qa.check` is `on` or `manual` |
 | `/sin-flow:learning` | reads the logged runs of every stage and proposes changes to the flow |
 
-On a solo repo, exec waits for your "merge" and merges (squash by default, or your `merge` option). It takes a draft PR out of draft before the merge. On a team repo, it follows the PR through review. With the profile key `merge.auto: on`, a script merges a PR that passes five checks. With `qa.check: on`, exec checks the merged change on the test environment.
+On a solo repo, exec waits for your "merge" and merges (squash by default, or your `merge` option). It takes a draft PR out of draft before the merge. On a team repo, it follows the PR through review. With the profile key `merge.auto: on`, a script merges a PR that passes five checks. With `qa.check: on`, exec checks the merged change on the test environment. With `qa.check: manual`, exec records the merged plan as one that waits, and `/sin-flow:qa` runs the check when you start it.
 
 ## Five exits
 

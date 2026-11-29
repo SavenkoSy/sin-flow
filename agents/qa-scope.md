@@ -1,6 +1,6 @@
 ---
 name: qa-scope
-description: Writes the scope file of one QA check after the merge, from the ticket and the merged diff. In close mode it updates the feature map. Dispatched by sin-flow:exec only. Never tests, never reads the dev plan, never spawns agents.
+description: Writes the scope file of one QA check after the merge, from the ticket and the merged diff. In close mode it updates the feature map. Dispatched by sin-flow:exec and sin-flow:qa only. Never tests, never reads the dev plan, never spawns agents.
 tools: Bash, Read, Grep, Glob, Write
 model: sonnet
 effort: medium

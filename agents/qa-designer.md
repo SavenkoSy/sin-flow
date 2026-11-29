@@ -1,6 +1,6 @@
 ---
 name: qa-designer
-description: Writes the test conditions of one QA check after the merge, from the scope file and the feature map, each with a risk score. Dispatched by sin-flow:exec only. Never runs a test, never reads the dev plan, never spawns agents.
+description: Writes the test conditions of one QA check after the merge, from the scope file and the feature map, each with a risk score. Dispatched by sin-flow:exec and sin-flow:qa only. Never runs a test, never reads the dev plan, never spawns agents.
 tools: Read, Grep, Glob, Write
 model: sonnet
 effort: medium

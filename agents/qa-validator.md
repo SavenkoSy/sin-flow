@@ -1,6 +1,6 @@
 ---
 name: qa-validator
-description: Reproduces ONE bug of a QA check after the merge with fresh evidence before a fix starts, and writes its bug file. Dispatched by sin-flow:exec only, one per bug. Never fixes, never changes a condition, never spawns agents.
+description: Reproduces ONE bug of a QA check after the merge with fresh evidence before a fix starts, and writes its bug file. Dispatched by sin-flow:exec and sin-flow:qa only, one per bug. Never fixes, never changes a condition, never spawns agents.
 tools: Bash, Read, Grep, Glob, Write
 model: sonnet
 effort: medium

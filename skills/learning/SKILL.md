@@ -75,7 +75,8 @@ column, not a separate flow.
    grows until flagged plus sampled sessions are a third of the stage. Readers open only these sessions. The
    numbers in `stages.tsv` cover every row.
 
-   **Outcome and kinds.** Run `$S/outcome.sh D/run` before `flag.sh`, then `$S/findings.sh D/run` and
+   **Outcome and kinds.** Run `$S/outcome.sh D/run` before `flag.sh`, then
+   `$S/outcome.sh --misses D/run > D/run/qa-misses.tsv`, then `$S/findings.sh D/run` and
    `$S/never.sh <key>` for each repo of the run. A row that `findings.sh` prints, or an `enforced: none` line →
    read `reference/checks.md`.
 5. **Consolidators.** Each stage with 3 or more rows goes to one consolidator, at most 4 in flight. The stage

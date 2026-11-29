@@ -1,6 +1,8 @@
-# QA check after the merge — when the profile sets `qa.check: on`
+# QA check after the merge — when the profile sets `qa.check: on` or `manual`
 
-Read by `skills/exec/SKILL.md` after the ledger line `Plan <id>: merged <sha>`. With the key absent, nothing here runs.
+Read by `skills/exec/SKILL.md` after the ledger line `Plan <id>: merged <sha>`, when the key is `on`. Read by
+`skills/qa/SKILL.md` for each item that it takes, when the key is `on` or `manual`. That skill gives the `<id>`, the
+`<sha>`, the PR url and the ledger of each item. With the key absent, nothing here runs.
 
 Six agents do the work, one role each: `sin-flow:qa-scope`, `sin-flow:qa-designer`, `sin-flow:qa-executor-api`,
 `sin-flow:qa-executor-ui`, `sin-flow:qa-triage`, `sin-flow:qa-validator`. The grid role of each is the name of the agent

@@ -2,10 +2,24 @@
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 PATH="$here/../../../bin:$PATH"
-[ $# -eq 1 ] && [ -f "$1/sessions.tsv" ] || { echo "usage: outcome.sh <out dir of scorecard.sh>" >&2; exit 2; }
+misses=""
+[ "${1:-}" != --misses ] || { misses=1; shift; }
+[ $# -eq 1 ] && [ -f "$1/sessions.tsv" ] || { echo "usage: outcome.sh [--misses] <out dir of scorecard.sh>" >&2; exit 2; }
 out=$(cd "$1" && pwd)
 days=$(sin-flow-profile user outcome_days 2>/dev/null)
 case "$days" in ''|*[!0-9]*) days=0 ;; esac
+if [ -n "$misses" ]; then
+  [ "$days" -gt 0 ] && [ -f "$out/outcome-new.tsv" ] || exit 0
+  while IFS=$'\t' read -r pr repo commits; do
+    slug=${pr#*://*/}
+    slug=${slug%/pull/*}
+    for sha in ${commits//,/ }; do
+      files=$(gh api "repos/$slug/commits/$sha" 2>/dev/null </dev/null | jq -r '[.files[]?.filename] | join(",")')
+      printf '%s\t%s\t%s\t%s\n' "$repo" "${pr##*/}" "$sha" "${files:--}"
+    done
+  done < <(awk -F'\t' -v OFS='\t' 'NR > 1 && $5 == "yes" && $7 == "no" { print $1, $2, $6 }' "$out/outcome-new.tsv")
+  exit 0
+fi
 [ "$days" -gt 0 ] || { echo "outcome off"; exit 0; }
 home="${FLOW_HOME:-$HOME/.claude/sin-flow}"
 ld=$("$here/learning-dir.sh")

@@ -1,6 +1,6 @@
 ---
 name: qa-executor-ui
-description: Runs the browser conditions of one QA check after the merge on the shared Playwright harness and writes one result row and one screenshot for each. Dispatched by sin-flow:exec only. Never fixes, never changes a condition, never spawns agents.
+description: Runs the browser conditions of one QA check after the merge on the shared Playwright harness and writes one result row and one screenshot for each. Dispatched by sin-flow:exec and sin-flow:qa only. Never fixes, never changes a condition, never spawns agents.
 tools: Bash, Read, Grep, Glob, Write
 model: sonnet
 effort: medium

@@ -77,6 +77,12 @@ Body:
 0. **The user's question**, if they asked one: 6 sentences or fewer, each tagged.
 0a. **Scorecard**: the row of your stage from `stages.tsv`, and the rows of the same stage from `LD/scorecard.tsv`
     above it. Say which numbers moved. For stage `exec`, name `corrected_prs` and `corrected_qa_found`.
+0a2. **QA misses**, stage `exec` only: `D/run/qa-misses.tsv` has one row for each corrective commit of a PR that the
+    QA check did not find. Its columns are `repo`, `pr`, `commit` and `files`. List each row here. For each row,
+    section 6 holds one proposal of one of three kinds. (a) A new row or a changed row in the feature map that
+    `sin-flow-map path <key>` prints. (b) A line in the known-bugs list `qa/bugs.tsv` of the profile folder. (c) A
+    change to `${CLAUDE_PLUGIN_ROOT}/skills/exec/reference/qa-risk.md`. A row with no proposal is named here with
+    its reason. An empty file → no section.
 0b. **Effect check**: for each proposal that an earlier digest of this stage applied, read the metric it named. The
     result is shifted as expected, not shifted, or moved the wrong way. The wrong way proposes the revert.
 0c. **Inbox**: for each open `inbox.md` row of this stage, the problem it removes, what these sessions show for or

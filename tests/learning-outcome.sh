@@ -78,4 +78,24 @@ out=$("$S/outcome.sh" "$scratch/run")
 [ "$(wc -l < "$FLOW_LEARNING_DIR/prs.tsv" | tr -d ' ')" = 5 ] || fail "case 11: a second run adds no PR"
 grep -q 'pull/1 ' "$FIX/calls" && fail "case 12: a PR with a row is read again"
 
-echo "ok: 12 cases"
+mkdir -p "$scratch/miss"
+: > "$scratch/miss/sessions.tsv"
+: > "$FIX/calls"
+out=$("$S/outcome.sh" --misses "$scratch/miss")
+[ -z "$out" ] && [ ! -s "$FIX/calls" ] || fail "case 13: no outcome file gives no miss row: got $out"
+printf 'pr\trepo\tmerged_at\tdays\tcorrected\tcommits\tqa_found\n' > "$scratch/miss/outcome-new.tsv"
+printf 'https://github.com/o/r/pull/1\tacme\t-\t14\tyes\tfix1aaaa\tyes\n' >> "$scratch/miss/outcome-new.tsv"
+printf 'https://github.com/o/r/pull/2\tacme\t-\t14\tno\t-\tno\n' >> "$scratch/miss/outcome-new.tsv"
+printf 'https://github.com/o/r/pull/5\tacme\t-\t14\tyes\tfix5cccc,fix6dddd\tno\n' >> "$scratch/miss/outcome-new.tsv"
+later app/e.rb '@@ -1,1 +1,1 @@' > "$FIX/commit-fix5cccc.json"
+echo '{}' > "$FIX/commit-fix6dddd.json"
+out=$("$S/outcome.sh" --misses "$scratch/miss")
+[ "$out" = $'acme\t5\tfix5cccc\tother.rb,app/e.rb\nacme\t5\tfix6dddd\t-' ] || fail "case 14: one row for each commit of a corrected PR that the QA check did not find: got $out"
+grep -q 'commits/fix1aaaa' "$FIX/calls" && fail "case 15: it read a commit of a PR that the QA check found"
+cmp -s "$card" "$scratch/run/outcome-new.tsv" || fail "case 16: --misses changed the card"
+unset CLAUDE_PLUGIN_OPTION_OUTCOME_DAYS
+: > "$FIX/calls"
+out=$("$S/outcome.sh" --misses "$scratch/miss")
+[ -z "$out" ] && [ ! -s "$FIX/calls" ] || fail "case 17: off prints no miss row: got $out"
+
+echo "ok: 17 cases"
