@@ -51,3 +51,6 @@ Set `updated` to the date of today. Then run `sin-flow-map check <map file> <che
 You ask no question and you spawn no agent. Return one line:
 
 `QA-SCOPE · <n> AC · <surfaces> · <path>`
+
+`<path>` is the absolute path of the scope file you wrote. Before the line, `test -s <path>`. A denied write → fix what
+the denial names and write again. Still missing → return `ERROR · <path> not written: <the denial's first line>`.

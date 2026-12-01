@@ -67,7 +67,8 @@ One proposal for each numbered entry, each with:
   always reads, an agent), measured on the proposed copy with `wc -c`. A negative number is a cut.
 - **blocking?**: `no` for text, thresholds and order. `yes` for anything that denies a tool call, exits non-zero or
   stops a session. A `yes` proposal names the live probe that must run first: which repo, which command, and what
-  output proves that it does not block the wrong caller.
+  output proves that it does not block the wrong caller. The probe runs in a scratch clone of that repo, never in its
+  checkout.
 
 ## The proposed copy
 

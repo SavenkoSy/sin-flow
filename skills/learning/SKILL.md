@@ -81,11 +81,12 @@ column, not a separate flow.
    read `reference/checks.md`.
 5. **Consolidators.** Each stage with 3 or more rows goes to one consolidator, at most 4 in flight. The stage
    `learning` gets none: its rows are the rows of `reference/self.md`. A stage with
-   fewer rows, or a stage the user leaves out, is skipped and named in the ledger entry. The brief names the stage,
+   fewer rows, or a stage the user leaves out, is skipped and named in the ledger entry. Run `$S/inbox-number.sh`
+   first: it numbers each row that a stage added with no number. The brief names the stage,
    `D`, `MODE`, the two model names, the open `inbox.md` rows that the stage owns, and the user's question. It tells
    the consolidator to follow `$S/../reference/consolidator.md`. An inbox row that touches more than one stage gets
    one owner stage. The consolidator writes `D/flow-<stage>.md` and its proposed copies, and returns 300 words or
-   fewer. In a full run the last consolidator runs `reference/self.md` when 3 or more learning runs are undigested.
+   fewer. In a full run the last consolidator runs `reference/self.md`.
 6. **Apply files.** `$S/make-apply.sh D` reads every `D/*/proposed/` tree. It writes `D/apply/targets.tsv`,
    `patches.diff`, `apply-user.sh` and `apply-plugin.sh`. No agent writes these files by hand. When the script stops
    on a conflict, follow `reference/apply.md`.

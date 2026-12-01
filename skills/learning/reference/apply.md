@@ -36,7 +36,7 @@ Each apply script does these steps:
    `! bash <abs D>/apply/apply-<layer>.sh`. Set each approved plugin option with `claude plugin configure`.
 4. When the applied text differs from the proposed text, add a `⚠ CORRECTION` note to the proposal entry, with why.
 5. Author mode, after the applies: tell the user to run `/reload-plugins`. Ship the checkout changes as one PR
-   through `sin-flow:shipper` in ship mode, after its `gate` mode ran green on the same tree. Use the profile that
+   through `sin-flow:shipper`: `local` (it commits on the convention branch), then `gate` on that commit, then `ship`. Use the profile that
    `sin-flow-profile key` resolves in the plugin checkout.
 6. Before the PR goes into the chat report, review it from the plugin checkout: `cd "${CLAUDE_PLUGIN_ROOT}" &&
    skills/review/reference/build-package.sh pr <PR> <abs D>/review-pkg`, then `pipeline.md` as written. Its

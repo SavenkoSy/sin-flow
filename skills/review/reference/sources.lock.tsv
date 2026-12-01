@@ -1,8 +1,8 @@
 lens	repo	path	sha	date	note
 rails	igmarin/rails-agent-skills	skills/code-review/SKILL.md	03195c52ee7760f1713df6c099181dd9764478ac	2026-09-28	public rails-code-review skill, renamed in v4.0.0
-intent	bmad-code-org/BMAD-METHOD	skills/method/bmad-code-review/customize.toml	3cf35b6dc97fb8d7e319287a680a9197a8e1036a	2026-11-11	Intent Alignment Auditor lens, defined inline
-paths	bmad-code-org/BMAD-METHOD	skills/method/bmad-code-review/review-prompts/edge-case-hunter.md	3cf35b6dc97fb8d7e319287a680a9197a8e1036a	2026-11-11	-
-tests	bmad-code-org/BMAD-METHOD	skills/method/bmad-code-review/review-prompts/verification-gap.md	3cf35b6dc97fb8d7e319287a680a9197a8e1036a	2026-11-11	-
+intent	bmad-code-org/BMAD-METHOD	skills/method/bmad-code-review/customize.toml	4d3f0eea7a9e44ff8a0b2f05180bb8183059e70b	2026-11-11	Intent Alignment Auditor lens, defined inline
+paths	bmad-code-org/BMAD-METHOD	skills/method/bmad-code-review/review-prompts/edge-case-hunter.md	4d3f0eea7a9e44ff8a0b2f05180bb8183059e70b	2026-11-11	-
+tests	bmad-code-org/BMAD-METHOD	skills/method/bmad-code-review/review-prompts/verification-gap.md	e6ba2e22b10dc9e571a93e01120d58eca11aed9e	2026-11-28	-
 failures	anthropics/claude-plugins-official	plugins/pr-review-toolkit/agents/silent-failure-hunter.md	4ca561fb8532594e7a5faef945e85096fcec0616	2025-11-20	unchanged since initial plugin scaffold commit
 verify	anthropics/claude-plugins-official	plugins/code-review/commands/code-review.md	c905cd8fec340e465dd66990b82b95b6e45db212	2026-10-26	-
 verify	obra/superpowers	skills/receiving-code-review/SKILL.md	3fb75974186ea7fada621d8ab77b3b02169baf57	2026-07-24	-
@@ -11,9 +11,9 @@ verify	kodustech/kodus-ai	libs/code-review/infrastructure/agents/prompts/verifie
 contract	EveryInc/compound-engineering-plugin	skills/ce-code-review/references/personas/api-contract-reviewer.md	1a9f16c45e659d3bcb572b9e73c50aabccdc8b86	2026-09-11	-
 context	Piebald-AI/claude-code-system-prompts	system-prompts/skill-code-review-correctness-finder-angles.md	c0037896bbd575d631df10eb4ac1b273c6f96f14	2026-07-20	Angle C, caller grep
 context	trailofbits/skills	plugins/fp-check/skills/fp-check/SKILL.md	ff4162dcb9cec5b7abe5ab039c868544b325275d	2026-06-22	execution context / caller analysis, step 0
-contract	bmad-code-org/BMAD-METHOD	skills/method/bmad-code-review/references/deletion-check.md	3cf35b6dc97fb8d7e319287a680a9197a8e1036a	2026-11-11	-
+contract	bmad-code-org/BMAD-METHOD	skills/method/bmad-code-review/references/deletion-check.md	4d3f0eea7a9e44ff8a0b2f05180bb8183059e70b	2026-11-11	-
 contract	Piebald-AI/claude-code-system-prompts	system-prompts/skill-code-review-correctness-finder-angles.md	c0037896bbd575d631df10eb4ac1b273c6f96f14	2026-07-20	Angle B/C
-verify	bmad-code-org/BMAD-METHOD	skills/method/bmad-code-review/step-03-triage.md	3cf35b6dc97fb8d7e319287a680a9197a8e1036a	2026-11-11	-
+verify	bmad-code-org/BMAD-METHOD	skills/method/bmad-code-review/step-03-triage.md	4d3f0eea7a9e44ff8a0b2f05180bb8183059e70b	2026-11-11	-
 verify	EveryInc/compound-engineering-plugin	skills/ce-code-review/references/validator-batch-template.md	237f0cda9a5467ae9758e7dbfb80d056f4a07950	2026-10-27	-
 verify	affaan-m/ECC	agents/code-reviewer.md	6a9f075cd97c139a5f7e84e1e3f2c9ab095adf64	2026-07-26	-
-intent	bmad-code-org/BMAD-METHOD	skills/method/bmad-code-review/references/claims-check.md	3cf35b6dc97fb8d7e319287a680a9197a8e1036a	2026-11-11	-
+intent	bmad-code-org/BMAD-METHOD	skills/method/bmad-code-review/references/claims-check.md	4d3f0eea7a9e44ff8a0b2f05180bb8183059e70b	2026-11-11	-
