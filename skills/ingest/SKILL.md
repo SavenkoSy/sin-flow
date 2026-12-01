@@ -53,7 +53,7 @@ Chat with the user in the `chat_language` option (`sin-flow-profile user chat_la
   conflict out loud and let the user decide.
 - **A workaround is an inbox row, not a memory.** A tool, script, hook or hand-off fails and you work
   around it → in the same turn append an `open` row to `inbox.md` in the folder
-  `${CLAUDE_PLUGIN_ROOT}/skills/learning/scripts/learning-dir.sh` prints: next free number, date, stage, the
+  `${CLAUDE_PLUGIN_ROOT}/skills/learning/scripts/learning-dir.sh` prints: date, stage, the
   exact error, `file:line` when known, the workaround. Memory keeps only the user's preferences; a memory that
   describes a flow defect moves to that row and is deleted.
 

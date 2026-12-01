@@ -48,7 +48,7 @@ profile key and the paths that its step names.
 8. **Map.** `MAP` exists → dispatch `qa-scope` with `mode: close`, `MAP` and `CHECKOUT`.
 9. **PASS** (exit 0) → one line to the user, with each `ruled` row. **PARTIAL** (exit 3) → first, for each row
    blocked by a missing input (an account, a record, a state on the test environment), dispatch its executor once
-   with the ask to find that input through the profile's sources and run the row, then step 6 again. Then one line
+   with the ask to find that input through the profile's sources and run the row, then steps 5 and 6 again. Then one line
    with each reason still blocked and each `GUARD` line of `QA/r<k>/verdict.md`.
 10. **FAIL** (exit 1) in round 1 or 2 → a fix PR at once. Write no comment and no `Reopened` status. Write the plan
     `~/.claude/sin-flow/work/<key>/<ROOT>-qa<k>/plan.md` as `skills/ingest/reference/exits.md` § Exit `hotfix` says:

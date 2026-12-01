@@ -17,4 +17,9 @@ out=$(bash "$root/skills/learning/scripts/inbox-number.sh" "$dir")
 [ "$(sed -n 6p "$dir/inbox.md")" = '| 2197 | 2026-12-01 | exec | open | f | g | h |' ] || fail "row 6"
 [ "$(sed -n 3p "$dir/inbox.md")" = '| 2190 | 2026-11-30 | exec | open | a | b |' ] || fail "numbered row changed"
 [ -z "$(bash "$root/skills/learning/scripts/inbox-number.sh" "$dir")" ] || fail "second run numbered again"
-echo "ok: 5 cases"
+empty=$(mktemp -d)
+printf '%s\n' '| # | date | flow | idea | source | status |' '| 2026-12-01 | exec | open | k | l | m |' > "$empty/inbox.md"
+out=$(bash "$root/skills/learning/scripts/inbox-number.sh" "$empty")
+rm -rf "$empty"
+[ "$out" = $'1\tinbox.md:2' ] || fail "no archive, no number: printed [$out]"
+echo "ok: 6 cases"
