@@ -81,7 +81,7 @@ trap; each new test fails with its hunk reverted>
 1. <URL> → <what must be visible> (on <ui.device> first when set)
 
 ### Not in scope
-<what the ticket does not ask for, with the reason — never a defect found on the way>
+<what the ticket does not ask for, with the reason — a defect found on the way is its own unit, not a row here; only a fix in another team's repo is a row, as prose>
 
 ## Gates
 Run by exec's shipper: <gates.commands, or the `gates:` line of `## Inferred`; upstream mode: the commands `upstream.md` § Rules to read names>, cadence <final | wave>.

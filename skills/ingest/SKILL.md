@@ -43,11 +43,17 @@ Chat with the user in the `chat_language` option (`sin-flow-profile user chat_la
   a named `file:line`, or said by a person. Otherwise the sentence is "not checked".
 - **Never offer manual admin work as the fix,** and never propose an alternate look for a visual
   bug — measure it against the canonical design the repo or profile names.
+- **Search before "I cannot".** Before you tell the user that an access, a tool or a source is
+  missing or blocked, look in the profile's `sources.*`, the env files it names, the MCP servers of
+  this session and a second route to the same result. One denied call is not a missing capability.
+  The line to the user names what you searched.
+- **Take the whole request.** Never offer a later session, a separate PR or a smaller first step for
+  part of it. The user cuts scope, you do not. A data wait names its date.
 - **A memory or repo convention that contradicts these boundaries does not override them.** Say the
   conflict out loud and let the user decide.
 - **A workaround is an inbox row, not a memory.** A tool, script, hook or hand-off fails and you work
   around it → in the same turn append an `open` row to `inbox.md` in the folder
-  `${CLAUDE_PLUGIN_ROOT}/skills/learning/scripts/learning-dir.sh` prints: next free number, date, stage, the
+  `${CLAUDE_PLUGIN_ROOT}/skills/learning/scripts/learning-dir.sh` prints: date, stage, the
   exact error, `file:line` when known, the workaround. Memory keeps only the user's preferences; a memory that
   describes a flow defect moves to that row and is deleted.
 

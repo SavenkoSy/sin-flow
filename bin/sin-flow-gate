@@ -208,7 +208,7 @@ cmd_verdict() {
 cmd_notes() {
   local work="$HOME/.claude/sin-flow/work" globs hashes p hit hits=0
   globs="$(sin-flow-profile user notes_globs 2>/dev/null) $(sin-flow-profile "$1" get notes.paths 2>/dev/null)"
-  hashes=$(find "$work" -type f ! -path '*/.git/*' -exec git hash-object {} + 2>/dev/null | sort -u)
+  hashes=$(find "$work" -type f ! -path '*/.git/*' -exec grep -Il . {} + 2>/dev/null | tr '\n' '\0' | xargs -0 git hash-object 2>/dev/null | sort -u)
   while IFS= read -r p; do
     [ -z "$p" ] && continue
     [ ! -e "$p" ] && [ ! -L "$p" ] && git cat-file -e "HEAD:$p" 2>/dev/null && continue

@@ -18,7 +18,7 @@ another repo takes everything from that repo's profile. A unit in a repo with no
 Onboard step 0 (`skills/setup/reference/onboard.md`). The user's own repo that is not this checkout's `origin` → one line «run /sin-flow:setup inside
 `<slug>`'s checkout», then stop this ingest with every unit of the map. Never onboard that repo from this checkout.
 Someone else's repo → onboard it in this session first, then it goes on like every other unit: its own seed,
-`after: <id>` when it waits, and its tab in the same turn as the others. Never leave a unit of the map for later.
+`after: <id>` when it waits, and its tab in the same turn as the others.
 
 ## Tracker unit
 

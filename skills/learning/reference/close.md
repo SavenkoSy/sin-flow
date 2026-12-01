@@ -13,8 +13,8 @@
   `declined <date>` or `for author <date>`. Closed rows move to `inbox-archive.md`.
 - Append one row for flow `learning`: what in this skill got in the way this run, or "nothing".
   `/sin-flow:learning self` reads that row.
-- Only the main thread writes `inbox.md`. A new row takes the next number after the highest in `inbox.md` and
-  `inbox-archive.md`.
+- Stage sessions append rows with no number. `scripts/inbox-number.sh` numbers them, after the highest number in
+  `inbox.md` and `inbox-archive.md`. During a run, only the main thread writes `inbox.md`.
 - An item a reader could not answer is marked so in the digest. The ledger entry names the absent input (a run-log
   column, a dump field) as a proposal, not as a fact.
 - `LD/outcome.tsv` and `LD/prs.tsv` stay between runs.
