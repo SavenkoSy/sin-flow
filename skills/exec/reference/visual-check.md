@@ -23,11 +23,35 @@ omission. Add the one or two places the implementer was least sure of even if th
 
 How deep, by what the diff changed — the deepest kind present wins:
 
-- copy, style or layout only → a screenshot of each changed screen beside the target the plan names (a prototype, the
-  ticket's picture), and one line per difference;
+- copy, style or layout only → a screenshot of each changed screen beside the design reference (§ Every changed
+  surface), and one line per difference;
 - a new or changed control → each one used once, as the user would, and what it does after;
 - a write (a form, an import, a setting) → done once on the test account the profile names, then read back on the page;
 - a page that shows new or changed data → the page with real rows, each new value checked against its source.
+
+## Every changed surface
+
+Whatever the depth, each changed surface gets all of these:
+
+- **The reference.** Compare each shot with the target the plan names (a prototype, the ticket's picture) and with
+  the design reference: `ui.design_ref`, else the design system that the repo's `CLAUDE.md` or docs name. Also read
+  the layout rules of the repo's `CLAUDE.md`. No reference found → the line `no design reference` reaches the user in
+  the final message, and the page on the base is the only compare target.
+- **Two widths.** Each surface 390 wide and 1280 wide, on each engine. The phone page is `ui.device`, with
+  `viewport: { width: 390, height: 844 }` when that device has another width. The desktop page is
+  `t.newPage({ viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false })`.
+- **Before and after.** The same server and data with the worktree at the base commit give the before shots:
+  `git switch --detach <base sha>`, the shots, then `git switch <branch>`. A change to boot config needs a restart
+  each time.
+- **The longest real text.** Each card or row surface that the diff touches shows the record with the longest real
+  name and the longest real title in the dev data, read through the route of the measure doc. The item names the
+  record and the query that found it.
+- **Card size.** For each touched card or row, at each width, before and after: the line count of each text line
+  (its height divided by its computed `line-height`) and the card height in px. One line for each card:
+  `CARDS: <surface> <component> <width> lines <before>→<after> height <before>→<after>px`. A taller card or one more
+  line is a `FAIL`, unless a decision of the user in the plan asks for it.
+- **No data, no shot.** A surface that cannot be shot (no dev rows, no route to it) is `VISUAL: blocked` with the
+  surface and the reason. It is never a `SKIP` and never a pass.
 
 ## Where — the branch's code, before the merge
 
@@ -100,7 +124,16 @@ How deep, by what the diff changed — the deepest kind present wins:
 - Who: one `sin-flow:implementer` (grid role `visual`) writes and runs the script and returns
   `VISUAL: green | red`, the `RESULT` lines, one `FAIL:` line per failure (console errors, page errors and `no checks` included) and the `SHOTS` path. Before it returns, it
   opens each screenshot with Read and gives one `SHOT: <path> · <what the image shows>` line for it. When something
-  covers or crops the checked element, it takes that shot again first. The orchestrator reads that block only.
+  covers or crops the checked element, it takes that shot again first. It also returns the `CARDS` lines. The
+  orchestrator reads that block only.
+
+## Judge
+
+The agent that made the shots never judges them. One `sin-flow:read-only-analyst` (grid role `adversarial`) gets the
+shot paths, the `CARDS` lines, the design reference, the layout rules of the repo's `CLAUDE.md` and the plan's
+decisions of the user. It does not get the diff or the script. It opens each shot with Read and returns
+`JUDGE: green | red` and one `FAIL:` line for each finding: a difference from the reference, a taller card, a word
+broken mid-word, a broken rule of the repo, a surface of the checklist with no shot.
 
 ## After
 
@@ -108,11 +141,14 @@ How deep, by what the diff changed — the deepest kind present wins:
 - Two kinds of not green. `VISUAL: blocked` is a setup fail — no secret, no sign-in, the server or its database down.
   `VISUAL: red` is a product fail. Blocked → one `Ruling:` that fixes the setup from the profile (the linked local files,
   the sign-in route of `measure.doc`), then the check once more.
-- A `FAIL` is a fix round like a review finding: one implementer with every failure, then the check again, then
-  gate + commit. Before the PR, not after. Still red → those items are «not checked», and the PR ships.
+- A `FAIL` of the check or of the judge is a fix round like a review finding: one implementer with every failure,
+  then the check and the judge again, then gate + commit. Before the PR, not after. Still red → those items are «not checked», and the PR ships.
 - Every `SKIP`, every «not checked» and a check still blocked reach the user in the final message, under what differs from the ticket,
   as «not checked before the merge — checked on `<ui.server>` after it»; the PR body does not carry it.
   Ledger `Visual check: <green | red | blocked | skipped — no UI surface>`.
+- Before the ship dispatch, one chat message to the user: the before and after shots of each changed surface at 390
+  and at 1280, side by side, and the `CARDS` lines. A blocked surface is in it with its reason. The PR then opens
+  without asking, and the user's reply on the shots is a fix round.
 
 ## After the merge
 
