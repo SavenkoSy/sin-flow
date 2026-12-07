@@ -4,7 +4,8 @@ set -uo pipefail
 BIN="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FLOW_HOME="${FLOW_HOME:-$HOME/.claude/sin-flow}"
 HUMAN_PATHS="$BIN/../examples/human-paths.tsv"
-CONDITIONS_HEADER=$'id\tround\tsource\tsurface\tstatement\texpected\toracle\tL\tI\trpn\ttier\trun'
+CONDITIONS_OLD=$'id\tround\tsource\tsurface\tstatement\texpected\toracle\tL\tI\trpn\ttier\trun'
+CONDITIONS_HEADER="$CONDITIONS_OLD"$'\tquote'
 SCOPE_LINES=('# QA scope:' 'ticket:' 'pr:' 'merge:' 'surfaces:' '## Acceptance criteria' '## Changed' '## Features' '## Known bugs' '## Rulings' '## Open')
 
 usage() {
@@ -12,7 +13,9 @@ usage() {
 usage: sin-flow-qa live <key> <merge sha> [<checkout>]
        sin-flow-qa scope <qa dir>
        sin-flow-qa size <qa dir> <key>
-       sin-flow-qa conditions <qa dir>
+       sin-flow-qa conditions <qa dir> [<map file>]
+       sin-flow-qa rerun <qa dir> <round>
+       sin-flow-qa bugs <qa dir> <round>
        sin-flow-qa verdict <qa dir> <round> <key> <id> <pr url>
        sin-flow-qa wait <key> <id> <merge sha> <pr url>
        sin-flow-qa waiting <key>
@@ -195,20 +198,44 @@ cmd_size() {
 cmd_conditions() {
   local file="$1/conditions.tsv" out
   [ -f "$file" ] || { echo "CONDITIONS no conditions.tsv"; return 1; }
-  out=$(awk -F'\t' -v header="$CONDITIONS_HEADER" -v zero_ok="${2:-0}" '
+  out=$(awk -F'\t' -v header="$CONDITIONS_HEADER" -v old="$CONDITIONS_OLD" -v zero_ok="${2:-0}" -v old_ok="${3:-0}" \
+    -v scope="$1/scope.md" -v map="${4:-}" '
     function problem(text) { print "CONDITIONS " text; failed = 1 }
-    NR == 1 { if ($0 != header) problem("line 1: the header is not: " header); next }
+    function flat(s) { gsub(/[[:space:]]+/, " ", s); sub(/^ /, "", s); sub(/ $/, "", s); return s }
+    function quoted(id, oracle, quote,    words, word) {
+      quote = flat(quote)
+      words = split(quote, word, " ")
+      if (words < 3) { problem(id ": quote has " words " words, not 3 or more"); return }
+      if (oracle ~ /^map:/ && map == "") return
+      if (!(oracle in text)) { problem(id ": no " oracle " line to quote"); return }
+      if (!index(text[oracle], quote)) problem(id ": quote is not word for word in " oracle)
+    }
+    BEGIN {
+      while ((getline line < scope) > 0) {
+        if (line ~ /^## /) { part = line; continue }
+        if (line ~ /^AC[0-9]+:/) { id = line; sub(/:.*/, "", id); sub(/^AC[0-9]+:/, "", line); text[id] = flat(line) }
+        else if (part == "## Rulings" && line != "none") text["ruling"] = flat(text["ruling"] " " line)
+      }
+      if (map != "") while ((getline line < map) > 0) if (split(line, cell, /[[:space:]]*\|[[:space:]]*/) >= 3) text["map:" cell[2]] = flat(line)
+    }
+    NR == 1 {
+      cols = 13
+      if (old_ok && $0 == old) cols = 12
+      else if ($0 != header) problem("line 1: the header is not: " header)
+      next
+    }
     $0 == "" { next }
     {
       rows++
-      if (NF != 12) { problem($1 ": " NF " columns, not 12"); next }
+      if (NF != cols) { problem($1 ": " NF " columns, not " cols); next }
       if ($8 !~ /^[1-5]$/ || $9 !~ /^[1-5]$/) { problem($1 ": L and I are not 1 to 5"); next }
       if ($10 != $8 * $9) problem($1 ": rpn " $10 " is not L × I = " $8 * $9)
       want = $8 * $9 >= 15 ? "P0" : $8 * $9 >= 8 ? "P1" : "P2"
       if ($11 != want) problem($1 ": tier " $11 " is not " want)
       if (want != "P2" && $12 != "yes") problem($1 ": a " want " row has run " $12 ", not yes")
       if ($12 != "yes" && $12 != "deferred") problem($1 ": run is " $12 ", not yes or deferred")
-      if ($7 !~ /^(AC[0-9]+|map:.+)$/) problem($1 ": oracle " $7 " is not AC<n> or map:<name>")
+      if ($7 !~ /^(AC[0-9]+|map:.+|ruling)$/) problem($1 ": oracle " $7 " is not AC<n>, map:<name> or ruling")
+      else if (cols == 13) quoted($1, $7, $13)
       tier[want]++
       if ($12 == "yes") run++
     }
@@ -221,6 +248,52 @@ cmd_conditions() {
   local status=$?
   printf '%s\n' "$out"
   return $status
+}
+
+verdict_rows() {
+  awk -F'|' 'NF >= 8 { for (i = 2; i <= 8; i++) { gsub(/^ +| +$/, "", $i) } if ($2 ~ /^[A-Z][0-9]+$/) print $2 "\t" $3 "\t" $5 "\t" $7 }' "$1"
+}
+
+cmd_rerun() {
+  local qa=$1 round=$2 last files
+  [[ $round =~ ^[2-9]$ ]] || bad "round is not 2 or more: $round"
+  last="$qa/r$((round - 1))/verdict.md"
+  [ -f "$last" ] || bad "no verdict.md in $qa/r$((round - 1))"
+  [ -f "$qa/conditions.tsv" ] || bad "no conditions.tsv in $qa"
+  files="$qa/r$round/files.txt"
+  [ -f "$files" ] || files=/dev/null
+  verdict_rows "$last" | awk -F'\t' '
+    part == 1 { if ($3 == "pass" || $3 == "ruled") settled[$1] = 1; next }
+    part == 2 { if ($0 != "") touched["diff:" $0] = 1; next }
+    FNR > 1 && $12 == "yes" && (!($1 in settled) || $3 in touched) {
+      surface = $4 == "ui" ? "ui" : "api"
+      ids[surface] = ids[surface] " " $1
+    }
+    END {
+      if (ids["api"] != "") print "RERUN api" ids["api"]
+      if (ids["ui"] != "") print "RERUN ui" ids["ui"]
+      if (ids["api"] ids["ui"] == "") print "RERUN none"
+    }' part=1 - part=2 "$files" part=3 "$qa/conditions.tsv"
+}
+
+cmd_bugs() {
+  local r="$1/r$2" name
+  [ -f "$r/triage.tsv" ] || bad "no triage.tsv in $r"
+  for name in results-api.tsv results-ui.tsv; do [ ! -f "$r/$name" ] || cat "$r/$name"; done | awk -F'\t' '
+    part == 1 { if ($1 ~ /^X/ && $4 ~ /(^|[ :])http 5[0-9][0-9] /) server[$1] = 1; next }
+    FNR == 1 || $4 == "" { next }
+    {
+      if (!($4 in ids)) order[++n] = $4
+      ids[$4] = ($4 in ids) ? ids[$4] "," $1 : $1
+      if ($1 !~ /^X/ || $1 in server) real[$4] = 1
+    }
+    END {
+      for (k = 1; k <= n; k++) {
+        b = order[k]
+        if (b in real) print "VALIDATE " b " " ids[b]
+        else print "SKIP " b " " ids[b] ": no condition row and no server error"
+      }
+    }' part=1 - part=2 "$r/triage.tsv"
 }
 
 evidence_ok() {
@@ -278,7 +351,7 @@ cmd_verdict() {
   [ -n "$merge" ] || bad "no merge value in $qa/scope.md"
   merge=$(awk '/^LIVE / { print $2; exit }' "$qa/live.txt")
   [ -n "$merge" ] || bad "no LIVE line in $qa/live.txt"
-  cmd_conditions "$qa" 1 >"$qa/conditions.problems" || { cat "$qa/conditions.problems" >&2; rm -f "$qa/conditions.problems"; exit 2; }
+  cmd_conditions "$qa" 1 1 >"$qa/conditions.problems" || { cat "$qa/conditions.problems" >&2; rm -f "$qa/conditions.problems"; exit 2; }
   rm -f "$qa/conditions.problems"
   profile=$(sin-flow-profile "$key" dir 2>/dev/null) || bad "no profile: $key"
   mkdir -p "$r" "$profile/qa"
@@ -286,7 +359,9 @@ cmd_verdict() {
   scratch=$(mktemp -d)
   evidence_ok "$r" >"$scratch/evidence"
   : >"$scratch/guard"
+  : >"$scratch/kept"
   if [ "$round" -gt 1 ]; then
+    [ -f "$qa/r$((round - 1))/verdict.md" ] && verdict_rows "$qa/r$((round - 1))/verdict.md" >"$scratch/kept"
     if [ -f "$qa/r$((round - 1))/conditions.tsv" ]; then
       guard_lines "$qa/r$((round - 1))/conditions.tsv" "$r/conditions.tsv" >"$scratch/guard"
     else
@@ -297,14 +372,17 @@ cmd_verdict() {
   for name in triage.tsv validated.tsv results-api.tsv results-ui.tsv; do
     [ -f "$r/$name" ] && cp "$r/$name" "$scratch/$name" || : >"$scratch/$name"
   done
-  stats=$(awk -F'\t' -v today="$today" -v ticket="$id" -v r="$r" \
+  stats=$(awk -F'\t' -v today="$today" -v ticket="$id" -v r="$r" -v last="r$((round - 1))" \
     -v rows_out="$scratch/rows" -v bugs_out="$scratch/bugs" -v found_out="$scratch/found" -v rulings_out="$scratch/rulings" '
     function cell(s) { gsub(/\|/, "/", s); return s }
-    function settle(id, tier, surface,    status, class, note, bug) {
+    function settle(id, tier, surface,    status, class, note, bug, carried) {
       class = ""
-      if (!(id in res)) { status = "blocked"; note = "not run" }
-      else { status = res[id]; note = resnote[id] }
-      if (status == "pass") { if (!(id in proof)) { status = "blocked"; note = "no evidence" } }
+      carried = !(id in res) && id in kept
+      if (carried) { status = kept[id]; note = "from " last; ev[id] = keptev[id] == "" ? "" : "../" last "/" keptev[id] }
+      else if (id in res) { status = res[id]; note = resnote[id] }
+      else { status = "blocked"; note = "not run" }
+      if (carried) class = ""
+      else if (status == "pass") { if (!(id in proof)) { status = "blocked"; note = "no evidence" } }
       else if (status == "fail") {
         class = kind[id]; bug = bugof[id]
         if (class == "") { status = "blocked"; note = "not triaged" }
@@ -320,6 +398,7 @@ cmd_verdict() {
         }
         else if (repro[bug] == "no") { status = "blocked"; note = "not reproduced" }
         else { status = "blocked"; note = "not validated" }
+        if (tier == "-" && status == "blocked" && class != "" && class != "app-change") status = "noted"
       }
       else if (status != "blocked" && status != "pass") { note = "status " status; status = "blocked" }
       else if (status == "blocked" && note == "") note = "no reason"
@@ -329,6 +408,7 @@ cmd_verdict() {
       print "| " id " | " tier " | " surface " | " status " | " class " | " cell(ev[id]) " | " cell(note) " |" >> rows_out
     }
     FILENAME ~ /\/evidence$/ { proof[$1] = 1; next }
+    FILENAME ~ /\/kept$/ { if ($3 == "pass" || $3 == "ruled") { kept[$1] = $3; keptev[$1] = $4 } next }
     FILENAME ~ /\/triage\.tsv$/ { if ($1 != "id") { kind[$1] = $2; why[$1] = $3; bugof[$1] = $4 } next }
     FILENAME ~ /\/validated\.tsv$/ { if ($1 != "bug") repro[$1] = $2; next }
     FILENAME ~ /\/results-[a-z]+\.tsv$/ {
@@ -351,7 +431,7 @@ cmd_verdict() {
         print today "\t" ticket "\t" b "\t" where[first[b]] "\t" text[first[b]] "\t" r "/bugs/" b ".md" >> found_out
       }
       printf "%d %d %d %d %d %d %d %d\n", passed["P0"], total["P0"], passed["P1"], total["P1"], blocked, bugn, deferred, ran
-    }' "$scratch/evidence" "$scratch/triage.tsv" "$scratch/validated.tsv" "$scratch/results-api.tsv" "$scratch/results-ui.tsv" "$r/conditions.tsv")
+    }' "$scratch/evidence" "$scratch/kept" "$scratch/triage.tsv" "$scratch/validated.tsv" "$scratch/results-api.tsv" "$scratch/results-ui.tsv" "$r/conditions.tsv")
   read -r p0 n0 p1 n1 blocked bugs deferred ran <<<"$stats"
   if [ "$bugs" -gt 0 ]; then verdict=FAIL; status=1
   elif [ "$blocked" -gt 0 ] || [ "$guards" -gt 0 ] || [ "$ran" -eq 0 ]; then verdict=PARTIAL; status=3
@@ -428,7 +508,9 @@ case "$mode" in
   live) [ $# -eq 2 ] || [ $# -eq 3 ] || usage; cmd_live "$@" ;;
   scope) [ $# -eq 1 ] || usage; cmd_scope "$1" ;;
   size) [ $# -eq 2 ] || usage; cmd_size "$@" ;;
-  conditions) [ $# -eq 1 ] || usage; cmd_conditions "$1" ;;
+  conditions) [ $# -eq 1 ] || [ $# -eq 2 ] || usage; cmd_conditions "$1" 0 0 "${2:-}" ;;
+  rerun) [ $# -eq 2 ] || usage; cmd_rerun "$@" ;;
+  bugs) [ $# -eq 2 ] || usage; cmd_bugs "$@" ;;
   verdict) [ $# -eq 5 ] || usage; cmd_verdict "$@" ;;
   wait) [ $# -eq 4 ] || usage; cmd_wait "$@" ;;
   waiting) [ $# -eq 1 ] || usage; cmd_waiting "$1" ;;

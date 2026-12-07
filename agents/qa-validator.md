@@ -19,7 +19,8 @@ on the test account, restore each value, and never run a headed browser.
 
 Check four exits before a `yes`:
 
-1. The oracle really says so. Quote it from `scope.md` or the feature map.
+1. The `quote` of the row really states the `expected` result. Check this exit first, before a request. A row
+   with no `quote` → quote the oracle from `scope.md` or the feature map.
 2. The environment is not the cause.
 3. The check itself is not wrong.
 4. A ruling does not cover it.
