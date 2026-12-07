@@ -1,6 +1,6 @@
 ---
 name: qa
-description: 'QA stage of the flow, for any repo whose flow profile sets `qa.check` to `on` or `manual`. Runs the QA check after the merge in its own session, when the user starts it or when exec hands it off after a merge with `qa.check: on`. With no argument or `all` it takes each merged plan in the waiting list that exec wrote with `sin-flow-qa wait`. With ids it takes those rows. With a PR url it takes that merged PR, also when no plan of the flow made it. For each item it runs the Order of the QA check of the exec skill — live check, scope, conditions, run, triage, verdict — with the six QA agents, one item after the other. An item that is not on the test environment stays in the list. A PASS or a PARTIAL removes the row. A FAIL opens a fix plan for exec and removes the row. Ends in one line for each item with its verdict. Must run inside the product repo. Use when invoked as "/sin-flow:qa [key] [<id>... | <PR url>... | all]", or when the user says "run the QA check", "check what waits for QA", "QA this PR".'
+description: 'QA stage of the flow, for any repo whose flow profile sets `qa.check` to `on` or `manual`. Runs the QA check after the merge in its own session, when the user starts it or when exec hands it off after a merge with `qa.check: on`. With no argument or `all` it takes each merged plan in the waiting list that exec wrote with `sin-flow-qa wait`. With ids it takes those rows. With a PR url it takes that merged PR, also when no plan of the flow made it. For each item it runs the Order of the QA check of the exec skill — live check, scope, conditions, run, triage, verdict — with the six QA agents, one item after the other. An item that is not on the test environment stays in the list. A PASS or a PARTIAL removes the row. A FAIL opens a fix plan for exec and removes the row. Ends in a short report in plain words for each item. Must run inside the product repo. Use when invoked as "/sin-flow:qa [key] [<id>... | <PR url>... | all]", or when the user says "run the QA check", "check what waits for QA", "QA this PR".'
 argument-hint: "[key] [<id>... | <PR url>... | all]"
 ---
 
@@ -82,11 +82,11 @@ closes or `none`, `qa-of: pr-<number>` and `qa-round: 1`.
 
 ## Final message
 
-One line for each item, in the order of the run, and nothing else:
+One block for each item, in the order of the run. An item that got no verdict gets this one line:
 
 ```
-<id> · <PR url> · <the first line of the verdict | NOT DEPLOYED: <reason>, the row stays | not in the waiting list | not merged | stopped: <reason>, the row stays>
+<id> · <PR url> · <NOT DEPLOYED: <reason>, the row stays | not in the waiting list | not merged | stopped: <reason>, the row stays>
 ```
 
-A `FAIL` line also names the tab of the fix plan. The lines that steps 9 to 11 of `CHECK` tell you to give the
-user go below the line of their item.
+An item that got a verdict has no such line. It gets the lines that `CHECK` § The lines for the user defines, and
+nothing else. A `FAIL` item also names the tab of the fix plan.

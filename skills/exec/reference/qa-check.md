@@ -89,3 +89,18 @@ profile key and the paths that its step names.
     open, with each `bugs/B<n>.md` path and each `GUARD` line.
 
 A `GUARD` line means that a fix round made a condition weaker. It is a finding, and the user gets it in each case.
+
+## The lines for the user
+
+These rules apply to each line that § Order gives the user, in exec and in the QA session.
+
+- Write in the chat language and in plain words. The user did not read the conditions file.
+- The first line is `<id> · <PR url>`. The second line is the result in one sentence: no bug, the number of bugs,
+  or the number of conditions that did not run.
+- Each bug and each condition that did not run gets one line. The line says what a user of the product does, and
+  what the check found or why the condition did not run.
+- Do not write a condition id, a bug id, a tier count, the word `GUARD` or a `file:line`. The first line of the
+  verdict goes to the ledger only.
+- A `GUARD` line becomes one sentence: a fix made this condition weaker. Name the condition in plain words.
+- The last line says what the user must decide or do. When there is nothing, it says that.
+- An item gets eight lines or fewer. When a bug stays open, one more line gives the path of `verdict.md`.
