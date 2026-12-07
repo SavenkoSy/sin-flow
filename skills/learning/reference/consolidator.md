@@ -20,6 +20,10 @@ write nothing to `inbox.md`.
   is VERIFY / (BUILD + VERIFY) in percent: the median over the sessions that have such tokens. `verify_sessions` is
   the count of those sessions. Under 5 sessions `verify_share` is `na`. The class comes from text rules, so read
   the number as an estimate.
+- Three columns of the exec row are about the owner, from `owner.tsv`. `owner_wait_h` is the median number of hours
+  from the open of a PR to its merge, and it is `na` under 5 merged PRs. `clean_prs` is the merged PRs that got no
+  commit after their open, over the merged PRs. `prs_per_user_turn` is the PRs of the run for each user turn of
+  the run, over all stages.
 - `pick` is `flag`, `sample`, `skip` or `missing`. `reasons` names the rule that set the flag. `events` holds each
   guard, red gate and `blocked` return as `<kind>@MM-DDTHH:MM`. `reader` is the group of the session.
 - Dump the picked sessions and the user turns of every row of the stage, in one Bash call:
@@ -88,7 +92,7 @@ Body:
 0. **The user's question**, if they asked one: 6 sentences or fewer, each tagged.
 0a. **Scorecard**: the row of your stage from `stages.tsv`, and the rows of the same stage from `LD/scorecard.tsv`
     above it. Say which numbers moved. For stage `exec`, name `corrected_prs` and `corrected_qa_found`, and
-    `verify_share` with `verify_sessions`.
+    `verify_share` with `verify_sessions`, and `owner_wait_h`, `clean_prs` and `prs_per_user_turn`.
 0a2. **QA misses**, stage `exec` only: `D/run/qa-misses.tsv` has one row for each corrective commit of a PR that the
     QA check did not find. Its columns are `repo`, `pr`, `commit` and `files`. List each row here. For each row,
     section 6 holds one proposal of one of three kinds. (a) A new row or a changed row in the feature map that

@@ -76,7 +76,7 @@ column, not a separate flow.
    grows until flagged plus sampled sessions are a third of the stage. Readers open only these sessions. The
    numbers in `stages.tsv` cover every row.
 
-   **Outcome and patterns.** Run `$S/outcome.sh D/run` before `flag.sh`, then
+   **Outcome and patterns.** Run `$S/outcome.sh D/run` and `$S/owner.sh D/run` before `flag.sh`, then
    `$S/outcome.sh --misses D/run > D/run/qa-misses.tsv`, then `$S/findings.sh D/run`, `$S/findings.sh patterns`
    and `$S/never.sh <key>` for each repo of the run. A row that one of the two `findings.sh` calls prints, or an
    `enforced: none` line → read `reference/checks.md`.

@@ -117,7 +117,7 @@ stage() { awk -F'\t' -v st="$1" -v c="$2" 'NR == 1 { for (i = 1; i <= NF; i++) i
 [ "$(stage plan zero_user_turn_sessions)/$(stage plan handoffs)/$(stage plan readers)" = 2/2/1 ] || fail "case 22: plan summary"
 
 header=$(head -1 "$out/stages.tsv")
-[ "${header##*readers}" = $'\tcorrected_prs\tcorrected_qa_found\tbuild_out_pct\tverify_out_pct\tother_out_pct\tverify_share\tverify_sessions' ] || fail "case 30: the header ends with the outcome columns and the class columns"
+[ "${header##*readers}" = $'\tcorrected_prs\tcorrected_qa_found\tbuild_out_pct\tverify_out_pct\tother_out_pct\tverify_share\tverify_sessions\towner_wait_h\tclean_prs\tprs_per_user_turn' ] || fail "case 30: the header ends with the outcome columns and the class columns"
 [ "$(cut -f17 <<<"$header")" = post_pr_defects ] || fail "case 30: post_pr_defects stays column 17"
 [ "$(stage exec corrected_prs)/$(stage exec corrected_qa_found)" = na/na ] || fail "case 31: no outcome file gives na: $(stage exec corrected_prs)/$(stage exec corrected_qa_found)"
 printf 'pr\trepo\tmerged_at\tdays\tcorrected\tcommits\tqa_found\np1\tacme\t-\t14\tyes\tabc\tyes\np2\tacme\t-\t14\tyes\tdef\tno\np3\tacme\t-\t14\tno\t-\tyes\n' > "$out/outcome-new.tsv"
@@ -125,6 +125,17 @@ printf 'pr\trepo\tmerged_at\tdays\tcorrected\tcommits\tqa_found\np1\tacme\t-\t14
 [ "$(stage exec corrected_prs)/$(stage exec corrected_qa_found)" = 2/3/1 ] || fail "case 32: exec outcome $(stage exec corrected_prs)/$(stage exec corrected_qa_found)"
 [ "$(stage plan corrected_prs)/$(stage plan corrected_qa_found)" = na/na ] || fail "case 32: another stage stays na"
 rm "$out/outcome-new.tsv"
+"$S/flag.sh" "$out" 2026-01-02 >/dev/null
+[ "$(stage exec owner_wait_h)/$(stage exec clean_prs)" = na/na ] || fail "case 43: no owner file gives na: $(stage exec owner_wait_h)/$(stage exec clean_prs)"
+[ "$(stage exec prs_per_user_turn)" = 0.06 ] || fail "case 44: PRs for each user turn: $(stage exec prs_per_user_turn)"
+[ "$(stage plan owner_wait_h)/$(stage plan clean_prs)/$(stage plan prs_per_user_turn)" = na/na/na ] || fail "case 45: another stage stays na"
+printf 'pr\trepo\tstate\twait_h\tlate_commits\np1\tacme\tMERGED\t50.0\t2\np2\tacme\tMERGED\t1.0\t0\np3\tacme\tMERGED\t3.0\t1\np4\tacme\tMERGED\t2.0\t0\np5\tacme\tMERGED\t4.0\t0\np6\tacme\tOPEN\t-\t3\n' > "$out/owner.tsv"
+"$S/flag.sh" "$out" 2026-01-02 >/dev/null
+[ "$(stage exec owner_wait_h)/$(stage exec clean_prs)" = 3.0/3/5 ] || fail "case 46: the median wait of 5 merged PRs and the PRs with no later commit: $(stage exec owner_wait_h)/$(stage exec clean_prs)"
+printf 'pr\trepo\tstate\twait_h\tlate_commits\np1\tacme\tMERGED\t50.0\t2\np2\tacme\tMERGED\t1.0\t0\n' > "$out/owner.tsv"
+"$S/flag.sh" "$out" 2026-01-02 >/dev/null
+[ "$(stage exec owner_wait_h)/$(stage exec clean_prs)" = na/1/2 ] || fail "case 47: under 5 merged PRs the wait is na: $(stage exec owner_wait_h)/$(stage exec clean_prs)"
+rm "$out/owner.tsv"
 "$S/flag.sh" "$out" 2026-01-02 >/dev/null
 
 card="$FLOW_LEARNING_DIR/scorecard.tsv"
@@ -165,6 +176,6 @@ few="$scratch/few"
 mkdir -p "$few"
 grep -v $'\tsess12-0\t' "$out/sessions.tsv" > "$few/sessions.tsv"
 "$S/flag.sh" "$few" 2026-01-02 >/dev/null
-[ "$(awk -F'\t' '$4 == "exec" { print $(NF - 1) "/" $NF }' "$few/stages.tsv")" = na/4 ] || fail "case 42: under 5 sessions the share is na: $(awk -F'\t' '$4 == "exec" { print $(NF - 1) "/" $NF }' "$few/stages.tsv")"
+[ "$(awk -F'\t' '$4 == "exec" { print $(NF - 4) "/" $(NF - 3) }' "$few/stages.tsv")" = na/4 ] || fail "case 42: under 5 sessions the share is na: $(awk -F'\t' '$4 == "exec" { print $(NF - 4) "/" $(NF - 3) }' "$few/stages.tsv")"
 
-echo "ok: 42 cases"
+echo "ok: 47 cases"
