@@ -168,6 +168,8 @@ expect_eq "never silent rows" "0" "$(log_rows)"
 out=$(never "$(bash_call 'cd app && npm run db:migrate')")
 expect_eq "never segment" "deny" "$(decision "$out")"
 expect_eq "never log row" "exec never:no-migrate block - Bash npm run db:migrate" "$(awk -F'\t' 'NR == 2 { print $3, $4, $5, $6, $7, $8 }' "$log")"
+out=$(never "$(bash_call 'cd app; npm run db:migrate')")
+expect_eq "never segment after a semicolon" "deny" "$(decision "$out")"
 out=$(never "$(bash_call $'npm run db:migrate <<EOF\nyes\nEOF')")
 expect_eq "never command before a heredoc" "deny" "$(decision "$out")"
 out=$(never "$(bash_call $'cat > notes.md <<-\'EOF\'\n\tnpm run db:migrate\n\tgit worktree add ../next\n\tEOF')")

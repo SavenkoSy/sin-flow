@@ -70,6 +70,7 @@ segments_of() {
         if (c == "\n") { flush(); continue }
         if (c == "&" && substr(text, i + 1, 1) == "&") { flush(); i++; continue }
         if (c == "|") { if (substr(text, i + 1, 1) == "|") i++; flush(); continue }
+        if (c == ";") { flush(); continue }
         keep(c)
       }
       flush()

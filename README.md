@@ -98,7 +98,8 @@ ranks what went wrong per stage, and proposes diffs. You say yes or no; a yes is
 You start it yourself, or the plugin does: when an exec session ends with `learning_runs` (default 0: never)
 undigested exec runs in the log, a SessionEnd hook opens `/sin-flow:learning all` in a new tab in `learning_cwd` (default `learning_dir`), once per digest. Run it outside your product repos. Both are plugin options.
 
-Two more options are off at 0. `outcome_days` is the window after a merge in which a commit on the same lines counts as corrective, and the scorecard shows it. `check_repeat` is how many PRs of one repo with the same confirmed review kind make a proposal for a check.
+Two more options are off at 0. `outcome_days` is the window after a merge in which a commit on the same lines counts as corrective, and the scorecard shows it. `check_repeat` is how many tickets of one repo with the same defect pattern in confirmed review findings make a
+proposal for a check.
 
 - **User mode** (marketplace install): proposals change only your plugin options and repo profiles. Ideas for the
   plugin itself are written to `proposals-for-author.md` in your learning folder.
