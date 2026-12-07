@@ -9,6 +9,17 @@ write nothing to `inbox.md`.
 
 - `D/run/sessions.tsv`: one row for each session of the run, with every number. `D/run/stages.tsv`: the summary row
   of your stage. `D/run/flags.tsv`: the columns `stage repo n sid8 session_id pick reasons reader events`.
+- `sessions.tsv` holds `out_build`, `out_verify` and `out_other`: the output tokens of the subagents of a session,
+  by class. The table `agent_classes` in `scorecard.sh` gives each subagent segment one class, from the agent type,
+  the description and the first words of the prompt. A segment starts at the first prompt and at each later message
+  from the orchestrator. `BUILD` is an implementer unit, and a fix that a human asked for. `VERIFY` is an audit, a
+  review lens, a visual check and its judge, a QA agent, a shipper gate, and a fix that a check caused. `OTHER` is
+  the rest. The orchestrator has no class.
+- `stages.tsv` holds five class columns for stage `exec`, and `na` for each other stage. `build_out_pct`,
+  `verify_out_pct` and `other_out_pct` are the shares of those tokens over all sessions of the stage. `verify_share`
+  is VERIFY / (BUILD + VERIFY) in percent: the median over the sessions that have such tokens. `verify_sessions` is
+  the count of those sessions. Under 5 sessions `verify_share` is `na`. The class comes from text rules, so read
+  the number as an estimate.
 - `pick` is `flag`, `sample`, `skip` or `missing`. `reasons` names the rule that set the flag. `events` holds each
   guard, red gate and `blocked` return as `<kind>@MM-DDTHH:MM`. `reader` is the group of the session.
 - Dump the picked sessions and the user turns of every row of the stage, in one Bash call:
@@ -76,7 +87,8 @@ Header, before the first `## `:
 Body:
 0. **The user's question**, if they asked one: 6 sentences or fewer, each tagged.
 0a. **Scorecard**: the row of your stage from `stages.tsv`, and the rows of the same stage from `LD/scorecard.tsv`
-    above it. Say which numbers moved. For stage `exec`, name `corrected_prs` and `corrected_qa_found`.
+    above it. Say which numbers moved. For stage `exec`, name `corrected_prs` and `corrected_qa_found`, and
+    `verify_share` with `verify_sessions`.
 0a2. **QA misses**, stage `exec` only: `D/run/qa-misses.tsv` has one row for each corrective commit of a PR that the
     QA check did not find. Its columns are `repo`, `pr`, `commit` and `files`. List each row here. For each row,
     section 6 holds one proposal of one of three kinds. (a) A new row or a changed row in the feature map that

@@ -62,7 +62,8 @@ column, not a separate flow.
    for each session and drops covered rows unless `n` is given. A row is covered when a digest header names it in
    its `Sessions covered:` block. Rows that the log gets after this step belong to the next run.
 3. **Scorecard.** `$S/scorecard.sh D/run/rows.tsv D/run` writes `sessions.tsv`: one row for each session with its
-   user turns, hand-offs, guard events, max context, weighted token cost, gates, fix rounds and PR.
+   user turns, hand-offs, guard events, max context, weighted token cost, gates, fix rounds, PR and the output
+   tokens of its subagents by class (build, verify, other).
 4. **Flags.** `$S/flag.sh D/run` writes `flags.tsv` and prints `stages.tsv`, one summary row for each stage. A session
    gets a flag for one of these reasons:
    - `turns`: its user turns are above the stage median.
