@@ -117,6 +117,9 @@ Whatever the depth, each changed surface gets all of these:
   with no source, unless `ui.console_allow` matches the text after `<path>: `. An engine whose script made no
   `t.check` call gets `FAIL no checks`. An allow entry goes into the profile only for an error that was measured on 5 or
   more loads of the same page, and the measure doc names its cause.
+- A step that expects a status of 400 or more calls `t.expectStatus(page, <status>, '<part of the URL>')` before
+  the request. The harness ignores a console line that the browser marks as Report Only, and it prints one `FAULT`
+  line for each different browser line of a run.
 - Real iOS Safari: for an item the plan marks `iOS simulator: yes` and for every copy, paste or on-screen-keyboard
   item — Playwright's WebKit skips exactly those (copy passed on Chromium with a mock, skipped on WebKit, dead on the
   phone). Drive the simulator through the `mobile` MCP tools when the profile's `## Run` names them; screenshots go to

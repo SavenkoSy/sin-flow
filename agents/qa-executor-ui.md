@@ -21,9 +21,11 @@ Read § How of `visual-check.md`: the harness, the variable table and the roles.
 - Set `FLOW_UI_SERVER` to the test environment URL. Start no local server.
 - Set `FLOW_UI_HTTP_FAIL=1`. Set `FLOW_UI_HTTP_ALLOW` only when the dispatch gives a value for it.
 - Set `FLOW_UI_CONSOLE_ALLOW` to the `ui.console_allow` value of the dispatch when it gives one.
+- A step that expects a status of 400 or more calls `t.expectStatus(page, <status>, '<part of the URL>')` before
+  the request. The harness then prints no `FAIL` line for that response.
 - Run `node check.js` in `r<k>/` one time. Never run a headed browser.
-- Each harness `FAIL` line with no row id is a browser fault. Give it a row `X<n>` with `status` `fail` and the
-  harness line in `note`.
+- Each `FAULT` line at the end of the output is one browser fault. Give it one row `X<n>` with `status` `fail`
+  and the `FAULT` line in `note`. Write no row for a `FAIL` line with no row id.
 - A row that the browser cannot reach is `blocked`, with the reason in `note`.
 - Do each action as a user does it. Compare with the `expected` cell only.
 - Never change `conditions.tsv`. Never fix the app.

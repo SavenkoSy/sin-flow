@@ -278,4 +278,19 @@ fresh_home "$scratch/script.sh"
 out=$(sin-flow-handoff --probe --new-workspace --name t --prompt "go on" | sed -n 1p)
 expect_eq "case 39 a custom launcher still gets --new-workspace" "--probe --new-workspace --name t --prompt go on" "$out"
 
-echo "ok: 39 cases"
+fresh_home print
+want=$(sin-flow-profile model strong "$plain")
+out=$(sin-flow-handoff --probe --cwd "$plain" --name qa-gh-7 --prompt "/sin-flow:qa demo gh-7" | sed -n 2p)
+expect_eq "case 40 the QA hand-off of exec opens the QA stage" "cd '$plain' && CLAUDE_CONFIG_DIR='$CLAUDE_CONFIG_DIR' FLOW_EXPECT_CONFIG_DIR='$CLAUDE_CONFIG_DIR' claude -n 'qa-gh-7' --model '$want' '/sin-flow:qa demo gh-7'" "$out"
+
+fresh_home same-session
+out=$(sin-flow-handoff --probe --cwd "$plain" --name qa-gh-7 --prompt "/sin-flow:qa demo gh-7")
+expect_eq "case 41 the QA hand-off with no tab says so" "continue in this session: /sin-flow:qa demo gh-7" "$out"
+
+check="$root/skills/exec/reference/qa-check.md"
+grep -qF 'sin-flow-handoff --cwd CHECKOUT --name qa-<id> --prompt "/sin-flow:qa <key> <id>"' "$check" || fail "case 42: qa-check.md lost the QA hand-off command"
+grep -qF 'continue in this session' "$check" || fail "case 43: qa-check.md lost the fallback of the QA hand-off"
+grep -qF '§ Hand-off from exec' "$root/skills/exec/SKILL.md" || fail "case 44: exec does not read the QA hand-off section"
+grep -qF '§ Hand-off from exec' "$root/skills/qa/SKILL.md" || fail "case 45: the QA stage does not name the QA hand-off section"
+
+echo "ok: 45 cases"

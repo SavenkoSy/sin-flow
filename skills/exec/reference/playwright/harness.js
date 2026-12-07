@@ -16,6 +16,12 @@ const CONSOLE_ALLOW = process.env.FLOW_UI_CONSOLE_ALLOW ? new RegExp(process.env
 const ERROR_SCREEN = process.env.FLOW_UI_ERROR_TEXT ? new RegExp(process.env.FLOW_UI_ERROR_TEXT) : null;
 const HTTP_FAIL = process.env.FLOW_UI_HTTP_FAIL === '1';
 const HTTP_ALLOW = process.env.FLOW_UI_HTTP_ALLOW ? new RegExp(process.env.FLOW_UI_HTTP_ALLOW) : null;
+const REPORT_ONLY = /\[Report Only\]|report-only/i;
+
+const shape = (text) => text
+  .replace(/https?:\/\/[^\s/'"]+/g, '<origin>')
+  .replace(/=[^&\s'"]+/g, '=<v>')
+  .replace(/[\w.-]*\d[\w.-]*/g, '<n>');
 
 function silenceMedia() {
   const proto = HTMLMediaElement.prototype;
@@ -38,6 +44,7 @@ function reviewDir(label) {
 async function run(label, checks, engines = Object.keys(HOSTS)) {
   const dir = reviewDir(label);
   let failed = 0;
+  const faults = new Map();
   for (const engine of engines) {
     const base = HOSTS[engine];
     const browser = await pw[engine].launch(engine === 'chromium' ? { args: ['--mute-audio'] } : {});
@@ -54,18 +61,30 @@ async function run(label, checks, engines = Object.keys(HOSTS)) {
     const device = { ...pw.devices[DEVICE], locale: LOCALE };
     const sessions = new Map();
     const reported = new Set();
+    const expected = new WeakMap();
     const pageFault = (page, text) => {
       const full = text.split('\n')[0];
+      if (REPORT_ONLY.test(full) || CONSOLE_ALLOW?.test(full)) return;
       const line = full.slice(0, 300);
       const where = new URL(page.url()).pathname;
-      if (CONSOLE_ALLOW?.test(full) || reported.has(where + line)) return;
-      reported.add(where + line);
+      const key = shape(full).slice(0, 300);
+      const fault = faults.get(key) || { count: 0, engines: new Set(), first: `${where}: ${line}` };
+      fault.count += 1;
+      fault.engines.add(engine);
+      faults.set(key, fault);
+      if (reported.has(shape(where) + key)) return;
+      reported.add(shape(where) + key);
       record('FAIL', `${where}: ${line}`);
     };
     const watch = (page) => {
+      const wanted = [];
+      expected.set(page, wanted);
+      const isWanted = (status, url) => wanted.some(([code, part]) => code === status && url.includes(part));
       page.on('console', (message) => {
         if (message.type() !== 'error') return;
         const source = message.location().url;
+        const status = Number((message.text().match(/status of (\d{3})/) || [])[1]);
+        if (source && isWanted(status, source)) return;
         pageFault(page, `console.error ${message.text().split('\n')[0]}${source ? ` @ ${source}` : ''}`);
       });
       page.on('pageerror', (error) => pageFault(page, `pageerror ${error.message}`));
@@ -74,6 +93,7 @@ async function run(label, checks, engines = Object.keys(HOSTS)) {
         const target = new URL(response.url());
         const line = `${response.status()} ${target.pathname}`;
         if (response.status() < 400 || target.origin !== new URL(base).origin || HTTP_ALLOW?.test(line)) return;
+        if (isWanted(response.status(), response.url())) return;
         pageFault(page, `http ${line}`);
       });
     };
@@ -112,6 +132,7 @@ async function run(label, checks, engines = Object.keys(HOSTS)) {
       newPage,
       check: verify,
       skip: (name, why) => record('SKIP', name, why),
+      expectStatus: (page, status, part) => expected.get(page).push([status, part]),
       shot: (page, name) => page.screenshot({ path: path.join(dir, `${engine}-${name}.png`), caret: 'initial' }),
       phone: async (page, name, sheetOpen = false) => {
         const r = await page.evaluate(() => {
@@ -145,6 +166,7 @@ async function run(label, checks, engines = Object.keys(HOSTS)) {
     failed += count('FAIL');
     console.log(`RESULT ${engine} pass=${count('PASS')} fail=${count('FAIL')} skip=${count('SKIP')}`);
   }
+  for (const fault of faults.values()) console.log(`FAULT ${fault.count}x ${[...fault.engines].join('+')} ${fault.first}`);
   console.log(`SHOTS ${dir}`);
   process.exitCode = failed ? 1 : 0;
 }
