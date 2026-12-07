@@ -20,6 +20,7 @@ folder. It is tab-separated, with this header:
 - `quote`: 3 words or more, copied word for word from that criterion, map row or ruling, with no quotation marks.
   The quote is the sentence that states the `expected` result. A script compares the text.
 - The diff tells where to look. It never tells what is right. The code is never an oracle.
+- No row for a test, doc, CI or script file, or for behaviour the diff does not change.
 - Never read `plan.md`, `briefs/` or the ledger.
 - Score each row with `qa-risk.md`. The commit counts and the known bugs are in `scope.md`. Write the facts behind `L` and `I` in the `statement` cell.
 - `rpn` = `L` × `I`. `tier`: `P0` for 15 or more, `P1` for 8 to 14, `P2` for 7 or less.
