@@ -33,7 +33,8 @@ The header is the seed header of `${CLAUDE_PLUGIN_ROOT}/skills/ingest/reference/
 - `## Problem`: the pattern in three sentences.
 - `## Evidence`: one line for each finding: the review file, the `K` id, `file:line`, the claim.
 - `## Fix order`: first an API or structure change that makes the defect impossible to write. Second a lint rule.
-  The plan picks the first one that fits and says why.
+  Third a script on the diff, for a defect that the linter cannot read. The plan picks the first one that fits and
+  says why.
 - `## Lint rule`: the linter is the profile key `lint.cmd`. The rule folder is the profile key `lint.rule_dir`. The
   message names the root-cause fix and ends with "If this rule is wrong here, stop and report."
 - `## Exits to close`: the disable comment of that linter, and an edit to the file in the profile key

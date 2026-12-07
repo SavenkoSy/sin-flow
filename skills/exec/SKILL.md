@@ -43,6 +43,7 @@ changed: switching it breaks the prompt cache. An omitted model inherits this se
 | Final review | `sin-flow:reviewer`, one per lens | `lens-<lens>` | none |
 | Pre-ship reviewer | the profile's `review.preship_agent` | `preship` | none |
 | Visual check | `sin-flow:implementer` | `visual` | none |
+| Visual judge: the shots of the visual check | `sin-flow:read-only-analyst` | `adversarial` | none |
 | QA check after the merge | `qa-scope`, `qa-designer`, `qa-executor-api`, `qa-executor-ui`, `qa-triage`, `qa-validator` | the role with the agent's name | none |
 | Gate, commit, push, PR | `sin-flow:shipper` | `shipper` | none |
 | Rebase onto a moved base | `sin-flow:implementer` | `rebase` | none |
@@ -85,7 +86,9 @@ stop.
    gate; `builder: mid`, `audit: run`; review depth quick, one round. Header `check:` → read `reference/check-unit.md`
    before the first wave. Header `qa-of:` → a QA fix plan, `qa-round:` is its round. Header `after:` → read
    `reference/stacked.md` before Finish. A unit marked `RULING_NEEDED: measure before exec` waits for the user's
-   «without measuring»; every other unit goes on; say so in one line.
+   «without measuring»; every other unit goes on; say so in one line. A unit marked `RULING_NEEDED: owner UI` waits
+   for the user's answer to its entry in `## Open UI questions`. Show each entry once, with its shots. Write the
+   answer, dated, into `## Decisions (locked with the user, <date>)`, then build the unit. «No» drops the unit.
 4. **Base, branch, packages.**
    - Base = the header's `base:`, else the profile's (`repo.base` or `## Inferred`). A plan that depends on an
      unmerged branch starts from that branch, and the PR is a draft against it; otherwise from a fresh
@@ -221,7 +224,8 @@ for that unit's fix loop, then the canary again. Do not stop between waves. Do n
 Follow `reference/visual-check.md` (one source; do not restate it). Dispatch one `sin-flow:implementer` (grid role
 `visual`) with that path, every unit's `### UI checklist`, the ledger's `Ruling:` lines that changed a rendered
 surface, the profile's `ui.*` values, `## Run` and the UI section of its `measure.doc`, and the label `<id>`. It
-returns `VISUAL / RESULT / FAIL / SHOTS`; ledger it, and act on it as § After of that file says. The route sweep after
+returns `VISUAL / RESULT / FAIL / SHOTS / CARDS`; ledger it. One `sin-flow:read-only-analyst` (grid role `adversarial`), never the
+agent that made the shots, judges them as § Judge of that file says. Act on both as § After says. The route sweep after
 a merge needs no UI surface: § After the merge of that file runs it when the profile sets `ui.sweep`.
 
 ## Finish — ship, then report. The PR happens before the final message.
@@ -231,7 +235,8 @@ a merge needs no UI surface: § After the merge of that file runs it when the pr
    `git diff --stat <base>` first: a file the body does not account for means the body is wrong. A plan, ledger or
    evidence file in the diff is a defect: `sin-flow:shipper` removes it before the push.
 2. **`sin-flow:shipper` mode `ship`**: branch, base, PR title in English (with the tracker prefix the profile gives and
-   `<ATTENTION>` when Setup 5 hit), `body_file`. It pushes the branch (never the base) and opens the PR; ledger its
+   `<ATTENTION>` when Setup 5 hit), `body_file`. A visual check ran → `shots` also, as `reference/visual-check.md`
+   § After says. It pushes the branch (never the base) and opens the PR; ledger its
    `PR:` and `MERGE:`. `NOTE: no green gate for <sha>` → dispatch `gate`, then `ship` again. Header `after:` →
    `reference/stacked.md` § Ship.
 3. **Mirror.** Set `status: shipped` in the plan header. Route `github` and mirrored (Setup 2) → write
@@ -261,7 +266,8 @@ round that § Solo also uses). **Solo → below.**
 3. **Wait for the user's verdict.** `merge.auto` is `shadow` or `on` → read `reference/auto-merge.md` and follow it
    first. Shipping was pre-authorized, judging is the user's: do not declare the work done, do not start the next
    plan. The user's findings come back **collected**: one implementer (grid role `fix`), the visual check again when a
-   rendered surface changed, then one `sin-flow:shipper` gate + `commit` for the batch; ledger `Round <k>: complete
+   rendered surface changed, then one `sin-flow:shipper` gate + `commit` for the batch (with the new `shots` when the
+   check ran again); ledger `Round <k>: complete
    (<sha>)`.
 4. **Merge on the user's go-ahead.** Run `gh pr view <PR> --json isDraft,baseRefName`. Header `after:` →
    `reference/stacked.md` § Merge first. No `after:` and `baseRefName` is not the profile base → stop with one line:

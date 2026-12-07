@@ -20,6 +20,7 @@ Read § How of `visual-check.md`: the harness, the variable table and the roles.
   `t.shot(page, '<id>')`. The file is `evidence/ui/<engine>-<id>.png`.
 - Set `FLOW_UI_SERVER` to the test environment URL. Start no local server.
 - Set `FLOW_UI_HTTP_FAIL=1`. Set `FLOW_UI_HTTP_ALLOW` only when the dispatch gives a value for it.
+- Set `FLOW_UI_CONSOLE_ALLOW` to the `ui.console_allow` value of the dispatch when it gives one.
 - Run `node check.js` in `r<k>/` one time. Never run a headed browser.
 - Each harness `FAIL` line with no row id is a browser fault. Give it a row `X<n>` with `status` `fail` and the
   harness line in `note`.

@@ -50,6 +50,6 @@ the user only when you wait for a person outside this session.
 6. **No fix is pushed unreviewed.** One batched round (grid role `fix`) for every reproduced point and the user's: fix each point
    where it was flagged and in every sibling of the same pattern on the branch (the flagged query → every sibling
    query; the flagged error list → every rescue of that client; a flagged test fixture (a recorded response, a factory, a snapshot) → every
-   fixture on the branch against its spec's inputs) — points fixed in one place only came back three times. Then step 6 of `skills/exec/SKILL.md` § Final gate and final review on the fix commits, then `sin-flow:shipper` `commit` — commit and push (a new commit shows the reviewer only the change), then a reply in each thread with
+   fixture on the branch against its spec's inputs) — points fixed in one place only came back three times. Then step 6 of `skills/exec/SKILL.md` § Final gate and final review on the fix commits, then the visual check again when a fix changed a rendered surface, then `sin-flow:shipper` `commit` (with the new `shots` when the check ran again) — commit and push (a new commit shows the reviewer only the change), then a reply in each thread with
    the fix SHA. When the profile sets `review.request`, run `sin-flow-rerequest <PR url>` after every reply batch, with a push or without one: it re-requests
    the profile's `review.request` and everyone who reviewed the PR, and skips an approved PR.

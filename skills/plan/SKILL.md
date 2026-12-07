@@ -52,6 +52,13 @@ a single key.
 **Never ask the user anything.** Every question belongs to ingest. A point the seed left open is
 yours: decide it, write it into the plan's Rulings (Step 6), move on.
 
+**The one exception: a UI row is the user's call.** It applies when the profile sets `ui.visual_check`.
+A UI row adds a visible element or control to a page, or changes the look of a component that more than
+one page renders. The user's own decision covers it: a line in the seed's `## Decisions (locked with the
+user, <date>)`, or ticket text that names that element. A line that an agent wrote never covers it, also
+when it is called locked: a Ruling, an `ingest-miss:`, a plan decision, a note that says the agent decided.
+Any other UI row is never a Ruling. It gets a drawing and waits for the user (Step 6, **UI rows**).
+
 Models: source analysts are `sin-flow:read-only-analyst` on the grid role `analyst`. Use the level `hard`
 only for a unit that adds a table, a migration or an abstraction other units build on.
 
@@ -292,6 +299,15 @@ read names, else plain `<title>`. The PR title lists every id that
 the seed left: `ingest-miss: <quoted line> → <the call> (rejected: <alternative>)`, reversible option
 taken. Exec never halts on either.
 
+**UI rows** — each UI row that no decision of the user covers (§ Never ask). Start the app from the worktree as
+`${CLAUDE_PLUGIN_ROOT}/skills/exec/reference/visual-check.md` § Where and § How say. Open the real page on that
+server. Change only the asked part in the page, with the repo's own classes, never a redraw. Take the page
+before and after, at 390 and at 1280 wide, into `work/<key>/<id>/drawings/`. Read each shot. Write one entry for
+each row under `## Open UI questions`: what the user of the page sees, two or three options, your pick and
+why, and the shot paths. The header carries `RULING_NEEDED: owner UI — <units>`. The Finish line does not
+cover such a unit until the user's answer is a line in `## Decisions (locked with the user, <date>)`.
+No server or no data for that page → the entry says so, and the unit still waits.
+
 **Finish line** — copy the section from the template verbatim, filling branch and base. It is
 standing authorization; a plan that ends at "ready to commit" is unfinished.
 
@@ -350,7 +366,8 @@ A local tracker: the disposition is the unit's row in the plan (`no code — <wh
 re-attributed root cause and to what; every ticket that left and where; traps found (a fix that
 would have shipped a new bug); dispositions with links; each stale locked decision with the call
 you made; branch, PR title, and the `RULING_NEEDED` units if any. Calls you made are one
-line each ("GH-N: BE gate goes too — FE-only measured as a 409"), never a question. The report asks nothing.
+line each ("GH-N: BE gate goes too — FE-only measured as a 409"), never a question. The report asks nothing,
+except the `owner UI` entries: each one as a question with its options, your pick and its shot paths.
 
 ## Step 10 — Hand off to sin-flow:exec and end the turn
 

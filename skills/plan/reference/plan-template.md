@@ -21,9 +21,13 @@ after: <carried from the seed, when present>
 check: <carried from the seed, when present>
 measure: <measure.doc path | none> · sources used: <names | none>
 RULING_NEEDED: measure before exec — <units>          ← only when Step 4 could not measure
+RULING_NEEDED: owner UI — <units>                     ← only when a UI row waits for the user
 
 ## Decisions (locked with the user, <date>)
 <the seed's locked decisions, verbatim, date kept — or "none: thin seed">
+
+## Open UI questions                                  ← only when the header has RULING_NEEDED: owner UI
+- <unit>: <what the user of the page sees> · options: <2 or 3, each with what changes for the user> · pick: <one, why> · shots: <before and after, 390 and 1280>
 
 ## What the measurement changed
 | unit | seed assumed | measured |
