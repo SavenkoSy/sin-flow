@@ -184,6 +184,14 @@ mkdir -p "$FLOW_HOME"
 [ -f "$log" ] || printf 'date\tkey\tpr\thead\tmode\tdecision\treasons\n' >"$log"
 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date +%F)" "$key" "$url" "$head" "$mode" "$decision" "${joined:--}" >>"$log"
 
+rm -f "$work/look.tsv"
+if [ "$decision" = human ]; then
+  {
+    hits "$scratch/human" "$scratch/paths" | sed 's/^/human-path	/'
+    hits "$scratch/ui" "$scratch/paths" | sed 's/^/ui	/'
+  } >"$work/look.tsv"
+fi
+
 echo "AUTOMERGE $mode · $decision${joined:+ · $joined}"
 [ "$mode" = on ] && [ "$decision" = merge ] && exit 0
 exit 3

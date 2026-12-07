@@ -16,12 +16,21 @@ argue with its line.
    says `UI surface: yes`. Ledger the line that it prints.
 5. **Exit 0** → go to § Solo step 4 as if the user approved the merge. Write one line to the user: the checks
    passed and exec merges, with the PR link.
-6. **Exit 3** → wait for the user as § Solo step 3 says. Under `on`, write one line that names the reasons from the
-   script line. Under `shadow`, write nothing more: the decision is in the log.
+6. **Exit 3** → tell the user where to look, then wait for the user as § Solo step 3 says. Write in plain words and
+   in the chat language, under `shadow` and under `on`.
+   - Decision `human` → write why a person must look, one phrase for each reason of the script line. Then list the
+     files of `<workspace>/look.tsv`, ten at most, and give the number of files that the PR changes. When `gate` and
+     `review` are not in the reasons, say that the gate is green and the review is clean for the other files.
+   - Decision `merge` under `shadow` → write one line: each check passed, and the flow merges such a PR with no wait
+     when `merge.auto` is `on`.
+   - The phrases: `gate` is a gate or a PR check that is not green. `review` is no clean review of this head.
+     `human-path` is a file that a person always reads. `ui` is a change of a screen. `state` is a draft or a
+     different base.
 7. **Exit 2** → the script failed. Show its line to the user and wait.
 8. **One run for each head.** Never call the script a second time for the same head. Never edit a reason, a review
    file, a gate record or a path list to change the result. A new commit on the PR is a new head: start at step 2.
 9. **A fix plan with `qa-of:`** follows the same steps.
 
 The reason words are `gate`, `review`, `human-path`, `ui` and `state`. The script writes one row for each run to
-`automerge.tsv` in the flow home.
+`automerge.tsv` in the flow home. With the decision `human` it writes `look.tsv` in the workspace: a reason and a path on
+each line, for `human-path` and `ui`.

@@ -119,9 +119,11 @@ expect "on, no checks on the PR" 0 "AUTOMERGE on · merge" "on	merge	-"
 
 new_case shadow lib/a.rb
 expect "shadow, all true" 3 "AUTOMERGE shadow · merge" "shadow	merge	-"
+[ ! -e "$CASE/work/look.tsv" ] || fail "a look list with the decision merge"
 
 new_case shadow db/migrate/1.rb
 expect "shadow, a human path" 3 "AUTOMERGE shadow · human · human-path" "shadow	human	human-path"
+[ "$(cat "$CASE/work/look.tsv")" = "human-path	db/migrate/1.rb" ] || fail "the look list does not name the migration"
 
 new_case on lib/a.rb
 rm "$CASE/work/gate-final.log.green"
@@ -234,6 +236,8 @@ new_case on app/views/payment.erb
 jq '.isDraft = true' "$CASE/pr.json" > "$CASE/pr.tmp" && mv "$CASE/pr.tmp" "$CASE/pr.json"
 rm "$CASE/work/gate-final.log.green" "$CASE/reviews/demo-feat-x.md"
 one_reason "all five reasons" gate,review,human-path,ui,state
+[ "$(cat "$CASE/work/look.tsv")" = "human-path	app/views/payment.erb
+ui	app/views/payment.erb" ] || fail "the look list does not name the file for each reason"
 
 for nested in backend/Dockerfile config/.env.local backend/db/migrate/1.rb "db/migrate/міграція.rb"; do
   new_case on "$nested"
