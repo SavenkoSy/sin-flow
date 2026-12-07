@@ -3,25 +3,28 @@ set -u
 [ -n "${CLAUDE_PLUGIN_ROOT:-}" ] || exit 0
 ask_mode=${CLAUDE_PLUGIN_OPTION_HOOK_PLAN_ASK:-}
 suite_mode=${CLAUDE_PLUGIN_OPTION_HOOK_IMPL_SUITE:-}
-if [ -z "$ask_mode" ] || [ -z "$suite_mode" ]; then
+never_mode=${CLAUDE_PLUGIN_OPTION_HOOK_NEVER:-}
+if [ -z "$ask_mode" ] || [ -z "$suite_mode" ] || [ -z "$never_mode" ]; then
   settings="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
   stored=""
   [ ! -r "$settings" ] || stored=$(<"$settings")
   case "$stored" in
-    *'"hook_plan_ask"'*|*'"hook_impl_suite"'*)
-      read -r stored_ask stored_suite <<<"$(jq -r --slurpfile manifest "${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json" '
+    *'"hook_plan_ask"'*|*'"hook_impl_suite"'*|*'"hook_never"'*)
+      read -r stored_ask stored_suite stored_never <<<"$(jq -r --slurpfile manifest "${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json" '
         ([(.pluginConfigs // {}) | to_entries[] | select(.key | startswith("sin-flow@"))][0].value.options // {}) as $options
-        | ["hook_plan_ask", "hook_impl_suite"]
+        | ["hook_plan_ask", "hook_impl_suite", "hook_never"]
         | map(. as $k | ($options[$k] // "" | tostring) | if . == "" then ($manifest[0].userConfig[$k].default // "off" | tostring) else . end | gsub("\\s"; ""))
         | join(" ")' "$settings" 2>/dev/null)"
       ask_mode=${ask_mode:-${stored_ask:-}}
       suite_mode=${suite_mode:-${stored_suite:-}}
+      never_mode=${never_mode:-${stored_never:-}}
       ;;
   esac
 fi
 case "$ask_mode" in log|block) ;; *) ask_mode=off ;; esac
 case "$suite_mode" in log|block) ;; *) suite_mode=off ;; esac
-[ "$ask_mode:$suite_mode" != off:off ] || exit 0
+case "$never_mode" in log|block) ;; *) never_mode=off ;; esac
+[ "$ask_mode:$suite_mode:$never_mode" != off:off:off ] || exit 0
 
 command -v jq >/dev/null 2>&1 || exit 0
 profile="${CLAUDE_PLUGIN_ROOT}/bin/sin-flow-profile"
@@ -94,6 +97,89 @@ gate_entries() {
 
 trimmed() { sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' | grep -v '^$'; }
 
+heredoc_free() {
+  awk '
+    body {
+      line = $0
+      if (tabs[current]) sub(/^\t+/, "", line)
+      if (line == delim[current] && ++current > pending) body = pending = 0
+      next
+    }
+    {
+      print
+      n = length($0)
+      for (i = 1; i <= n; i++) {
+        c = substr($0, i, 1)
+        if (quote == "\047") { if (c == "\047") quote = ""; continue }
+        if (c == "\\") { i++; continue }
+        if (c == "$" && substr($0, i + 1, 1) == "(") { stack[++depth] = quote; quote = ""; i++; continue }
+        if (quote == "\"") { if (c == "\"") quote = ""; continue }
+        if (c == "\047" || c == "\"") { quote = c; continue }
+        if (depth > 0 && c == "(") { stack[++depth] = ""; continue }
+        if (depth > 0 && c == ")") { quote = stack[depth--]; continue }
+        if (substr($0, i, 2) != "<<") continue
+        if (substr($0, i, 3) == "<<<") { i += 2; continue }
+        rest = substr($0, i + 2)
+        if (!match(rest, /^-?[ \t]*[^ \t;&|<>()]+/)) continue
+        word = substr(rest, 1, RLENGTH)
+        tabs[++pending] = sub(/^-/, "", word)
+        sub(/^[ \t]*/, "", word)
+        gsub(/["\047\\]/, "", word)
+        delim[pending] = word
+        i += 1 + RLENGTH
+      }
+      if (pending > 0 && quote == "") { body = 1; current = 1 }
+    }'
+}
+
+emit() {
+  local rule=$1 mode=$2 detail=$3 reason=$4 header=""
+  if [ -n "$replay" ]; then
+    printf 'MATCH %s\t%s\n' "$rule" "$detail"
+    exit 0
+  fi
+  local log="${FLOW_HOME:-$HOME/.claude/sin-flow}/hook-log.tsv"
+  [ -f "$log" ] || header=1
+  {
+    [ -z "$header" ] || printf 'time\tsid\tstage\trule\tmode\tagent_type\ttool\tdetail\n'
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$sid" "$stage" "$rule" "$mode" "${agent_type:--}" "$tool" "$detail"
+  } >> "$log" 2>/dev/null
+  [ "$mode" = block ] || return 0
+  jq -cn --arg r "$reason" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'
+  exit 0
+}
+
+never_guard() {
+  local kind text path top candidates key id guard_tool pattern message never hit
+  case "$tool" in
+    Bash)
+      kind=Bash
+      text=$(jq -r '.tool_input.command // empty' <<<"$input" 2>/dev/null | heredoc_free)
+      [ -n "$text" ] || return 0
+      candidates=$(segments_of <<<"$text"; printf '%s\n' "${text//$'\n'/ }")
+      ;;
+    Edit|Write|MultiEdit|NotebookEdit)
+      kind=Edit
+      path=$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' <<<"$input" 2>/dev/null)
+      [ -n "$path" ] || return 0
+      candidates=$path
+      top=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null)
+      [ -z "$top" ] || [ "${path#"$top"/}" = "$path" ] || candidates+=$'\n'"${path#"$top"/}"
+      ;;
+    *) return 0 ;;
+  esac
+  key=$(profile_key) && [ -n "$key" ] || return 0
+  while IFS=$'\037' read -r id guard_tool pattern message never; do
+    [ "$guard_tool" = "$kind" ] || continue
+    hit=$(grep -E -m 1 -- "$pattern" <<<"$candidates" 2>/dev/null)
+    [ -n "$hit" ] || continue
+    emit "never:$id" "$never_mode" "$(tr '\001' ' ' <<<"$hit" | one_line)" "$message If this rule is wrong here, stop and report."
+    return 0
+  done < <("$profile" "$key" guards 2>/dev/null | tr '\t' '\037')
+}
+
+[ "$never_mode" = off ] || never_guard
+
 rule="" mode="" detail="" reason=""
 case "$stage:$tool" in
   plan:AskUserQuestion)
@@ -121,18 +207,5 @@ case "$stage:$tool" in
   *) exit 0 ;;
 esac
 
-if [ -n "$replay" ]; then
-  printf 'MATCH %s\t%s\n' "$rule" "$detail"
-  exit 0
-fi
-
-log="${FLOW_HOME:-$HOME/.claude/sin-flow}/hook-log.tsv"
-[ -f "$log" ] || header=1
-{
-  [ -z "${header:-}" ] || printf 'time\tsid\tstage\trule\tmode\tagent_type\ttool\tdetail\n'
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$sid" "$stage" "$rule" "$mode" "${agent_type:--}" "$tool" "$detail"
-} >> "$log" 2>/dev/null
-
-[ "$mode" = block ] || exit 0
-jq -cn --arg r "$reason" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'
+emit "$rule" "$mode" "$detail" "$reason"
 exit 0

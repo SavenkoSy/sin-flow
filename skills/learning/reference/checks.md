@@ -46,7 +46,11 @@ The header is the seed header of `${CLAUDE_PLUGIN_ROOT}/skills/ingest/reference/
 
 1. `$S/never.sh <key>` ran for each repo of the run. It prints each line of the profile section `## Never` with
    `enforced: <rule id>` or `enforced: none`. It reads `checks.tsv` in the profile folder, which exec appends to when
-   a check unit ships.
+   a check unit ships. It also reads `guards.tsv` through `sin-flow-profile <key> guards`. A guard row counts as
+   enforcement: a line that starts with the `never` cell of a row prints `enforced: guard:<id>`.
 2. The digest of stage `exec` gets a section "Never lines with no check" with each `enforced: none` line.
 3. A line that has `enforced: none` in 2 or more runs is a check proposal with the same seed format. Read the earlier
    digests of stage `exec` for the count.
+4. A line that forbids a command or a file path gets no lint seed. Its proposal is one row in the proposed copy
+   `D/flow-exec/proposed/user/profiles/<key>/guards.tsv`, with the layer `profile` and the switch `hook_never`.
+   `${CLAUDE_PLUGIN_ROOT}/ARCHITECTURE.md` § Guards gives the row format.

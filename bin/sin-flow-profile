@@ -14,7 +14,7 @@ usage: sin-flow-profile key [DIR]
        sin-flow-profile model <role> [LEVEL] [DIR]
        sin-flow-profile resolve [KEY]
        sin-flow-profile list
-       sin-flow-profile <key> dir|file|fields|get FIELD|section HEADING|mirror
+       sin-flow-profile <key> dir|file|fields|get FIELD|section HEADING|mirror|guards
        sin-flow-profile validate [--all | KEY...]
        sin-flow-profile user KEY
        sin-flow-profile migrate-user
@@ -293,6 +293,20 @@ mirror_route() {
   esac
 }
 
+guard_rows() {
+  awk -F'\t' '
+    /^#/ || /^[[:space:]]*$/ || ($1 == "id" && $2 == "tool") { next }
+    { print FNR "\t" $0 }' "$@"
+}
+
+guards_of() {
+  local files=() parent
+  [ ! -f "$PROFILES/$1/guards.tsv" ] || files+=("$PROFILES/$1/guards.tsv")
+  if parent=$(parent_of "$1") && [ -f "$PROFILES/$parent/guards.tsv" ]; then files+=("$PROFILES/$parent/guards.tsv"); fi
+  [ ${#files[@]} -gt 0 ] || return 0
+  guard_rows "${files[@]}" | awk -F'\t' 'NF == 6 && $3 ~ /^(Bash|Edit)$/ && $4 != "" && $5 != ""' | cut -f2-
+}
+
 validate_key() {
   local key="$1" here="${2:-}" f="$PROFILES/$1/profile.md" errs=() notes=() slug doc src env_file main var v owner
   if [ ! -f "$f" ]; then
@@ -379,6 +393,17 @@ validate_key() {
       git -C "$(dirname "$env_file")" check-ignore -q "$env_file" || errs+=("sources.$src: $env_file is not git-ignored")
     fi
   done
+  if [ -f "$PROFILES/$key/guards.tsv" ]; then
+    local n cells guard_tool pattern message rc
+    while IFS=$'\037' read -r n cells guard_tool pattern message; do
+      if [ "$cells" != 5 ]; then errs+=("guards.tsv line $n: $cells cells, not 5"); continue; fi
+      case "$guard_tool" in Bash|Edit) ;; *) errs+=("guards.tsv line $n: tool '$guard_tool' is not Bash or Edit") ;; esac
+      rc=0
+      grep -E -- "$pattern" </dev/null >/dev/null 2>&1 || rc=$?
+      [ -n "$pattern" ] && [ "$rc" != 2 ] || errs+=("guards.tsv line $n: pattern '$pattern' is empty or does not compile")
+      [ -n "$message" ] || errs+=("guards.tsv line $n: message missing")
+    done < <(guard_rows "$PROFILES/$key/guards.tsv" | awk -F'\t' -v OFS='\037' '{ print $1, NF - 1, $3, $4, $5 }')
+  fi
   if [ ${#errs[@]} -gt 0 ]; then
     printf 'FAIL %s: %s\n' "$key" "$(IFS=';'; echo "${errs[*]}")"
     return 1
@@ -465,6 +490,7 @@ case "$1" in
       get) [ $# -ge 3 ] || usage; get_field "$key" "$3" ;;
       section) [ $# -ge 3 ] || usage; section_of "$PROFILES/$key/profile.md" "$3"; if parent=$(parent_of "$key"); then section_of "$PROFILES/$parent/profile.md" "$3"; fi ;;
       mirror) mirror_route "$key" ;;
+      guards) guards_of "$key" ;;
       *) usage ;;
     esac ;;
 esac

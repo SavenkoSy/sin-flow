@@ -4,9 +4,10 @@ set -u
 rule=$1
 shift
 case "$rule" in
-  plan-ask) export CLAUDE_PLUGIN_OPTION_HOOK_PLAN_ASK=block CLAUDE_PLUGIN_OPTION_HOOK_IMPL_SUITE=off ;;
-  impl-suite) export CLAUDE_PLUGIN_OPTION_HOOK_PLAN_ASK=off CLAUDE_PLUGIN_OPTION_HOOK_IMPL_SUITE=block ;;
-  *) echo "unknown rule: $rule (rules: plan-ask impl-suite)" >&2; exit 2 ;;
+  plan-ask) export CLAUDE_PLUGIN_OPTION_HOOK_PLAN_ASK=block CLAUDE_PLUGIN_OPTION_HOOK_IMPL_SUITE=off CLAUDE_PLUGIN_OPTION_HOOK_NEVER=off ;;
+  impl-suite) export CLAUDE_PLUGIN_OPTION_HOOK_PLAN_ASK=off CLAUDE_PLUGIN_OPTION_HOOK_IMPL_SUITE=block CLAUDE_PLUGIN_OPTION_HOOK_NEVER=off ;;
+  never) export CLAUDE_PLUGIN_OPTION_HOOK_PLAN_ASK=off CLAUDE_PLUGIN_OPTION_HOOK_IMPL_SUITE=off CLAUDE_PLUGIN_OPTION_HOOK_NEVER=block ;;
+  *) echo "unknown rule: $rule (rules: plan-ask impl-suite never)" >&2; exit 2 ;;
 esac
 export CLAUDE_PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 export RULE_GUARD_REPLAY=1
@@ -25,7 +26,7 @@ replay_file() {
     printf '%s\t%s\n' "$hit" "$file"
   done < <(jq -c --arg sid "$sid" --arg tp "$main" --arg aid "$agent_id" --arg atype "$agent_type" '
     select(.type == "assistant") | .cwd as $cwd | .message.content | arrays | .[] | select(.type == "tool_use")
-    | if (.name == "Bash" or .name == "AskUserQuestion") then
+    | if (.name | IN("Bash", "AskUserQuestion", "Edit", "Write", "MultiEdit", "NotebookEdit")) then
         {session_id: $sid, transcript_path: $tp, cwd: ($cwd // ""), hook_event_name: "PreToolUse", tool_name: .name, tool_input: .input}
         + (if $aid == "" then {} else {agent_id: $aid} end)
         + (if $atype == "" then {} else {agent_type: $atype} end)

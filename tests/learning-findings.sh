@@ -83,4 +83,12 @@ out=$("$S/never.sh" acme-shop)
 out=$("$S/never.sh" acme) || fail "case 13: a profile with no Never section exits $?"
 [ -z "$out" ] || fail "case 13: a profile with no Never section prints no line: got $out"
 
-echo "ok: 13 cases"
+printf 'id\ttool\tpattern\tmessage\tnever\nno-mailer\tBash\tmailer\tStop.\tNever call the mailer\nno-other\tBash\tother\tStop.\t-\n' > "$FLOW_HOME/profiles/acme-shop/guards.tsv"
+out=$("$S/never.sh" acme-shop)
+[ "$out" = "Never read a table with no tenant filter."$'\tenforced: none\n'"$line"$'\tenforced: no-mailer-in-transaction,guard:no-mailer' ] || fail "case 14: a line with a checks.tsv row and a guard: got $out"
+rm "$FLOW_HOME/profiles/acme-shop/checks.tsv"
+printf 'no-table\tBash\ttable\tStop.\tNever read a table\nno-filter\tEdit\t^db/\tStop.\tNever read\n' >> "$FLOW_HOME/profiles/acme-shop/guards.tsv"
+out=$("$S/never.sh" acme-shop)
+[ "$out" = "Never read a table with no tenant filter."$'\tenforced: guard:no-table,no-filter\n'"$line"$'\tenforced: guard:no-mailer' ] || fail "case 15: two guards on one line: got $out"
+
+echo "ok: 15 cases"

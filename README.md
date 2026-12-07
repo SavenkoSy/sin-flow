@@ -170,7 +170,7 @@ The `context_guard` option (default 40) is the percent of the 1M-token context w
 
 The `limit_guard` option picks what a session does near a usage limit. `off` (the setup choice when you keep the built-in) leaves it to Claude Code, which waits and continues after the reset. `on` (the plugin default) adds the sin-flow LIMIT GUARD. Setup asks before it puts a small status line wrapper in your settings, and your own status line keeps working.
 
-The `hook_plan_ask` option is a rule hook: the plan stage never asks. The `hook_impl_suite` option is a rule hook: an implementer never runs a whole-project gate command.
+The `hook_plan_ask` option is a rule hook: the plan stage never asks. The `hook_impl_suite` option is a rule hook: an implementer never runs a whole-project gate command. The `hook_never` option is a rule hook: no stage runs a command or writes a file that a row of `guards.tsv` in the profile folder forbids (`ARCHITECTURE.md` § Guards).
 Each option takes `off` (the default), `log` (the hook writes each match and blocks nothing) or `block` (the hook denies the call and names the next step).
 
 ### Models
