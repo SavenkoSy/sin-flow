@@ -37,7 +37,7 @@ profile key and the paths that its step names.
 4. **Run.** `mkdir -p QA/r<k>`. Dispatch `qa-executor-api` and `qa-executor-ui` in one message, each only when its
    surface has a row with `run` `yes`. The API server is `qa.api_server`, then `ui.after_merge`, then `ui.server`.
    The UI server is `ui.after_merge`, then `ui.server`. The UI dispatch carries the path of `visual-check.md` and the
-   value of `qa.http_allow` when the profile has one.
+   values of `ui.console_allow` and `qa.http_allow` when the profile has them.
 5. **Failures.** A `fail` row in a results file → dispatch `qa-triage` with `PROFILE`. Then dispatch one
    `qa-validator` for each `B<n>` of `triage.tsv`, all in one message.
 6. **Verdict.** `sin-flow-qa verdict QA <k> <key> <id> <PR url>`. Ledger its first line as `QA r<k>: <line>`.
