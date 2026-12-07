@@ -245,7 +245,8 @@ a merge needs no UI surface: § After the merge of that file runs it when the pr
    `<script> put <ticket> <file>` with the `sin-flow-mirror plan.md` copy. Append `Plan <id>: shipped <URL>`.
 4. **The final message** (below), then the post-PR phase — same turn, no pause. Team: start the watcher of
    `reference/team-loop.md` step 5 before the message. Solo: start `gh pr checks <PR> --watch --fail-fast` with
-   `run_in_background`; a red check is a finding: one fix round, `gate`, `commit`, one line to the user.
+   `run_in_background`; a red check is a finding: one fix round, `gate`, `commit`, one line to the user. When
+   the watch ends and `merge.auto` is `shadow` or `on`, § Solo step 3 runs at once, before you wait for the user.
 
 **Never ask before pushing or opening the PR** — except the first public write of `reference/upstream-mode.md`.
 Blocked units do not hold it: 8 green units of 9 ship, and the ninth is a line in the final message.
@@ -263,8 +264,10 @@ round that § Solo also uses). **Solo → below.**
    included). Shut it down once the user approves; if the user rejected something, it stays up.
 2. A state the app cannot reach on its own (an empty table, a role) → hand the user a console snippet that uses the
    repo's own write path, never raw inserts; run it only when the user says «you run it».
-3. **Wait for the user's verdict.** `merge.auto` is `shadow` or `on` → read `reference/auto-merge.md` and follow it
-   first. Shipping was pre-authorized, judging is the user's: do not declare the work done, do not start the next
+3. **The auto-merge decision, then the user's verdict.** `merge.auto` is `shadow` or `on` → read
+   `reference/auto-merge.md` and follow it first. `shadow` is not a wait: the script
+   `sin-flow-automerge <PR url> <workspace>` must run one time for each head, and the ledger gets its `AUTOMERGE` line.
+   A PR that merges with no such line in the ledger is a fault of the run. Shipping was pre-authorized, judging is the user's: do not declare the work done, do not start the next
    plan. The user's findings come back **collected**: one implementer (grid role `fix`), the visual check again when a
    rendered surface changed, then one `sin-flow:shipper` gate + `commit` for the batch (with the new `shots` when the
    check ran again); ledger `Round <k>: complete
