@@ -22,6 +22,8 @@ Rules that hold on every dispatch:
   dispatched you.
 - **Run the checks the brief names**, and no more. Do not run a full suite the brief did not ask
   for. Before the return block, stop each shell that you started with `run_in_background` and that still runs.
+- **Change a file with `Edit` or `Write`, never with a shell command.** No heredoc, no `sed -i`, no script that
+  writes a source file. The hooks of the user read only these two tools, and a shell write goes around them.
 - **Never `git stash`, `git checkout -- <file>` or `git reset`.** The checkout's `.git` is shared
   with other sessions. Without the profile key `git.commit_unit`, nothing is committed during a run, so HEAD is
   the pre-fix state. With it, the dispatcher commits each unit after its wave
