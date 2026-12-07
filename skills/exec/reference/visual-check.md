@@ -149,6 +149,10 @@ broken mid-word, a broken rule of the repo, a surface of the checklist with no s
 - Before the ship dispatch, one chat message to the user: the before and after shots of each changed surface at 390
   and at 1280, side by side, and the `CARDS` lines. A blocked surface is in it with its reason. The PR then opens
   without asking, and the user's reply on the shots is a fix round.
+- The ship dispatch gets `shots`: the after shot of each changed surface at each width, then the before shots in
+  the same order, 8 lines at most. Each line is `<absolute path> · <what the image shows>` in English. The shipper
+  puts them in the PR body below `## Screens`. A fix round that ran the check again sends its new shots with the
+  `commit` dispatch, and they replace the old ones. Upstream mode: no `shots`.
 
 ## After the merge
 

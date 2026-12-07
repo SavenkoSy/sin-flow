@@ -235,7 +235,8 @@ a merge needs no UI surface: § After the merge of that file runs it when the pr
    `git diff --stat <base>` first: a file the body does not account for means the body is wrong. A plan, ledger or
    evidence file in the diff is a defect: `sin-flow:shipper` removes it before the push.
 2. **`sin-flow:shipper` mode `ship`**: branch, base, PR title in English (with the tracker prefix the profile gives and
-   `<ATTENTION>` when Setup 5 hit), `body_file`. It pushes the branch (never the base) and opens the PR; ledger its
+   `<ATTENTION>` when Setup 5 hit), `body_file`. A visual check ran → `shots` also, as `reference/visual-check.md`
+   § After says. It pushes the branch (never the base) and opens the PR; ledger its
    `PR:` and `MERGE:`. `NOTE: no green gate for <sha>` → dispatch `gate`, then `ship` again. Header `after:` →
    `reference/stacked.md` § Ship.
 3. **Mirror.** Set `status: shipped` in the plan header. Route `github` and mirrored (Setup 2) → write
@@ -265,7 +266,8 @@ round that § Solo also uses). **Solo → below.**
 3. **Wait for the user's verdict.** `merge.auto` is `shadow` or `on` → read `reference/auto-merge.md` and follow it
    first. Shipping was pre-authorized, judging is the user's: do not declare the work done, do not start the next
    plan. The user's findings come back **collected**: one implementer (grid role `fix`), the visual check again when a
-   rendered surface changed, then one `sin-flow:shipper` gate + `commit` for the batch; ledger `Round <k>: complete
+   rendered surface changed, then one `sin-flow:shipper` gate + `commit` for the batch (with the new `shots` when the
+   check ran again); ledger `Round <k>: complete
    (<sha>)`.
 4. **Merge on the user's go-ahead.** Run `gh pr view <PR> --json isDraft,baseRefName`. Header `after:` →
    `reference/stacked.md` § Merge first. No `after:` and `baseRefName` is not the profile base → stop with one line:
