@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+usage() {
+  echo "usage: sin-flow-restore <work_dir> <path>..." >&2
+  exit 2
+}
+
+[ $# -ge 2 ] || usage
+work=$1
+shift
+[ -d "$work" ] || { echo "sin-flow-restore: no work folder: $work" >&2; exit 2; }
+top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "sin-flow-restore: not in a checkout" >&2; exit 2; }
+cd "$top" || exit 2
+
+for path in "$@"; do
+  case "$path" in
+    /*|..|../*|*/../*|*/..) echo "sin-flow-restore: not a path of this checkout: $path" >&2; exit 2 ;;
+  esac
+  git cat-file -e "HEAD:$path" 2>/dev/null || { echo "sin-flow-restore: HEAD has no file: $path" >&2; exit 2; }
+done
+
+mkdir -p "$work/restored"
+for path in "$@"; do
+  if git diff --quiet HEAD -- "$path"; then
+    echo "same $path"
+    continue
+  fi
+  copy="-"
+  if [ -e "$path" ]; then
+    n=1
+    name=${path//\//__}
+    while [ -e "$work/restored/$name.$n" ]; do n=$((n + 1)); done
+    copy="$work/restored/$name.$n"
+    cp -p "$path" "$copy"
+  fi
+  git restore --source=HEAD --worktree -- "$path" || { echo "sin-flow-restore: git did not restore: $path" >&2; exit 1; }
+  echo "restored $path · copy $copy"
+done
