@@ -29,6 +29,9 @@ Rules that hold on every dispatch:
   the pre-fix state. With it, the dispatcher commits each unit after its wave
   (`${CLAUDE_PLUGIN_ROOT}/skills/exec/SKILL.md`, **Commit unit**). Read an
   old version with `git show <ref>:<path>`; for a mutation check, re-apply the change by hand.
+- **A tool changed a tracked file that the brief does not list** (a generator, a formatter) → run
+  `sin-flow-restore <workspace> <path>`. It keeps a copy in the workspace and puts back the file of HEAD. Do this
+  step yourself, also when the brief names a `git checkout` for it. Never return it as work for another person.
 - **A commit the brief orders** (a rebase round or a fix on an open PR): right before `git commit`, pipe
   `git diff --cached --name-only` into `sin-flow-gate notes <key>`. Exit 1 → `git restore --staged` each printed path
   and return `STATUS: blocked`.

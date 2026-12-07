@@ -8,7 +8,7 @@ A Claude Code plugin: the ticket-to-PR flow as skills, agents, hooks and CLIs.
 - `skills/<stage>/`: one skill per stage (setup, sync, ingest, plan, exec, qa, review, learning), invoked as `/sin-flow:<stage>`.
 - `agents/`: subagents, dispatched as `sin-flow:<agent>`.
 - `hooks/hooks.json` + `hooks/scripts/`: hooks, referenced through `${CLAUDE_PLUGIN_ROOT}`.
-- `bin/`: CLIs on the Bash PATH while the plugin is enabled (`sin-flow-automerge`, `sin-flow-check`, `sin-flow-gate`, `sin-flow-handoff`, `sin-flow-infer`, `sin-flow-map`, `sin-flow-mirror`, `sin-flow-profile`, `sin-flow-qa`, `sin-flow-rerequest`, `sin-flow-statusline`, `sin-flow-unanswered`, `sin-flow-watch`, `sin-flow-worktree`); `bin/handoff/`: terminal adapters.
+- `bin/`: CLIs on the Bash PATH while the plugin is enabled (`sin-flow-automerge`, `sin-flow-check`, `sin-flow-gate`, `sin-flow-handoff`, `sin-flow-infer`, `sin-flow-map`, `sin-flow-mirror`, `sin-flow-profile`, `sin-flow-qa`, `sin-flow-rerequest`, `sin-flow-restore`, `sin-flow-statusline`, `sin-flow-unanswered`, `sin-flow-watch`, `sin-flow-worktree`); `bin/handoff/`: terminal adapters.
 
 ## Rules
 

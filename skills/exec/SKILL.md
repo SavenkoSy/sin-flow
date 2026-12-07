@@ -142,7 +142,10 @@ small edits in different files → one implementer, the highest `builder:` / `au
 implementers on overlapping files.
 
 **Return block** `TASK / STATUS / FILES / TESTS / DEFERRED / RULING_NEEDED` (`${CLAUDE_PLUGIN_ROOT}/agents/implementer.md`).
-Ledger it. A `DEFERRED` line is this PR's work: it enters that unit's fix loop as a finding. A `RULING_NEEDED` line is
+Ledger it. A step that the plan orders is never work for the user: when an implementer returns it as not done, do
+it yourself with the flow CLI for it (`sin-flow-restore <workspace> <path>` puts back a tracked file that a tool
+changed) or through the shipper, and go on. Such a step never makes a plan `blocked`.
+A `DEFERRED` line is this PR's work: it enters that unit's fix loop as a finding. A `RULING_NEEDED` line is
 yours: `Ruling: …` in the ledger; if it changes the unit, resume that implementer with the ruling. A block that does
 not parse → re-dispatch once to a fresh implementer (the unit's level) with the schema restated and the report path
 it already wrote; malformed again → ledger it and hand the unit to the final review as unverified. Never spend a fix

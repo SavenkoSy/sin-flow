@@ -71,7 +71,8 @@ or "no column touched">
 
 ### Traps
 <what the change walks into — a fix that would ship a new bug, a plan-shape hazard, a redirect that
-swallows a stream, a cassette that replays the old response>
+swallows a stream, a cassette that replays the old response. A trap that puts back a file that a tool
+changed names `sin-flow-restore <workspace> <path>`, never a `git checkout`>
 
 ### ↻ Re-verify after the change
 <exact probe command or query + a before → after table; asserts the ticket's symptoms 1:1 at the
