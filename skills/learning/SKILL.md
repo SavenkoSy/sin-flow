@@ -62,7 +62,8 @@ column, not a separate flow.
    for each session and drops covered rows unless `n` is given. A row is covered when a digest header names it in
    its `Sessions covered:` block. Rows that the log gets after this step belong to the next run.
 3. **Scorecard.** `$S/scorecard.sh D/run/rows.tsv D/run` writes `sessions.tsv`: one row for each session with its
-   user turns, hand-offs, guard events, max context, weighted token cost, gates, fix rounds and PR.
+   user turns, hand-offs, guard events, max context, weighted token cost, gates, fix rounds, PR and the output
+   tokens of its subagents by class (build, verify, other).
 4. **Flags.** `$S/flag.sh D/run` writes `flags.tsv` and prints `stages.tsv`, one summary row for each stage. A session
    gets a flag for one of these reasons:
    - `turns`: its user turns are above the stage median.
@@ -75,10 +76,10 @@ column, not a separate flow.
    grows until flagged plus sampled sessions are a third of the stage. Readers open only these sessions. The
    numbers in `stages.tsv` cover every row.
 
-   **Outcome and kinds.** Run `$S/outcome.sh D/run` before `flag.sh`, then
-   `$S/outcome.sh --misses D/run > D/run/qa-misses.tsv`, then `$S/findings.sh D/run` and
-   `$S/never.sh <key>` for each repo of the run. A row that `findings.sh` prints, or an `enforced: none` line →
-   read `reference/checks.md`.
+   **Outcome and patterns.** Run `$S/outcome.sh D/run` before `flag.sh`, then
+   `$S/outcome.sh --misses D/run > D/run/qa-misses.tsv`, then `$S/findings.sh D/run`, `$S/findings.sh patterns`
+   and `$S/never.sh <key>` for each repo of the run. A row that one of the two `findings.sh` calls prints, or an
+   `enforced: none` line → read `reference/checks.md`.
 5. **Consolidators.** Each stage with 3 or more rows goes to one consolidator, at most 4 in flight. The stage
    `learning` gets none: its rows are the rows of `reference/self.md`. A stage with
    fewer rows, or a stage the user leaves out, is skipped and named in the ledger entry. Run `$S/inbox-number.sh`

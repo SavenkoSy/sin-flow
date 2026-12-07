@@ -51,6 +51,34 @@ mkdir -p "$proj/sess06-0000-0000/subagents"
 for i in 1 2 3; do assistant "$proj/sess06-0000-0000/subagents/agent-a.jsonl" "s$i" claude-fable-9; done
 assistant "$proj/sess06-0000-0000/subagents/agent-a.jsonl" s3 claude-fable-9
 
+agent() {
+  local dir="$proj/$1-0000-0000/subagents" file
+  mkdir -p "$dir"
+  file="$dir/agent-$2.jsonl"
+  jq -nc --arg t "$3" --arg d "$4" '{agentType:$t, description:$d}' > "$dir/agent-$2.meta.json"
+  jq -nc --arg x "$5" '{type:"user", message:{content:$x}}' >> "$file"
+  jq -nc --arg id "c$(wc -l < "$file" | tr -d ' ')" --argjson out "$6" '{type:"assistant", message:{id:$id, model:"model-of-no-family", usage:{output_tokens:$out}}}' >> "$file"
+}
+resume='The coordinator sent a message while you were working:'
+agent sess08 a sin-flow:implementer "Unit A: the cursor" "Unit A of plan 7. Brief: briefs/unit-A.md" 300
+agent sess08 b sin-flow:reviewer "Lens code" "LENS: code" 700
+agent sess09 a sin-flow:implementer "Unit A: the cursor" "Unit A of plan 8." 500
+agent sess09 b sin-flow:shipper "Final gate" $'mode: gate\nlabel: final' 500
+agent sess09 c sin-flow:shipper "Open the PR" $'mode: ship\nprofile: acme' 400
+agent sess10 a sin-flow:implementer "Unit A: the cursor" "Unit A of plan 9." 60
+jq -nc --arg x "$resume fix round 1" '{type:"user", message:{content:[{type:"tool_result", content:"ok"}, {type:"text", text:$x}]}}' >> "$proj/sess10-0000-0000/subagents/agent-a.jsonl"
+jq -nc '{type:"assistant", message:{id:"after-a-tool-result", model:"model-of-no-family", usage:{output_tokens:40}}}' >> "$proj/sess10-0000-0000/subagents/agent-a.jsonl"
+agent sess10 a sin-flow:implementer "Unit A: the cursor" "$resume"$'\nFix round 1. The coverage audit found one requirement with no test.' 600
+agent sess10 a sin-flow:implementer "Unit A: the cursor" "$resume"$'\nThe user reviewed the page. Rename the button.' 100
+agent sess10 b sin-flow:read-only-analyst "Coverage audit of unit A" "What did the brief require that no test asserts?" 200
+agent sess11 a sin-flow:implementer "Visual check 9" "Follow reference/visual-check.md." 900
+agent sess11 b sin-flow:implementer "Unit B: the form" "Unit B of plan 9." 100
+agent sess12 a sin-flow:implementer "Unit A: the cursor" "Unit A of plan 10." 400
+agent sess12 b sin-flow:qa-designer "Conditions" "Write the conditions." 600
+agent sess12 c general-purpose "Draw a diagram" "Draw the flow." 500
+agent sess12 d sin-flow:read-only-analyst "Read the callers" "List each caller of the cursor." 100
+tail -1 "$proj/sess12-0000-0000/subagents/agent-d.jsonl" >> "$proj/sess12-0000-0000/subagents/agent-d.jsonl"
+
 out="$scratch/out"
 "$S/scorecard.sh" "$runs" "$out" >/dev/null
 field() { awk -F'\t' -v sid="$1" -v c="$2" 'NR == 1 { for (i = 1; i <= NF; i++) if ($i == c) k = i; next } $4 == sid { print $k }' "$out/sessions.tsv"; }
@@ -89,7 +117,7 @@ stage() { awk -F'\t' -v st="$1" -v c="$2" 'NR == 1 { for (i = 1; i <= NF; i++) i
 [ "$(stage plan zero_user_turn_sessions)/$(stage plan handoffs)/$(stage plan readers)" = 2/2/1 ] || fail "case 22: plan summary"
 
 header=$(head -1 "$out/stages.tsv")
-[ "${header##*readers}" = $'\tcorrected_prs\tcorrected_qa_found' ] || fail "case 30: the header ends with the two outcome columns"
+[ "${header##*readers}" = $'\tcorrected_prs\tcorrected_qa_found\tbuild_out_pct\tverify_out_pct\tother_out_pct\tverify_share\tverify_sessions' ] || fail "case 30: the header ends with the outcome columns and the class columns"
 [ "$(cut -f17 <<<"$header")" = post_pr_defects ] || fail "case 30: post_pr_defects stays column 17"
 [ "$(stage exec corrected_prs)/$(stage exec corrected_qa_found)" = na/na ] || fail "case 31: no outcome file gives na: $(stage exec corrected_prs)/$(stage exec corrected_qa_found)"
 printf 'pr\trepo\tmerged_at\tdays\tcorrected\tcommits\tqa_found\np1\tacme\t-\t14\tyes\tabc\tyes\np2\tacme\t-\t14\tyes\tdef\tno\np3\tacme\t-\t14\tno\t-\tyes\n' > "$out/outcome-new.tsv"
@@ -123,4 +151,20 @@ awk -F'\t' 'NR == 1 || $4 == "sess03-0"' "$out/sessions.tsv" > "$all_flagged/ses
 "$S/flag.sh" "$all_flagged" 2026-01-02 >/dev/null
 [ "$(awk -F'\t' 'NR > 1 { print $4 ":" $6 }' "$all_flagged/flags.tsv")" = "sess03-0:flag" ] || fail "case 29: a run with no clean session keeps its flagged rows: $(cat "$all_flagged/flags.tsv")"
 
-echo "ok: 32 cases"
+classes() { echo "$(field "$1" out_build)/$(field "$1" out_verify)/$(field "$1" out_other)"; }
+[ "$(classes sess08-0)" = 300/700/0 ] || fail "case 33: an implementer is BUILD and a reviewer is VERIFY: $(classes sess08-0)"
+[ "$(classes sess09-0)" = 500/500/400 ] || fail "case 34: a shipper gate is VERIFY and a shipper ship is OTHER: $(classes sess09-0)"
+[ "$(classes sess10-0)" = 200/800/0 ] || fail "case 35: each resumed segment gets its own class, and a tool result starts no segment: $(classes sess10-0)"
+[ "$(classes sess11-0)" = 100/900/0 ] || fail "case 36: the visual check is VERIFY: $(classes sess11-0)"
+[ "$(classes sess12-0)" = 400/600/600 ] || fail "case 37: a QA agent is VERIFY, and other agents are OTHER with a repeated message id counted once: $(classes sess12-0)"
+[ "$(classes sess06-0)" = 0/0/0 ] || fail "case 38: an agent with no prompt has no class: $(classes sess06-0)"
+[ "$(stage exec build_out_pct)/$(stage exec verify_out_pct)/$(stage exec other_out_pct)" = 25/58/17 ] || fail "case 39: exec class shares $(stage exec build_out_pct)/$(stage exec verify_out_pct)/$(stage exec other_out_pct)"
+[ "$(stage exec verify_share)/$(stage exec verify_sessions)" = 70/5 ] || fail "case 40: the median of 50, 60, 70, 80 and 90 on 5 sessions: $(stage exec verify_share)/$(stage exec verify_sessions)"
+[ "$(stage plan verify_out_pct)/$(stage plan verify_share)/$(stage plan verify_sessions)" = na/na/na ] || fail "case 41: another stage stays na"
+few="$scratch/few"
+mkdir -p "$few"
+grep -v $'\tsess12-0\t' "$out/sessions.tsv" > "$few/sessions.tsv"
+"$S/flag.sh" "$few" 2026-01-02 >/dev/null
+[ "$(awk -F'\t' '$4 == "exec" { print $(NF - 1) "/" $NF }' "$few/stages.tsv")" = na/4 ] || fail "case 42: under 5 sessions the share is na: $(awk -F'\t' '$4 == "exec" { print $(NF - 1) "/" $NF }' "$few/stages.tsv")"
+
+echo "ok: 42 cases"

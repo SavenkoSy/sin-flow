@@ -52,15 +52,19 @@ keys() { printf '%s\n' "$@" > "$PROFILE_KEYS"; }
 
 row() { local IFS=$'\t'; printf '%s\n' "$*"; }
 
-header() { row id round source surface statement expected oracle L I rpn tier run; }
+old_header() { row id round source surface statement expected oracle L I rpn tier run; }
+
+header() { row id round source surface statement expected oracle L I rpn tier run quote; }
 
 new_qa() {
   qa=$(mktemp -d "$scratch/qa.XXXXXX")
   r="$qa/r1"
   mkdir -p "$r/evidence"
-  printf 'merge: abc1234\nsurfaces: api\n' > "$qa/scope.md"
+  bare_scope api
   echo "LIVE def5678 via qa.live_cmd" > "$qa/live.txt"
 }
+
+bare_scope() { printf 'merge: abc1234\nsurfaces: %s\nAC1: The list shows the paid orders only.\n' "$1" > "$qa/scope.md"; }
 
 repo="$scratch/repo"
 git init -q "$repo"
@@ -158,11 +162,22 @@ files 7
 run size "$qa" demo
 expect_eq "size with 7 files and 1 surface" "GAP no" "$out"
 
-printf 'merge: abc1234\nsurfaces: api ui\n' > "$qa/scope.md"
+files 8
+keys 'qa.gap=off'
+run size "$qa" demo
+expect_eq "size with qa.gap off rc" 0 "$rc"
+expect_eq "size with qa.gap off" "GAP off" "$out"
+keys 'qa.gap=on'
+run size "$qa" demo
+expect_eq "size with qa.gap on" "GAP yes: 8 non-test files" "$out"
+keys 'qa.critical_paths=["*billing*"]'
+files 7
+
+bare_scope "api ui"
 run size "$qa" demo
 expect_eq "size with 2 surfaces" "GAP yes: 2 surfaces" "$out"
 
-printf 'merge: abc1234\nsurfaces: api\n' > "$qa/scope.md"
+bare_scope api
 files 6
 echo "app/Billing/charge.rb" >> "$qa/files.txt"
 run size "$qa" demo
@@ -201,7 +216,7 @@ run size "$qa" demo
 expect_eq "a list that cannot be read rc" 2 "$rc"
 keys
 
-cond() { row "$1" 1 diff:app/a.rb "${7:-api}" "statement $1" "expected $1" "${6:-AC1}" "$2" "$3" "$4" "$5" "$([ "$5" = P2 ] && echo deferred || echo yes)"; }
+cond() { row "$1" 1 "diff:${9:-app/a.rb}" "${7:-api}" "statement $1" "expected $1" "${6:-AC1}" "$2" "$3" "$4" "$5" "$([ "$5" = P2 ] && echo deferred || echo yes)" "${8:-shows the paid orders}"; }
 
 good() { header; cond C01 4 4 16 P0; cond C02 3 3 9 P1; cond C03 2 4 8 P1; cond C04 1 2 2 P2; }
 
@@ -216,7 +231,7 @@ run conditions "$qa"
 expect_eq "conditions with a wrong rpn rc" 1 "$rc"
 expect_has "conditions with a wrong rpn" "C05: rpn 10 is not L × I = 9" "$out"
 
-{ good; row C05 1 diff:app/a.rb api s e AC1 3 3 9 P1 deferred; } > "$qa/conditions.tsv"
+{ good; row C05 1 diff:app/a.rb api s e AC1 3 3 9 P1 deferred "shows the paid orders"; } > "$qa/conditions.tsv"
 run conditions "$qa"
 expect_eq "conditions with a deferred P1 row rc" 1 "$rc"
 expect_has "conditions with a deferred P1 row" "C05: a P1 row has run deferred, not yes" "$out"
@@ -224,7 +239,7 @@ expect_has "conditions with a deferred P1 row" "C05: a P1 row has run deferred, 
 { good; cond C05 3 3 9 P1 diff:x; } > "$qa/conditions.tsv"
 run conditions "$qa"
 expect_eq "conditions with a code oracle rc" 1 "$rc"
-expect_has "conditions with a code oracle" "C05: oracle diff:x is not AC<n> or map:<name>" "$out"
+expect_has "conditions with a code oracle" "C05: oracle diff:x is not AC<n>, map:<name> or ruling" "$out"
 
 { good; cond C05 3 3 9 P1 map:export; } > "$qa/conditions.tsv"
 run conditions "$qa"
@@ -236,7 +251,7 @@ expect_has "conditions with a wrong tier" "C05: tier P2 is not P1" "$out"
 
 { good; printf 'C05\t1\tdiff:a\n'; } > "$qa/conditions.tsv"
 run conditions "$qa"
-expect_has "conditions with a wrong column count" "C05: 3 columns, not 12" "$out"
+expect_has "conditions with a wrong column count" "C05: 3 columns, not 13" "$out"
 
 { header; cond C01 4 4 16 P0; cond C02 3 3 9 P1; } > "$qa/conditions.tsv"
 run conditions "$qa"
@@ -358,7 +373,7 @@ expect_eq "evidence outside the round rc" 3 "$rc"
 expect_has "an absolute evidence path is no evidence" "| C01 | P0 | api | blocked |  | /etc/hosts | no evidence |" "$(cat "$r/verdict.md")"
 expect_has "evidence of another round is no evidence" "| C02 | P1 | api | blocked |  | ../r0/evidence/C02.txt | no evidence |" "$(cat "$r/verdict.md")"
 
-{ header; row C01 1 diff:app/a.rb api s e AC1 4 4 16 P0 deferred; cond C02 3 3 9 P1; } > "$qa/conditions.tsv"
+{ header; row C01 1 diff:app/a.rb api s e AC1 4 4 16 P0 deferred "shows the paid orders"; cond C02 3 3 9 P1; } > "$qa/conditions.tsv"
 verdict
 expect_eq "verdict with a deferred P0 row rc" 2 "$rc"
 expect_has "verdict with a deferred P0 row" "C01: a P0 row has run deferred, not yes" "$out"
@@ -411,7 +426,7 @@ expect_not "round 2 with weaker rows never passes" "PASS" "$out"
 expect_has "guard names a changed expected" "GUARD: C01 expected expected C01 → expected less" "$(cat "$qa/r2/verdict.md")"
 expect_has "guard names a removed row" "GUARD: C02 row present → removed" "$(cat "$qa/r2/verdict.md")"
 
-{ header; cond C01 4 4 16 P0; cond C02 3 3 9 P1; row C03 1 diff:app/a.rb api "statement C03" "expected C03" AC1 2 3 6 P2 deferred; cond C04 1 2 2 P2; } > "$qa/conditions.tsv"
+{ header; cond C01 4 4 16 P0; cond C02 3 3 9 P1; row C03 1 diff:app/a.rb api "statement C03" "expected C03" AC1 2 3 6 P2 deferred "shows the paid orders"; cond C04 1 2 2 P2; } > "$qa/conditions.tsv"
 cp "$r/results-api.tsv" "$qa/r2/"
 verdict 2
 expect_has "guard names a lower impact" "GUARD: C03 I 4 → 3" "$(cat "$qa/r2/verdict.md")"
@@ -487,6 +502,115 @@ run live demo "$later" "$repo"
 expect_eq "an environment deployment by subject" "LIVE fedcba9 via subject" "$out"
 
 printf '#!/usr/bin/env bash\nexit 1\n' > "$scratch/bin/gh"
+
+new_qa
+{ good; cond C05 3 3 9 P1 AC1 api "shows the unpaid orders"; } > "$qa/conditions.tsv"
+run conditions "$qa"
+expect_eq "a quote that the criterion does not hold rc" 1 "$rc"
+expect_eq "a quote that the criterion does not hold" "CONDITIONS C05: quote is not word for word in AC1" "$out"
+
+{ good; cond C05 3 3 9 P1 AC1 api "paid orders"; } > "$qa/conditions.tsv"
+run conditions "$qa"
+expect_eq "a quote of two words" "CONDITIONS C05: quote has 2 words, not 3 or more" "$out"
+
+{ good; cond C05 3 3 9 P1 AC9 api "shows the paid orders"; } > "$qa/conditions.tsv"
+run conditions "$qa"
+expect_eq "an oracle that scope.md does not hold" "CONDITIONS C05: no AC9 line to quote" "$out"
+
+{ good; cond C05 3 3 9 P1 ruling api "archived orders are hidden"; } > "$qa/conditions.tsv"
+run conditions "$qa"
+expect_eq "a ruling oracle with no ruling" "CONDITIONS C05: no ruling line to quote" "$out"
+printf '## Rulings\n2026-01-01\t7\tthe list\tarchived   orders are hidden\n## Open\nnone\n' >> "$qa/scope.md"
+run conditions "$qa"
+expect_eq "a ruling oracle with its quote rc" 0 "$rc"
+
+printf '# Feature map\n\n| feature | behaviour | roles |\n|---|---|---|\n| export | The export holds one row for each order. | admin |\n' > "$qa/map.md"
+{ good; cond C05 3 3 9 P1 map:export api "one row for each order"; } > "$qa/conditions.tsv"
+run conditions "$qa" "$qa/map.md"
+expect_eq "a map oracle with its quote rc" 0 "$rc"
+{ good; cond C05 3 3 9 P1 map:export api "one row for each client"; } > "$qa/conditions.tsv"
+run conditions "$qa" "$qa/map.md"
+expect_eq "a map quote that the row does not hold" "CONDITIONS C05: quote is not word for word in map:export" "$out"
+{ good; cond C05 3 3 9 P1 map:import api "one row for each order"; } > "$qa/conditions.tsv"
+run conditions "$qa" "$qa/map.md"
+expect_eq "a map oracle with no row" "CONDITIONS C05: no map:import line to quote" "$out"
+
+{ old_header; cond C01 4 4 16 P0 | cut -f1-12; } > "$qa/conditions.tsv"
+run conditions "$qa"
+expect_eq "conditions with the old header rc" 1 "$rc"
+expect_has "conditions with the old header" "CONDITIONS line 1: the header is not" "$out"
+{ row id status evidence note; row C01 pass evidence/C01.txt ""; } > "$r/results-api.tsv"
+evidence C01
+verdict
+expect_eq "verdict reads a file with the old header" "QA PASS · round 1 · P0 1/1 · P1 0/0 · blocked 0 · bugs 0" "$out"
+
+new_qa
+{ header; cond C01 4 4 16 P0; cond C02 3 3 9 P1 AC1 api "" app/b.rb; cond C03 2 4 8 P1 AC1 ui; cond C04 1 2 2 P2; cond C05 3 3 9 P1 AC1 ui; } > "$qa/conditions.tsv"
+{ row id status evidence note; row C01 pass evidence/C01.txt ""; row C02 pass evidence/C02.txt ""; } > "$r/results-api.tsv"
+{ row id status evidence note; row C03 fail evidence/C03.png "no row"; row C05 blocked "" "no test account"; row X1 fail "" "FAULT 2x chromium+webkit /a: console.error boom"; } > "$r/results-ui.tsv"
+{ row id class reason bug; row C03 bug "the list drops a row" B1; row X1 environment "a host fault" ""; } > "$r/triage.tsv"
+{ row bug reproduced evidence; row B1 yes evidence/B1.txt; } > "$r/validated.tsv"
+evidence C01 C02
+verdict
+expect_eq "round 1 with one bug" "QA FAIL · round 1 · P0 1/1 · P1 1/3 · blocked 1 · bugs 1" "$out"
+expect_has "a browser line of the environment is noted" "| X1 | - | ui | noted | environment |  | environment: a host fault |" "$(cat "$r/verdict.md")"
+
+run rerun "$qa" 2
+expect_eq "rerun rc" 0 "$rc"
+expect_eq "rerun names the rows that did not pass" "RERUN ui C03 C05" "$out"
+mkdir -p "$qa/r2/evidence"
+echo app/b.rb > "$qa/r2/files.txt"
+run rerun "$qa" 2
+expect_eq "rerun adds the rows that the fix touched" "$(printf 'RERUN api C02\nRERUN ui C03 C05')" "$out"
+run rerun "$qa" 1
+expect_eq "rerun of round 1 rc" 2 "$rc"
+run rerun "$qa" 3
+expect_eq "rerun with no verdict of the round before rc" 2 "$rc"
+
+{ row id status evidence note; row C02 pass evidence/C02.txt ""; } > "$qa/r2/results-api.tsv"
+{ row id status evidence note; row C03 pass evidence/C03.png ""; row C05 pass evidence/C05.png ""; } > "$qa/r2/results-ui.tsv"
+for id in C02.txt C03.png C05.png; do echo ok > "$qa/r2/evidence/$id"; done
+verdict 2
+expect_eq "round 2 keeps the pass of round 1 rc" 0 "$rc"
+expect_eq "round 2 keeps the pass of round 1" "QA PASS · round 2 · P0 1/1 · P1 3/3 · blocked 0 · bugs 0" "$out"
+expect_has "a kept row names its round" "| C01 | P0 | api | pass |  | ../r1/evidence/C01.txt | from r1 |" "$(cat "$qa/r2/verdict.md")"
+run rerun "$qa" 3
+expect_eq "rerun after a PASS" "RERUN none" "$out"
+
+rm "$qa/r2/results-ui.tsv"
+verdict 2
+expect_eq "a row that did not pass in round 1 is not kept rc" 3 "$rc"
+expect_has "a row that did not pass in round 1 is not kept" "| C05 | P1 | ui | blocked |  |  | not run |" "$(cat "$qa/r2/verdict.md")"
+
+new_qa
+good > "$qa/conditions.tsv"
+{ row id status evidence note; row C01 pass evidence/C01.txt ""; row C02 pass evidence/C02.txt ""; row C03 pass evidence/C03.txt ""; } > "$r/results-api.tsv"
+{
+  row id status evidence note
+  row X1 fail "" "FAULT 2x chromium+webkit /a: console.error boom"
+  row X2 fail "" "FAULT 1x webkit /a: console.error other"
+  row X3 fail "" "FAULT 1x chromium /a: http 500 /api/orders"
+  row X4 fail "" "FAULT 1x chromium /a: http 404 /api/orders"
+} > "$r/results-ui.tsv"
+{ row id class reason bug; row X1 environment "a host fault" ""; row X2 bug "no cause in the evidence" B1; row X3 bug "the server fails" B2; row X4 bug "the path is absent" B3; } > "$r/triage.tsv"
+evidence C01 C02 C03
+run bugs "$qa" 1
+expect_eq "bugs rc" 0 "$rc"
+expect_eq "bugs names the bug with a server error" "$(printf 'SKIP B1 X2: no condition row and no server error\nVALIDATE B2 X3\nSKIP B3 X4: no condition row and no server error')" "$out"
+verdict
+expect_eq "browser lines alone do not stop PASS rc" 0 "$rc"
+expect_eq "browser lines alone do not stop PASS" "QA PASS · round 1 · P0 1/1 · P1 2/2 · blocked 0 · bugs 0" "$out"
+expect_has "a browser line with no validator is noted" "| X2 | - | ui | noted | bug |  | not validated |" "$(cat "$r/verdict.md")"
+{ row id class reason bug; row C01 bug "the export drops a row" B1; row X2 bug "the export drops a row" B1; } > "$r/triage.tsv"
+run bugs "$qa" 1
+expect_eq "bugs names the bug with a condition row" "VALIDATE B1 C01,X2" "$out"
+{ row id class reason bug; row X1 environment "a host fault" ""; } > "$r/triage.tsv"
+verdict
+expect_eq "a browser line with no class rc" 3 "$rc"
+expect_has "a browser line with no class is blocked" "| X2 | - | ui | blocked |  |  | not triaged |" "$(cat "$r/verdict.md")"
+rm "$r/triage.tsv"
+run bugs "$qa" 1
+expect_eq "bugs with no triage file rc" 2 "$rc"
 
 list="$FLOW_HOME/work/demo/qa-waiting.tsv"
 run waiting demo

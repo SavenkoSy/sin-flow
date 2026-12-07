@@ -276,7 +276,9 @@ round that § Solo also uses). **Solo → below.**
    it there first, `chmod +x`). It waits for checks, merges by that method (squash when empty) and prints the merge
    commit. What it removed is only what its output and the disk show. Ledger `Plan <id>: merged <sha>`, `status:
    merged` in the header; one line back; then § After the merge of `reference/visual-check.md` (one
-   `sin-flow:implementer`, grid role `visual`). `qa.check: on` → read `reference/qa-check.md` and follow it.
+   `sin-flow:implementer`, grid role `visual`). `qa.check: on` → read § Hand-off from exec of
+   `reference/qa-check.md` and follow it: a new session `qa-<id>` runs the QA check, and this session runs it only
+   when the hand-off opens no session.
    `qa.check: manual` → `sin-flow-qa wait <key> <id> <sha> <PR url>`, ledger `QA: waiting`, one line that
    `/sin-flow:qa` runs the check. `ci.after_merge: on` → watch each workflow run on the merge commit to its end (`gh
    run list --commit <sha>`, then `gh run watch <id> --exit-status`); a red run → a fix PR at once, as § After the

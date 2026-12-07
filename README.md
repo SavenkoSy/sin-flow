@@ -98,7 +98,8 @@ ranks what went wrong per stage, and proposes diffs. You say yes or no; a yes is
 You start it yourself, or the plugin does: when an exec session ends with `learning_runs` (default 0: never)
 undigested exec runs in the log, a SessionEnd hook opens `/sin-flow:learning all` in a new tab in `learning_cwd` (default `learning_dir`), once per digest. Run it outside your product repos. Both are plugin options.
 
-Two more options are off at 0. `outcome_days` is the window after a merge in which a commit on the same lines counts as corrective, and the scorecard shows it. `check_repeat` is how many PRs of one repo with the same confirmed review kind make a proposal for a check.
+Two more options are off at 0. `outcome_days` is the window after a merge in which a commit on the same lines counts as corrective, and the scorecard shows it. `check_repeat` is how many tickets of one repo with the same defect pattern in confirmed review findings make a
+proposal for a check.
 
 - **User mode** (marketplace install): proposals change only your plugin options and repo profiles. Ideas for the
   plugin itself are written to `proposals-for-author.md` in your learning folder.
@@ -170,7 +171,7 @@ The `context_guard` option (default 40) is the percent of the 1M-token context w
 
 The `limit_guard` option picks what a session does near a usage limit. `off` (the setup choice when you keep the built-in) leaves it to Claude Code, which waits and continues after the reset. `on` (the plugin default) adds the sin-flow LIMIT GUARD. Setup asks before it puts a small status line wrapper in your settings, and your own status line keeps working.
 
-The `hook_plan_ask` option is a rule hook: the plan stage never asks. The `hook_impl_suite` option is a rule hook: an implementer never runs a whole-project gate command.
+The `hook_plan_ask` option is a rule hook: the plan stage never asks. The `hook_impl_suite` option is a rule hook: an implementer never runs a whole-project gate command. The `hook_never` option is a rule hook: no stage runs a command or writes a file that a row of `guards.tsv` in the profile folder forbids (`ARCHITECTURE.md` § Guards).
 Each option takes `off` (the default), `log` (the hook writes each match and blocks nothing) or `block` (the hook denies the call and names the next step).
 
 ### Models

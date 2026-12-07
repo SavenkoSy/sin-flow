@@ -1,0 +1,2 @@
+{"type":"assistant","cwd":"/example/demo-repo","message":{"content":[{"type":"tool_use","id":"deny-3","name":"Bash","input":{"command":"npm run db:migrate <<'EOF'\nyes\nEOF","description":"Run a command"}}]}}
+{"type":"assistant","cwd":"/example/demo-repo","message":{"content":[{"type":"tool_use","id":"allow-3","name":"Bash","input":{"command":"git status","description":"Run a command"}}]}}

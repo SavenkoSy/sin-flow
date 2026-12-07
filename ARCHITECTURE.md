@@ -11,7 +11,8 @@ sin-flow has three layers. Each change goes to exactly one of them.
 A profile can name one shared profile in `extends: <shared-key>`. The shared profile is a folder in `profiles/` with no
 `repo.slug`. `sin-flow-profile <key> get`, `fields` and `section` read the own profile first, then the shared profile.
 The fall back is one level deep. The files in the profile folder stay per key (`board/`, `review-team.md`,
-`models.tsv`, `work/<key>/`). The stages read `support/` in both folders.
+`models.tsv`, `work/<key>/`). The stages read `support/` in both folders. The rule hook reads `guards.tsv` in both
+folders.
 
 The user and profile layers are never in this repo. The plugin declares `userConfig` in `.claude-plugin/plugin.json`, and
 the answers live in the user's settings, not in the plugin. `sin-flow-profile user <key>` is the one reader.
@@ -32,6 +33,23 @@ The model grid names the model and the effort of each session and each dispatch.
 
 Layers merge by row, never by file. A file with three rows changes three rows. The reader skips a row
 that is not valid, prints a message, and uses the row below it.
+
+## Guards
+
+The profile folder can hold `guards.tsv`. Each row forbids one command or one file path. The cells are tab-separated:
+
+| cell | holds |
+|---|---|
+| `id` | the name of the guard. The hook log shows it as `never:<id>` |
+| `tool` | `Bash`, or `Edit` for each tool that writes a file (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`) |
+| `pattern` | a POSIX ERE. `Bash`: the hook tests each command segment and the full command line, and it ignores each heredoc body. `Edit`: the hook tests the absolute path and the path below the repo root |
+| `message` | the correct step, in one or two sentences. The deny reason starts with it |
+| `never` | the start of the `## Never` line that the row enforces, or `-` |
+
+A line that starts with `#`, an empty line and the header row `id tool pattern message never` are not rows.
+`sin-flow-profile <key> guards` is the one reader. It prints the valid rows of the own folder, then of the shared
+folder. The `hook_never` option turns the check on in each stage and for each agent: `off`, `log` or `block`, default
+`off`. `sin-flow-profile validate` reports each row that is not valid.
 
 ## Rules
 

@@ -1,6 +1,6 @@
 ---
 name: qa
-description: 'QA stage of the flow, for any repo whose flow profile sets `qa.check` to `on` or `manual`. Runs the QA check after the merge when the user starts it, not when exec merges. With no argument or `all` it takes each merged plan in the waiting list that exec wrote with `sin-flow-qa wait`. With ids it takes those rows. With a PR url it takes that merged PR, also when no plan of the flow made it. For each item it runs the Order of the QA check of the exec skill — live check, scope, conditions, run, triage, verdict — with the six QA agents, one item after the other. An item that is not on the test environment stays in the list. A PASS or a PARTIAL removes the row. A FAIL opens a fix plan for exec and removes the row. Ends in one line for each item with its verdict. Must run inside the product repo. Use when invoked as "/sin-flow:qa [key] [<id>... | <PR url>... | all]", or when the user says "run the QA check", "check what waits for QA", "QA this PR".'
+description: 'QA stage of the flow, for any repo whose flow profile sets `qa.check` to `on` or `manual`. Runs the QA check after the merge in its own session, when the user starts it or when exec hands it off after a merge with `qa.check: on`. With no argument or `all` it takes each merged plan in the waiting list that exec wrote with `sin-flow-qa wait`. With ids it takes those rows. With a PR url it takes that merged PR, also when no plan of the flow made it. For each item it runs the Order of the QA check of the exec skill — live check, scope, conditions, run, triage, verdict — with the six QA agents, one item after the other. An item that is not on the test environment stays in the list. A PASS or a PARTIAL removes the row. A FAIL opens a fix plan for exec and removes the row. Ends in one line for each item with its verdict. Must run inside the product repo. Use when invoked as "/sin-flow:qa [key] [<id>... | <PR url>... | all]", or when the user says "run the QA check", "check what waits for QA", "QA this PR".'
 argument-hint: "[key] [<id>... | <PR url>... | all]"
 ---
 
@@ -70,10 +70,10 @@ A `stop` in `CHECK` stops the item, not this session. Go to the next item.
 | `FAIL` in round 1 or 2 | step 10 of `CHECK` to its end, then `sin-flow-qa done <KEY> <id>` |
 | `FAIL` in round 3 | step 11 of `CHECK`, then `sin-flow-qa done <KEY> <id>` |
 
-The fix plan of step 10 keeps `qa-of: <ROOT>` and `qa-round: <k>`. With `qa.check: manual`, exec merges the fix
-PR and puts it in the waiting list with `sin-flow-qa wait`. The next `/sin-flow:qa` takes that row as round
-`<k>` plus 1, thus the limit of two fix rounds holds. With `qa.check: on`, exec runs the check of the fix PR after
-its merge.
+The fix plan of step 10 keeps `qa-of: <ROOT>` and `qa-round: <k>`. Exec merges the fix PR and puts it in the
+waiting list with `sin-flow-qa wait`. The next `/sin-flow:qa` takes that row as round `<k>` plus 1, thus the limit
+of two fix rounds holds. With `qa.check: manual`, the user starts that `/sin-flow:qa`. With `qa.check: on`, exec
+opens it in a new tab `qa-<id>` after the merge, as § Hand-off from exec of `CHECK` says.
 
 For an item with no plan, step 10 has no header to copy. Write the header lines that
 `${CLAUDE_PLUGIN_ROOT}/skills/ingest/reference/exits.md` shows: `profile:`, `repo:` and `base:` from the profile,

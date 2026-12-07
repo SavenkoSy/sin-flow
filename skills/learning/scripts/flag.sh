@@ -70,8 +70,14 @@ qa_found=na
 [ -f "$out/outcome-new.tsv" ] && read -r corrected qa_found < <(awk -F'\t' '
   NR > 1 { n++; if ($5 == "yes") { k++; if ($7 == "yes") q++ } }
   END { if (n) print k + 0 "/" n, q + 0; else print "na", "na" }' "$out/outcome-new.tsv")
+read -r verify_share verify_sessions < <(awk -F'\t' '
+  NR == 1 { for (i = 1; i <= NF; i++) col[$i] = i; next }
+  $col["stage"] == "exec" && $col["out_build"] + $col["out_verify"] > 0 { printf "%.1f\n", 100 * $col["out_verify"] / ($col["out_build"] + $col["out_verify"]) }
+' "$out/sessions.tsv" | sort -n | awk '
+  { v[NR] = $1 }
+  END { if (NR < 5) print "na", NR; else printf "%.0f %d\n", (NR % 2 ? v[(NR + 1) / 2] : (v[NR / 2] + v[NR / 2 + 1]) / 2), NR }')
 
-awk -F'\t' -v OFS='\t' -v day="$day" -v run="$run" -v plugin="${plugin:-?}" -v per="$per_reader" -v perpr="$per_pr_reader" -v corrected="$corrected" -v qa_found="$qa_found" '
+awk -F'\t' -v OFS='\t' -v day="$day" -v run="$run" -v plugin="${plugin:-?}" -v per="$per_reader" -v perpr="$per_pr_reader" -v corrected="$corrected" -v qa_found="$qa_found" -v verify_share="$verify_share" -v verify_sessions="$verify_sessions" '
   FILENAME == ARGV[1] { stat[$1, $2] = $3; next }
   FILENAME == ARGV[2] { if (FNR > 1) { if ($6 == "flag") flagged[$1]++; if ($6 == "sample") sampled[$1]++ } next }
   FNR == 1 { for (i = 1; i <= NF; i++) col[$i] = i; next }
@@ -86,17 +92,21 @@ awk -F'\t' -v OFS='\t' -v day="$day" -v run="$run" -v plugin="${plugin:-?}" -v p
     if ($col["final_gate"] == "red") redfinal[st]++
     if ($col["pr"] != "none" && !seen[st, $col["pr"]]++) prs[st]++
     cost[st] += $col["cost"]
+    built[st] += $col["out_build"]; verified[st] += $col["out_verify"]; other[st] += $col["out_other"]
     m = split($col["cost_by_family"], parts, ",")
     for (i = 1; i <= m; i++) if (split(parts[i], kv, "=") == 2) fam[st, kv[1]] += kv[2]
   }
   END {
-    print "date", "run", "plugin", "stage", "sessions_n", "no_transcript", "user_turns_median", "zero_user_turn_sessions", "handoffs", "guard_sessions", "limit_hits", "gates", "red_gates", "red_final_gates", "fix_rounds", "prs", "post_pr_defects", "ctx_max_k_median", "cost_total", "cost_median", "cost_p90", "cost_by_family", "flagged", "sampled", "readers", "corrected_prs", "corrected_qa_found"
+    print "date", "run", "plugin", "stage", "sessions_n", "no_transcript", "user_turns_median", "zero_user_turn_sessions", "handoffs", "guard_sessions", "limit_hits", "gates", "red_gates", "red_final_gates", "fix_rounds", "prs", "post_pr_defects", "ctx_max_k_median", "cost_total", "cost_median", "cost_p90", "cost_by_family", "flagged", "sampled", "readers", "corrected_prs", "corrected_qa_found", "build_out_pct", "verify_out_pct", "other_out_pct", "verify_share", "verify_sessions"
     split("fable opus sonnet haiku", names, " ")
     for (j = 1; j <= k; j++) {
       st = order[j]; f = ""
       for (i = 1; i <= 4; i++) if ((st, names[i]) in fam) f = f (f == "" ? "" : ",") names[i] "=" sprintf("%.2f", fam[st, names[i]])
       picked = flagged[st] + sampled[st]
-      print day, run, plugin, st, rows[st], missing[st] + 0, stat[st, "user_turns_median"] + 0, zero[st] + 0, handoffs[st] + 0, guards[st] + 0, limits[st] + 0, gates[st] + 0, red[st] + 0, redfinal[st] + 0, fixes[st] + 0, prs[st] + 0, "na", stat[st, "ctx_max_k_median"] + 0, sprintf("%.2f", cost[st]), sprintf("%.2f", stat[st, "cost_median"]), sprintf("%.2f", stat[st, "cost_p90"]), (f == "" ? "-" : f), flagged[st] + 0, sampled[st] + 0, int((picked + per - 1) / per) + withturns[st] + int((prs[st] + perpr - 1) / perpr), (st == "exec" ? corrected : "na"), (st == "exec" ? qa_found : "na")
+      sub_out = built[st] + verified[st] + other[st]
+      classes = "na" OFS "na" OFS "na" OFS "na" OFS "na"
+      if (st == "exec") classes = (sub_out ? sprintf("%.0f", 100 * built[st] / sub_out) OFS sprintf("%.0f", 100 * verified[st] / sub_out) OFS sprintf("%.0f", 100 * other[st] / sub_out) : "na" OFS "na" OFS "na") OFS verify_share OFS verify_sessions
+      print day, run, plugin, st, rows[st], missing[st] + 0, stat[st, "user_turns_median"] + 0, zero[st] + 0, handoffs[st] + 0, guards[st] + 0, limits[st] + 0, gates[st] + 0, red[st] + 0, redfinal[st] + 0, fixes[st] + 0, prs[st] + 0, "na", stat[st, "ctx_max_k_median"] + 0, sprintf("%.2f", cost[st]), sprintf("%.2f", stat[st, "cost_median"]), sprintf("%.2f", stat[st, "cost_p90"]), (f == "" ? "-" : f), flagged[st] + 0, sampled[st] + 0, int((picked + per - 1) / per) + withturns[st] + int((prs[st] + perpr - 1) / perpr), (st == "exec" ? corrected : "na"), (st == "exec" ? qa_found : "na"), classes
     }
   }
 ' "$tmp/stats" "$out/flags.tsv" "$out/sessions.tsv" > "$out/stages.tsv"

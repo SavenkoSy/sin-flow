@@ -23,9 +23,11 @@ Give each `fail` row one class:
 Rules:
 
 - Group the `bug` rows that have one cause under one `B<n>`. An `X<n>` row with the same cause goes to the same bug.
+- An `X<n>` row alone is a `bug` only when its line is `http` with a status of 500 or more. A different `X<n>` row
+  with no failed condition of the same cause is `environment`.
 - Each `fail` row gets one line. Never drop a row.
 - Never fix. Never run a request. Never change a result or a condition.
-- When the evidence does not show the cause, the class is `bug`. The validator tests it.
+- When the evidence of a condition row does not show the cause, the class is `bug`. The validator tests it.
 
 Write `r<k>/triage.tsv`, tab-separated, with the header `id class reason bug`. The `bug` cell is `B<n>` for a `bug`
 row and empty for the other classes.

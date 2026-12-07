@@ -28,6 +28,7 @@ const fs = require('fs');
 const note = (line) => fs.appendFileSync(process.env.STUB_LOG, line + '\n');
 let flaked = false;
 let signinFlakes = Number(process.env.STUB_SIGNIN_FLAKE || 0);
+let emitted = 0;
 const newContext = async (options = {}) => {
   note(`context as=${'as' in options} state=${Boolean(options.storageState)}`);
   let url = 'about:blank';
@@ -42,7 +43,11 @@ const newContext = async (options = {}) => {
       if (target.includes('/flaky') && !flaked) { flaked = true; throw new Error('net::ERR_TIMED_OUT'); }
       if (target.includes('/dead')) throw new Error('net::ERR_CONNECTION_REFUSED');
       url = target.includes('/away') ? 'https://app.test/sign-in' : target.includes('/offsite') ? 'https://other.test/offsite' : target.includes('/slash') ? target + '/' : target;
-      if (process.env.STUB_CONSOLE) emit('console', { type: () => 'error', text: () => process.env.STUB_CONSOLE, location: () => ({ url: 'https://cdn.test/x.jpg' }) });
+      if (process.env.STUB_CONSOLE) {
+        emitted += 1;
+        const text = process.env.STUB_CONSOLE.replaceAll('{n}', String(emitted));
+        emit('console', { type: () => 'error', text: () => text, location: () => ({ url: process.env.STUB_CONSOLE_SOURCE || 'https://cdn.test/x.jpg' }) });
+      }
       if (process.env.STUB_PAGEERROR) emit('pageerror', new Error(process.env.STUB_PAGEERROR));
       if (process.env.STUB_RESPONSE) emit('response', { status: () => Number(process.env.STUB_RESPONSE.split(' ')[0]), url: () => process.env.STUB_RESPONSE.split(' ')[1] });
       return { status: () => Number(process.env.STUB_STATUS || 200) };
@@ -211,6 +216,43 @@ expect_has "a redirect to another origin is not the same path" "chromium FAIL /o
 out=$(check "run('dedupe', async (t) => { const p = await t.newPage(); await p.goto('/a'); await p.goto('/a'); t.check(true, 'a'); });" STUB_CONSOLE='boom happened')
 cases=$((cases + 1))
 [ "$(printf '%s\n' "$out" | grep -c 'chromium FAIL /a: console.error boom happened')" = 1 ] || fail "a repeated console error prints one line: $out"
+
+twice="run('shape', async (t) => { const p = await t.newPage(); await p.goto('/orders/101'); await p.goto('/orders/202'); t.check(true, 'a'); });"
+out=$(check "$twice" STUB_CONSOLE='Refused to connect to https://h{n}.bot.test:844{n}/ins_{n}/probe?v={n}')
+cases=$((cases + 1))
+[ "$(printf '%s\n' "$out" | grep -c 'chromium FAIL /orders/')" = 1 ] || fail "a line that differs in a host, a port, an id and a number prints one line: $out"
+expect_has "the first line of a fault keeps its text" "chromium FAIL /orders/101: console.error Refused to connect to https://h1.bot.test:8441/ins_1/probe?v=1" "$out"
+expect_has "one FAULT line counts each engine and each repeat" "FAULT 4x chromium+webkit /orders/101: console.error Refused to connect to https://h1.bot.test:8441/ins_1/probe?v=1" "$out"
+cases=$((cases + 1))
+[ "$(printf '%s\n' "$out" | grep -c '^FAULT ')" = 1 ] || fail "one fault prints one FAULT line: $out"
+
+out=$(check "$twice" STUB_CONSOLE='boom {n} happened' FLOW_UI_CONSOLE_ALLOW='^console.error boom')
+expect_not "an allowed line prints no FAULT line" "FAULT" "$out"
+
+out=$(check "$http" STUB_CONSOLE='[Report Only] Refused to load https://cdn.test/a.js because it does not appear in the script-src directive of the Content Security Policy.')
+expect_not "a Report Only line does not fail" "FAIL" "$out"
+expect_not "a Report Only line prints no FAULT line" "FAULT" "$out"
+expect_has "a Report Only line exit 0" "exit=0" "$out"
+
+out=$(check "$http" STUB_CONSOLE="Framing 'https://live.test/' violates the following report-only Content Security Policy directive: \"frame-src 'self'\".")
+expect_not "a report-only directive line does not fail" "FAIL" "$out"
+
+wanted="run('wanted', async (t) => { const p = await t.newPage(); t.expectStatus(p, 404, '/api/orders/'); await p.goto('/a'); t.check(true, 'a'); });"
+out=$(check "$wanted" STUB_RESPONSE='404 https://app.test/api/orders/7' FLOW_UI_HTTP_FAIL=1)
+expect_not "an expected status does not fail" "FAIL" "$out"
+expect_has "an expected status exit 0" "exit=0" "$out"
+
+out=$(check "$wanted" STUB_RESPONSE='500 https://app.test/api/orders/7' FLOW_UI_HTTP_FAIL=1)
+expect_has "another status on the expected path fails" "chromium FAIL /a: http 500 /api/orders/7" "$out"
+
+out=$(check "$wanted" STUB_RESPONSE='404 https://app.test/api/users/7' FLOW_UI_HTTP_FAIL=1)
+expect_has "the expected status on another path fails" "chromium FAIL /a: http 404 /api/users/7" "$out"
+
+out=$(check "$wanted" STUB_CONSOLE='Failed to load resource: the server responded with a status of 404 ()' STUB_CONSOLE_SOURCE='https://app.test/api/orders/7')
+expect_not "the console line of an expected status does not fail" "FAIL" "$out"
+
+out=$(check "$http" STUB_CONSOLE='Failed to load resource: the server responded with a status of 404 ()' STUB_CONSOLE_SOURCE='https://app.test/api/orders/7')
+expect_has "the console line of a status that is not expected fails" "chromium FAIL /a: console.error Failed to load resource" "$out"
 
 out=$(check "run('phone', async (t) => { const p = await t.newPage(); await p.goto('/a'); await t.phone(p, 'p'); });")
 expect_has "phone results count as checks" "chromium PASS p: no empty tail below the content" "$out"

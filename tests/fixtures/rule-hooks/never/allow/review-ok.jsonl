@@ -1,0 +1,4 @@
+{"type":"user","cwd":"/example/demo-repo","message":{"content":"<command-name>/sin-flow:review</command-name><command-args>GH-1</command-args>"}}
+{"type":"assistant","cwd":"/example/demo-repo","message":{"content":[{"type":"tool_use","id":"allow-1","name":"Bash","input":{"command":"npm run db:status","description":"Run a command"}}]}}
+{"type":"assistant","cwd":"/example/demo-repo","message":{"content":[{"type":"tool_use","id":"allow-2","name":"Bash","input":{"command":"cat > notes.md <<'EOF'\nnpm run db:migrate\nEOF","description":"Run a command"}}]}}
+{"type":"assistant","cwd":"/example/demo-repo","message":{"content":[{"type":"tool_use","id":"allow-3","name":"Write","input":{"file_path":"/example/demo-repo/app/notes.md","content":"npm run db:migrate"}}]}}

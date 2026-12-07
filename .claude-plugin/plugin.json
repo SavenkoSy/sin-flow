@@ -194,6 +194,17 @@
       ],
       "default": "off"
     },
+    "hook_never": {
+      "type": "string",
+      "title": "Rule hook: guards.tsv of the profile",
+      "description": "Rule hook: no stage runs a command or writes a file that guards.tsv in the profile folder forbids. log: write each match. block: deny the call.",
+      "options": [
+        "off",
+        "log",
+        "block"
+      ],
+      "default": "off"
+    },
     "outcome_days": {
       "type": "number",
       "title": "Outcome window",
@@ -204,7 +215,7 @@
     "check_repeat": {
       "type": "number",
       "title": "Check repeat",
-      "description": "How many PRs of one repo with the same confirmed review kind make a check proposal. 0: never.",
+      "description": "How many tickets of one repo with the same defect pattern in confirmed review findings make a check proposal. 0: never.",
       "default": 0,
       "min": 0
     }

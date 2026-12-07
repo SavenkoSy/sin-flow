@@ -58,6 +58,23 @@ mk p 'tracker.stale_days: 0'
 run sin-flow-profile validate p
 expect_eq "bad stale days" "FAIL p: tracker.stale_days '0' is not a number from 1 to 99" "$out"
 
+mk p
+guard_row=$(printf 'no-migrate\tBash\t^npm run db:migrate\tRun `npm run db:status`.\tNever run `npm run db:migrate`')
+printf 'id\ttool\tpattern\tmessage\tnever\n# guards\n\n%s\n' "$guard_row" > "$FLOW_HOME/profiles/p/guards.tsv"
+run sin-flow-profile validate p
+expect_eq "good guards" "OK p" "$out"
+run sin-flow-profile p guards
+expect_eq "guards prints the rows" "$guard_row" "$out"
+printf 'short\tBash\tnpm\nno-tool\tRead\tnpm\tStop.\t-\nbad-pattern\tBash\t(npm\tStop.\t-\nno-message\tEdit\t^db/\t\t-\n%s\n' "$guard_row" > "$FLOW_HOME/profiles/p/guards.tsv"
+run sin-flow-profile validate p
+expect_eq "bad guards rc" 1 "$rc"
+expect_eq "bad guards" "FAIL p: guards.tsv line 1: 3 cells, not 5;guards.tsv line 2: tool 'Read' is not Bash or Edit;guards.tsv line 3: pattern '(npm' is empty or does not compile;guards.tsv line 4: message missing" "$out"
+run sin-flow-profile p guards
+expect_eq "guards skips the rows that are not valid" "$(printf 'bad-pattern\tBash\t(npm\tStop.\t-\n%s' "$guard_row")" "$out"
+rm "$FLOW_HOME/profiles/p/guards.tsv"
+run sin-flow-profile p guards
+expect_eq "no guards file" "0:" "$rc:$out"
+
 for sw in light status; do
   mk p "tracker.write.$sw: maybe"
   run sin-flow-profile validate p
@@ -96,6 +113,16 @@ expect_eq "bad qa.check" "FAIL p: qa.check 'yes' is not on, off or manual" "$out
 mk p 'qa.check: manual'
 run sin-flow-profile validate p
 expect_eq "qa.check manual" "OK p" "$out"
+
+for v in on off; do
+  mk p "qa.gap: $v"
+  run sin-flow-profile validate p
+  expect_eq "qa.gap $v" "OK p" "$out"
+done
+mk p 'qa.gap: no'
+run sin-flow-profile validate p
+expect_eq "bad qa.gap rc" 1 "$rc"
+expect_eq "bad qa.gap" "FAIL p: qa.gap 'no' is not on or off" "$out"
 
 for v in 0 1000 soon; do
   mk p "qa.live_wait: $v"
@@ -261,6 +288,8 @@ run sin-flow-profile user hook_plan_ask
 expect_eq "user hook_plan_ask default" off "$out"
 run sin-flow-profile user hook_impl_suite
 expect_eq "user hook_impl_suite default" off "$out"
+run sin-flow-profile user hook_never
+expect_eq "user hook_never default" off "$out"
 run sin-flow-profile user outcome_days
 expect_eq "user outcome_days default" 0 "$out"
 run sin-flow-profile user check_repeat
@@ -292,6 +321,11 @@ run sin-flow-profile validate c
 expect_eq "child with own measure.doc validates with shared sources" "OK c (sources.db.env_file relative, checked inside the checkout)" "$out"
 run sin-flow-profile validate sh
 expect_eq "shared profile needs no slug" "OK sh (sources.db.env_file relative, checked inside the checkout)" "$out"
+printf 'own\tBash\t^a\tStop.\t-\n' > "$FLOW_HOME/profiles/c/guards.tsv"
+printf 'shared\tEdit\t^b\tStop.\t-\n' > "$FLOW_HOME/profiles/sh/guards.tsv"
+run sin-flow-profile c guards
+expect_eq "guards reads own then shared" "$(printf 'own\tBash\t^a\tStop.\t-\nshared\tEdit\t^b\tStop.\t-')" "$out"
+rm "$FLOW_HOME/profiles/c/guards.tsv" "$FLOW_HOME/profiles/sh/guards.tsv"
 run sin-flow-profile c section Measure
 expect_eq "section reads own then shared" "$(printf '## Measure\nown line\n## Measure\nshared line')" "$out"
 run sin-flow-profile c fields

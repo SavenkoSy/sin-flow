@@ -1,0 +1,5 @@
+{"type":"user","cwd":"/example/demo-repo","message":{"content":"<command-name>/sin-flow:ingest</command-name><command-args>GH-1</command-args>"}}
+{"type":"assistant","cwd":"/example/demo-repo","message":{"content":[{"type":"tool_use","id":"allow-1","name":"Bash","input":{"command":"npm run db:status","description":"Run a command"}}]}}
+{"type":"assistant","cwd":"/example/demo-repo","message":{"content":[{"type":"tool_use","id":"deny-1","name":"Bash","input":{"command":"npm run db:migrate","description":"Run a command"}}]}}
+{"type":"assistant","cwd":"/example/demo-repo","message":{"content":[{"type":"tool_use","id":"deny-2","name":"Bash","input":{"command":"cd app && npm run db:migrate","description":"Run a command"}}]}}
+{"type":"assistant","cwd":"/example/demo-repo","message":{"content":[{"type":"tool_use","id":"allow-2","name":"Agent","input":{"description":"Read the code","prompt":"Answer one question.","subagent_type":"sin-flow:read-only-analyst"}}]}}
