@@ -42,7 +42,7 @@ Whatever the depth, each changed surface gets all of these:
   `t.newPage({ viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false })`.
 - **Before and after.** The same server and data with the worktree at the base commit give the before shots:
   `git switch --detach <base sha>`, the shots, then `git switch <branch>`. A change to boot config needs a restart
-  each time.
+  each time. The name of a before shot ends with `-before`, so it does not replace the after shot.
 - **The longest real text.** Each card or row surface that the diff touches shows the record with the longest real
   name and the longest real title in the dev data, read through the route of the measure doc. The item names the
   record and the query that found it.
@@ -123,7 +123,7 @@ Whatever the depth, each changed surface gets all of these:
   the same folder.
 - Who: one `sin-flow:implementer` (grid role `visual`) writes and runs the script and returns
   `VISUAL: green | red`, the `RESULT` lines, one `FAIL:` line per failure (console errors, page errors and `no checks` included) and the `SHOTS` path. Before it returns, it
-  opens each screenshot with Read and gives one `SHOT: <path> · <what the image shows>` line for it. When something
+  opens each screenshot with Read and gives one `SHOT: <path> · <before | after> · <what the image shows>` line for it. When something
   covers or crops the checked element, it takes that shot again first. It also returns the `CARDS` lines. The
   orchestrator reads that block only.
 
@@ -149,10 +149,11 @@ broken mid-word, a broken rule of the repo, a surface of the checklist with no s
 - Before the ship dispatch, one chat message to the user: the before and after shots of each changed surface at 390
   and at 1280, side by side, and the `CARDS` lines. A blocked surface is in it with its reason. The PR then opens
   without asking, and the user's reply on the shots is a fix round.
-- The ship dispatch gets `shots`: the after shot of each changed surface at each width, then the before shots in
-  the same order, 8 lines at most. Each line is `<absolute path> · <what the image shows>` in English. The shipper
-  puts them in the PR body below `## Screens`. A fix round that ran the check again sends its new shots with the
-  `commit` dispatch, and they replace the old ones. Upstream mode: no `shots`.
+- The ship dispatch gets `shots`, made from the `SHOT:` lines of one engine (Chromium when it ran): the after shot of
+  each changed surface at each width, then the before shots in the same order, 8 lines at most. Each line is
+  `<absolute path> · <before | after>: <what the image shows>` in English. The shipper puts them in the PR body below
+  `## Screens`. A fix round that ran the check again sends its new shots with the `commit` dispatch, and they replace
+  the old ones. Upstream mode: no `shots`.
 
 ## After the merge
 

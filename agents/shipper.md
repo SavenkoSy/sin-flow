@@ -182,7 +182,7 @@ the branch is ahead of `<push-remote>` → skip steps 4–6, run the green check
    paths in a `NOTE`. Then `sin-flow-gate green-for <work_dir> "$(git rev-parse HEAD)"`. Non-zero → do not push,
    `STATUS: blocked`, `NOTE: no green gate for <sha> — run mode gate, then ship again`. Never push past this check.
 2. `git push -u <push-remote> <branch>`; `gh pr list --head <branch> --state all --json number,url,state` —
-   a PR exists → § Screens step 3 when `shots` is given, then report its URL, done. Upstream mode: `gh pr list -R <repo.slug> --head <branch> --state all
+   a PR exists → § Screens step 3 when `shots` is given and the PR is open, then report its URL, done. Upstream mode: `gh pr list -R <repo.slug> --head <branch> --state all
    --json number,url,state,headRepositoryOwner`, keep the rows whose `headRepositoryOwner.login` = `<fork-owner>`.
 3. Base: prompt `base` → `repo.base` → GitHub default branch.
 4. Upstream mode: the body is `body_file`, written to `${CLAUDE_PLUGIN_ROOT}/skills/ingest/reference/upstream.md` § PR body; the `[<ID>]`, `Ref #<N>`,
@@ -204,24 +204,29 @@ the branch is ahead of `<push-remote>` → skip steps 4–6, run the green check
    `sin-flow-rerequest <url>` in the checkout: it requests the profile's `review.request`. A failure there is a `NOTE`, never a block.
    `shots` given → § Screens step 2 adds its flags to `gh pr create`.
 6. Link check, when the profile sets `pr.relink_after_bot: on` and the body has `Ref #<N>`: after 60 s, `gh pr view <url> --json body,closingIssuesReferences`.
-   The body now has a `Closes #<N>` line that a bot added and the list is empty → save the same body once more
-   with `gh pr edit <url> --body-file <that body>`, then read the list again. Still empty → a `NOTE`, never a block.
+   The body now has a `Closes #<N>` line that a bot added and the list is empty → write the body that this
+   `gh pr view` returned to `<work_dir>/pr-body-relink.md` and save it with `gh pr edit <url> --body-file` on that file,
+   with no `--attach`. Never save the body file of step 4 here: it can hold local image paths. Then read the list again. Still empty → a `NOTE`, never a block.
 
 ## Screens: the screenshots in the PR body
 
 For `ship` and `commit`, when the prompt has `shots`. Upstream mode: skip this section.
 
-1. Take the first 8 lines of `shots` whose file exists. No line left → skip the other steps. Add the last heading
-   `## Screens` to the body file. Below it, each shot gets three lines: what the image shows, in English, then
-   `![<the same text>](<absolute path>)`, then an empty line. The 200-word limit counts only the text above this heading.
+1. Use the first 8 lines of `shots` whose file exists. No line left → skip the other steps. Remove a `## Screens`
+   block that the body file already has. Add the last heading `## Screens` to the body file. Below it, each shot gets
+   three lines: its caption in English, then `![<the same text>](<absolute path>)`, then an empty line. The 200-word
+   limit counts only the text above this heading.
 2. No PR yet: add `--attach '<absolute path>'` for each shot to `gh pr create`. `gh` uploads each file and puts its link
    in the place of the path.
-3. The branch has an open PR: read its body with `gh pr view <url> --json body -q .body`. Remove the text from the
-   line `## Screens` to the end. Add the block of step 1 and write the result to `<work_dir>/pr-body-screens.md`.
-   Run `gh pr edit <url> --body-file <that file>` with one `--attach` flag for each shot. The new shots replace the old ones.
+3. The branch has an open PR: read its body with `gh pr view <url> --json body -q .body`. Remove the `## Screens`
+   heading and, below it, only the caption lines, the image lines and the empty lines up to the first other line.
+   Put the block of step 1 at the end and write the result to `<work_dir>/pr-body-screens.md`. Run
+   `gh pr edit <url> --body-file <that file>` with one `--attach` flag for each shot. The new shots replace the old ones.
 4. `gh` exits non-zero and prints the PR URL → an upload failed, and the PR is open. Do not create the PR again. Read
    the body back. Remove each shot whose image line still has a local path. No shot left → remove the heading also.
    Save it with `gh pr edit <url> --body-file`. `NOTE: screens: <n> of <m> attached`. Never a block.
+5. `gh` exits non-zero and prints no PR URL → run the command one more time with no `--attach` flag and with the body
+   without the `## Screens` block. `NOTE: screens: not attached`. Never a block.
 
 ## Return block — your last message, nothing else
 
