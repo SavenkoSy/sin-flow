@@ -165,6 +165,7 @@ critical_globs() {
 
 cmd_size() {
   local qa=$1 key=$2 pattern files surfaces globs hit reasons=""
+  if [ "$(field "$key" qa.gap)" = off ]; then echo "GAP off"; return 0; fi
   [ -f "$qa/files.txt" ] || bad "no files.txt in $qa"
   [ -f "$qa/scope.md" ] || bad "no scope.md in $qa"
   pattern=$(sed -n "s/^TEST_PATH='\(.*\)'$/\1/p" "$BIN/sin-flow-gate")

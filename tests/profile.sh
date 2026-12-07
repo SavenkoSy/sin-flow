@@ -97,6 +97,16 @@ mk p 'qa.check: manual'
 run sin-flow-profile validate p
 expect_eq "qa.check manual" "OK p" "$out"
 
+for v in on off; do
+  mk p "qa.gap: $v"
+  run sin-flow-profile validate p
+  expect_eq "qa.gap $v" "OK p" "$out"
+done
+mk p 'qa.gap: no'
+run sin-flow-profile validate p
+expect_eq "bad qa.gap rc" 1 "$rc"
+expect_eq "bad qa.gap" "FAIL p: qa.gap 'no' is not on or off" "$out"
+
 for v in 0 1000 soon; do
   mk p "qa.live_wait: $v"
   run sin-flow-profile validate p

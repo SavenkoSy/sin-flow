@@ -339,6 +339,8 @@ validate_key() {
   case "$v" in ""|[1-9]|[1-9][0-9]) ;; *) errs+=("tracker.stale_days '$v' is not a number from 1 to 99") ;; esac
   v=$(field_in "$f" qa.check) || true
   case "$v" in ""|on|off|manual) ;; *) errs+=("qa.check '$v' is not on, off or manual") ;; esac
+  v=$(field_in "$f" qa.gap) || true
+  case "$v" in ""|on|off) ;; *) errs+=("qa.gap '$v' is not on or off") ;; esac
   v=$(field_in "$f" merge.auto) || true
   case "$v" in ""|off|shadow|on) ;; *) errs+=("merge.auto '$v' is not off, shadow or on") ;; esac
   v=$(field_in "$f" qa.live_wait) || true

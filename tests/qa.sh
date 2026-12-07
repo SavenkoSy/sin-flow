@@ -162,6 +162,17 @@ files 7
 run size "$qa" demo
 expect_eq "size with 7 files and 1 surface" "GAP no" "$out"
 
+files 8
+keys 'qa.gap=off'
+run size "$qa" demo
+expect_eq "size with qa.gap off rc" 0 "$rc"
+expect_eq "size with qa.gap off" "GAP off" "$out"
+keys 'qa.gap=on'
+run size "$qa" demo
+expect_eq "size with qa.gap on" "GAP yes: 8 non-test files" "$out"
+keys 'qa.critical_paths=["*billing*"]'
+files 7
+
 bare_scope "api ui"
 run size "$qa" demo
 expect_eq "size with 2 surfaces" "GAP yes: 2 surfaces" "$out"

@@ -1,8 +1,26 @@
 # QA check after the merge — when the profile sets `qa.check: on` or `manual`
 
-Read by `skills/exec/SKILL.md` after the ledger line `Plan <id>: merged <sha>`, when the key is `on`. Read by
-`skills/qa/SKILL.md` for each item that it takes, when the key is `on` or `manual`. That skill gives the `<id>`, the
-`<sha>`, the PR url and the ledger of each item. With the key absent, nothing here runs.
+Read by `skills/exec/SKILL.md` after the ledger line `Plan <id>: merged <sha>`, when the key is `on`. Exec follows
+§ Hand-off from exec and runs § Order only when that section says so. Read by `skills/qa/SKILL.md` for each item
+that it takes, when the key is `on` or `manual`. That skill gives the `<id>`, the `<sha>`, the PR url and the ledger
+of each item. With the key absent, nothing here runs.
+
+## Hand-off from exec
+
+With `qa.check: on`, a new session runs the check. Exec does not run § Order in its own session, because each of
+its turns reads the full context of the exec session again.
+
+1. `sin-flow-qa wait <key> <id> <sha> <PR url>`.
+2. `sin-flow-handoff --cwd CHECKOUT --name qa-<id> --prompt "/sin-flow:qa <key> <id>"`.
+3. `opened: …` → ledger `QA: tab qa-<id>`. The last message of exec to the user says that the QA check runs in
+   the tab `qa-<id>`. Exec runs no step of § Order.
+4. `paste into a new terminal tab …` → ledger `QA: waiting`, and give the user the printed command in one line.
+5. A non-zero exit, or `continue in this session: …` → no session took over. Run `sin-flow-qa done <key> <id>`.
+   Ledger `QA: in this session, <the exit code or the printed line>`. Then follow § Order in this session.
+
+The new session runs `skills/qa/SKILL.md` for the row `<id>` of the waiting list. It does each round, the verdict,
+the map step, the fix plan and its hand-off, and it gives the user the verdict line. A fix plan with `qa-of:` goes
+through the same five steps after its merge. The limit of two fix rounds stays in § Order.
 
 Six agents do the work, one role each: `sin-flow:qa-scope`, `sin-flow:qa-designer`, `sin-flow:qa-executor-api`,
 `sin-flow:qa-executor-ui`, `sin-flow:qa-triage`, `sin-flow:qa-validator`. The grid role of each is the name of the agent
@@ -48,7 +66,8 @@ profile key and the paths that its step names.
    `sin-flow-qa bugs QA <k>`. Dispatch one `qa-validator` for each `VALIDATE` line, all in one message. A `SKIP`
    line is a bug that holds only browser lines, and it gets no validator.
 6. **Verdict.** `sin-flow-qa verdict QA <k> <key> <id> <PR url>`. Ledger its first line as `QA r<k>: <line>`.
-7. **Gap round: round 1 only, one time, only when the size line is `GAP yes`.** Dispatch `qa-designer` with
+7. **Gap round: round 1 only, one time, only when the size line is `GAP yes`.** The profile key `qa.gap: off`
+   gives the size line `GAP off`, and this step does not run. Dispatch `qa-designer` with
    `mode: gap`. Then, for each reproduced bug, dispatch it with `mode: siblings B<n>`, one after the other. Run
    `sin-flow-qa conditions QA`. Run steps 4 to 6 a second time with the new row ids in each dispatch. Each agent
    adds its rows to the files of the round. The steps below act on the last verdict.
