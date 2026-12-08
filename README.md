@@ -205,7 +205,7 @@ own scripts, or both. Each one runs in parallel as one more finder, and one that
 With `codex` in the list, the exec review also runs [Codex CLI](https://github.com/openai/codex), read-only, and the
 verify pass judges its findings like every other finding. Without `codex` installed and logged in, the review goes on
 without it. `examples/reviewer.sh.example` shows the contract of a
-script. `reviewer_watch: orca` shows each step of each extra reviewer on the Orca workspace card.
+script. `reviewer_watch: orca` shows each step of each extra reviewer on the Orca workspace card. With `workspace: orca`, a hook moves the workspace card on the Orca board: to `in-review` when its PR is open, and to `completed` when the PR is merged.
 
 ### What's inside
 

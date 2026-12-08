@@ -60,4 +60,42 @@ rc=0
 sin-flow-worktree --repo "$repo" --name 4-1-x --branch local-only --base origin/main >/dev/null 2>&1 || rc=$?
 [ "$rc" = 1 ] || fail "case 4: never pushed, want exit 1, got $rc"
 
-echo "worktree: 4 cases ok"
+fake="$scratch/fake"
+mkdir -p "$fake"
+printf '#!/bin/sh\n[ -f "$FAKE_PR" ] || exit 1\ncat "$FAKE_PR"\n' > "$fake/gh"
+printf '#!/bin/sh\necho "$*" >> "$FAKE_ORCA"\n' > "$fake/orca"
+chmod +x "$fake/gh" "$fake/orca"
+export FAKE_PR="$scratch/pr.txt" FAKE_ORCA="$scratch/orca.log"
+git -C "$repo" worktree add -q "$scratch/wt" -b feat
+wt=$(cd "$scratch/wt" && pwd -P)
+board() { PATH="$fake:$PATH" sin-flow-worktree --board "$1"; }
+calls() { [ -f "$FAKE_ORCA" ] && wc -l < "$FAKE_ORCA" | tr -d ' ' || echo 0; }
+
+echo OPEN > "$FAKE_PR"
+[ -z "$(board "$wt")" ] && [ "$(calls)" = 0 ] || fail "case 5: the git workspace mode sets no board status"
+
+jq -n '{pluginConfigs: {"sin-flow@test": {options: {workspace: "orca"}}}}' > "$CLAUDE_CONFIG_DIR/settings.json"
+[ "$(board "$wt")" = "board: in-review" ] || fail "case 6: an open PR gives in-review"
+[ "$(tail -1 "$FAKE_ORCA")" = "worktree set --worktree path:$wt --workspace-status in-review --json" ] || fail "case 6: the orca call: $(tail -1 "$FAKE_ORCA")"
+
+echo MERGED > "$FAKE_PR"
+[ "$(board "$wt")" = "board: completed" ] || fail "case 7: a merged PR gives completed"
+
+before=$(calls)
+echo CLOSED > "$FAKE_PR"
+[ -z "$(board "$wt")" ] && [ "$(calls)" = "$before" ] || fail "case 8: a closed PR sets no status"
+echo OPEN > "$FAKE_PR"
+[ -z "$(board "$repo")" ] && [ "$(calls)" = "$before" ] || fail "case 9: the main checkout sets no status"
+rm "$FAKE_PR"
+rc=0
+out=$(board "$wt") || rc=$?
+[ "$rc" = 0 ] && [ -z "$out" ] && [ "$(calls)" = "$before" ] || fail "case 10: a branch with no PR sets no status and exits 0"
+
+echo OPEN > "$FAKE_PR"
+hook() { jq -n --arg c "$1" --arg d "$wt" '{tool_input: {command: $c}, cwd: $d}' | PATH="$fake:$PATH" CLAUDE_PLUGIN_ROOT="$root" bash "$root/hooks/scripts/board-status.sh"; }
+hook "ls -la"
+[ "$(calls)" = "$before" ] || fail "case 11: a command that is not about a PR calls nothing"
+hook "gh pr create --title x --body y"
+[ "$(calls)" = "$((before + 1))" ] || fail "case 12: gh pr create sets the board status"
+
+echo "worktree: 12 cases ok"
