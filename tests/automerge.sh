@@ -24,7 +24,6 @@ cat > "$scratch/bin/sin-flow-profile" <<'STUB'
 #!/usr/bin/env bash
 case "$1 $2" in
   "key ") echo demo ;;
-  "user reviews_dir") echo "$CASE/reviews" ;;
   "demo get")
     v=$(sed -n "s/^$3: //p" "$CASE/profile" | head -1)
     [ -n "$v" ] || exit 1
@@ -34,26 +33,16 @@ esac
 STUB
 chmod +x "$scratch/bin/gh" "$scratch/bin/sin-flow-profile"
 
-review_file() {
-  cat > "$CASE/reviews/demo-feat-x$1.md" <<REVIEW
-# o/r · demo-feat-x
-
-REPO=o/r PR= SHA=$2 DEPTH=quick STACK=ruby LINES=3 RISK=low
-
-## Findings
-
-| # | severity | reality | file:line | claim |
-|---|---|---|---|---|
-$3
-## Rejected
-
-none
-
-## Verdict
-
-VERIFY · 1 in · 0 kept · 1 rejected · blocking no · /pkg/verdict.md
-BLOCKING: ${4:-no} — reason
-REVIEW
+review_pkg() {
+  local pkg="$CASE/work/final-review$1"
+  mkdir -p "$pkg"
+  echo "SHA=$2" > "$pkg/manifest.env"
+  {
+    echo "VERIFY · 1 in · 0 kept · 1 rejected · blocking no"
+    [ -z "$3" ] || echo "$3"
+    echo "R1 | invented | lib/a.rb:2 | claim"
+    echo "BLOCKING: ${4:-no} — reason"
+  } > "$pkg/verdict.md"
 }
 
 new_case() {
@@ -61,7 +50,7 @@ new_case() {
   shift
   CASE=$(mktemp -d "$scratch/case.XXXXXX")
   export CASE FLOW_HOME="$CASE/flow"
-  mkdir -p "$CASE/work" "$CASE/reviews" "$CASE/repo/.claude"
+  mkdir -p "$CASE/work" "$CASE/repo/.claude"
   printf 'repo.base: main\n' > "$CASE/profile"
   [ "$mode" = absent ] || printf 'merge.auto: %s\n' "$mode" >> "$CASE/profile"
   cd "$CASE/repo"
@@ -81,7 +70,7 @@ new_case() {
   echo "tree $(git rev-parse 'HEAD^{tree}')" > "$CASE/work/gate-final.log.green"
   jq -n --arg h "$head" '{state: "OPEN", isDraft: false, baseRefName: "main", headRefName: "feat/x", headRefOid: $h}' > "$CASE/pr.json"
   echo '[{"bucket":"pass"},{"bucket":"skipping"}]' > "$CASE/checks.json"
-  review_file "" "$head" ""
+  review_pkg "" "$head" ""
 }
 
 expect() {
@@ -138,28 +127,29 @@ echo '[{"bucket":"fail"}]' > "$CASE/checks.json"
 one_reason "a failed check" gate
 
 new_case on lib/a.rb
-review_file "" "$(git rev-parse main)" ""
+review_pkg "" "$(git rev-parse main)" ""
 one_reason "a review of another tree" review
 
 new_case on lib/a.rb
-rm "$CASE/reviews/demo-feat-x.md"
-one_reason "no review file" review
+rm -r "$CASE/work/final-review"
+one_reason "no review package" review
 
 new_case on lib/a.rb
-review_file "" "$head" '| K1 | med | possible | `lib/a.rb:1` | claim |'
+review_pkg "" "$head" "K1 | med | possible | lib/a.rb:1 | claim"
 one_reason "one K row" review
+[ "$(cat "$CASE/work/look.tsv")" = "review	lib/a.rb:1" ] || fail "the look list does not name the line of the finding"
 
 new_case on lib/a.rb
-review_file "" "$head" "" yes
+review_pkg "" "$head" "" yes
 one_reason "BLOCKING: yes" review
 
 new_case on lib/a.rb
-echo "lens all failed: no file" >> "$CASE/reviews/demo-feat-x.md"
+echo "lens all failed: no file" > "$CASE/work/final-review/failed.txt"
 one_reason "a failed lens" review
 
 new_case on lib/a.rb
-sed -i.bak '/^VERIFY · /d' "$CASE/reviews/demo-feat-x.md"
-rm "$CASE/reviews/demo-feat-x.md.bak"
+sed -i.bak '/^VERIFY · /d' "$CASE/work/final-review/verdict.md"
+rm "$CASE/work/final-review/verdict.md.bak"
 one_reason "no VERIFY line" review
 
 new_case on db/migrate/1.rb
@@ -203,7 +193,7 @@ git commit -qm "drop the list"
 head=$(git rev-parse HEAD)
 echo "tree $(git rev-parse 'HEAD^{tree}')" > "$CASE/work/gate-final.log.green"
 jq --arg h "$head" '.headRefOid = $h' "$CASE/pr.json" > "$CASE/pr.tmp" && mv "$CASE/pr.tmp" "$CASE/pr.json"
-review_file "" "$head" ""
+review_pkg "" "$head" ""
 one_reason "a branch that deletes the sensitive list" human-path
 
 new_case on lib/a.rb
@@ -220,9 +210,8 @@ one_reason "ui.surface_paths" ui
 
 new_case on lib/a.rb
 git commit -q --amend -m "the same tree"
-review_file "-$(git rev-parse --short=8 HEAD)" "$(git rev-parse HEAD)" ""
+review_pkg "" "$(git rev-parse HEAD)" ""
 [ "$(git rev-parse HEAD)" != "$head" ] || fail "the amend kept the SHA"
-rm "$CASE/reviews/demo-feat-x.md"
 git checkout -q "$head"
 expect "a review of another SHA with the same tree" 0 "AUTOMERGE on · merge" "on	merge	-"
 
@@ -234,7 +223,7 @@ expect "local HEAD is not the PR head" 3 "AUTOMERGE on · human · gate" "on	hum
 
 new_case on app/views/payment.erb
 jq '.isDraft = true' "$CASE/pr.json" > "$CASE/pr.tmp" && mv "$CASE/pr.tmp" "$CASE/pr.json"
-rm "$CASE/work/gate-final.log.green" "$CASE/reviews/demo-feat-x.md"
+rm -r "$CASE/work/gate-final.log.green" "$CASE/work/final-review"
 one_reason "all five reasons" gate,review,human-path,ui,state
 [ "$(cat "$CASE/work/look.tsv")" = "human-path	app/views/payment.erb
 ui	app/views/payment.erb" ] || fail "the look list does not name the file for each reason"
@@ -280,17 +269,17 @@ new_case on
 one_reason "an empty change list" gate
 
 new_case on lib/a.rb
-mv "$CASE/reviews/demo-feat-x.md" "$CASE/reviews/demo-feat-x-2.md"
-one_reason "the review of a branch with a longer name" review
+review_pkg "" "$(git rev-parse main)" "K1 | med | reproduces | lib/a.rb:1 | claim"
+review_pkg "-2" "$head" ""
+expect "a clean second round at the head" 0 "AUTOMERGE on · merge" "on	merge	-"
 
 new_case on lib/a.rb
-mv "$CASE/reviews/demo-feat-x.md" "$CASE/reviews/demo-feat-x-0000beef.md"
-one_reason "a suffix that is not the SHA of the file" review
+review_pkg "-2" "$head" "K1 | low | reproduces | lib/a.rb:1 | claim"
+one_reason "a second round at the head with one K row" review
 
 new_case on lib/a.rb
-sed -i.bak '1s/.*/# o\/r · demo-feat-x-2/' "$CASE/reviews/demo-feat-x.md"
-rm "$CASE/reviews/demo-feat-x.md.bak"
-one_reason "a review file that names another branch" review
+echo "lens codex skipped: not installed" > "$CASE/work/final-review/failed.txt"
+expect "a reviewer that did not run" 0 "AUTOMERGE on · merge" "on	merge	-"
 
 new_case on lib/a.rb
 cases=$((cases + 1))
