@@ -6,13 +6,14 @@ FLOW_HOME="${FLOW_HOME:-$HOME/.claude/sin-flow}"
 usage() {
   echo "usage: sin-flow-worktree --repo <checkout> --name <id>-<slug> --branch <branch> --base <base branch: origin/<base> after a fetch, else the local branch>" >&2
   echo "       sin-flow-worktree --remove <worktree path>" >&2
+  echo "       sin-flow-worktree --board <worktree path>" >&2
   exit 2
 }
 
-repo="" name="" branch="" base="" remove=""
+repo="" name="" branch="" base="" remove="" board=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --repo|--name|--branch|--base|--remove) printf -v "${1#--}" '%s' "${2:?$1 needs a value}"; shift 2 ;;
+    --repo|--name|--branch|--base|--remove|--board) printf -v "${1#--}" '%s' "${2:?$1 needs a value}"; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -25,6 +26,22 @@ case "$workspace" in
   /*) [ -f "$workspace" ] && [ -x "$workspace" ] || { echo "workspace $workspace is not an executable file" >&2; exit 2; }; mode=custom ;;
   *) echo "workspace '$workspace' is not orca, git or a path" >&2; exit 2 ;;
 esac
+
+if [ -n "$board" ]; then
+  [ "$mode" = orca ] || exit 0
+  path=$(cd "$board" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null) || exit 0
+  main=$(git -C "$path" worktree list --porcelain | awk 'NR == 1 {print substr($0, 10)}')
+  [ "$path" != "$main" ] || exit 0
+  pr=$(cd "$path" && gh pr view --json state -q .state 2>/dev/null) || exit 0
+  case "$pr" in
+    OPEN) status=in-review ;;
+    MERGED) status=completed ;;
+    *) exit 0 ;;
+  esac
+  orca worktree set --worktree "path:$path" --workspace-status "$status" --json >/dev/null || exit 0
+  echo "board: $status"
+  exit 0
+fi
 
 if [ -n "$remove" ]; then
   path=$(cd "$remove" && git rev-parse --show-toplevel)
