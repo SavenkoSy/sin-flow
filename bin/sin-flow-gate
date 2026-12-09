@@ -12,6 +12,7 @@ usage: sin-flow-gate run <log> <commands-file>
        sin-flow-gate verdict <work_dir> <unit> <sha|uncommitted> <clean|skipped>
        sin-flow-gate notes <key>   (paths on stdin, one per line)
        sin-flow-gate green-for <work_dir> <sha>
+       sin-flow-gate visual <work_dir> <sha>
 EOF
   exit 2
 }
@@ -132,6 +133,14 @@ cmd_green_for() {
   return 1
 }
 
+cmd_visual() {
+  local work=$1 full
+  [ -d "$work" ] || { echo "no work folder: $work"; return 1; }
+  full=$(git rev-parse --verify -q "$2^{commit}") || { echo "not a commit here: $2"; return 1; }
+  echo "$full" >"$work/visual.green"
+  echo "visual green for $full"
+}
+
 cmd_canary() {
   local work=$1 unit=$2 base=$3 spec_cmd=$4
   shift 4
@@ -234,6 +243,7 @@ shift
     verdict) [ $# -eq 4 ] || usage; cmd_verdict "$@" ;;
     notes) [ $# -eq 1 ] || usage; cmd_notes "$1" ;;
     green-for) [ $# -eq 2 ] || usage; cmd_green_for "$@" ;;
+    visual) [ $# -eq 2 ] || usage; cmd_visual "$@" ;;
     *) usage ;;
   esac
   exit

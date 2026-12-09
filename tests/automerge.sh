@@ -73,6 +73,26 @@ new_case() {
   review_pkg "" "$head" ""
 }
 
+later_commit() {
+  local f
+  for f in "$@"; do
+    mkdir -p "$(dirname "$f")"
+    echo later > "$f"
+  done
+  git add -A
+  git commit -qm later
+  refresh_head
+}
+
+refresh_head() {
+  head=$(git rev-parse HEAD)
+  echo "tree $(git rev-parse 'HEAD^{tree}')" > "$CASE/work/gate-final.log.green"
+  jq --arg h "$head" '.headRefOid = $h' "$CASE/pr.json" > "$CASE/pr.tmp" && mv "$CASE/pr.tmp" "$CASE/pr.json"
+  review_pkg "" "$head" ""
+}
+
+visual_record() { echo "$1" > "$CASE/work/visual.green"; }
+
 expect() {
   local name=$1 want_exit=$2 want_out=$3 want_log=$4 out got=0 row
   shift 4
@@ -160,6 +180,69 @@ one_reason "a view" ui
 
 new_case on config/locales/en.yml
 one_reason "a locale file" ui
+
+new_case on app/views/x.erb
+visual_record "$head"
+expect "a green visual check on the head" 0 "AUTOMERGE on · merge" "on	merge	-"
+[ ! -e "$CASE/work/look.tsv" ] || fail "a look list with the decision merge"
+
+new_case on app/views/x.erb
+old=$head
+later_commit lib/b.rb
+visual_record "$old"
+expect "a green visual check on an older commit, no later ui path" 0 "AUTOMERGE on · merge" "on	merge	-"
+
+new_case on app/views/x.erb
+old=$head
+later_commit app/views/y.erb
+visual_record "$old"
+one_reason "a green visual check on an older commit, a later ui path" ui
+[ "$(cat "$CASE/work/look.tsv")" = "ui	app/views/x.erb
+ui	app/views/y.erb" ] || fail "the look list does not name each ui path"
+
+new_case on app/views/x.erb
+visual_record "$(git commit-tree "$(git rev-parse 'HEAD^{tree}')" -m other)"
+one_reason "a visual record that is not an ancestor of the head" ui
+
+new_case on app/views/x.erb
+visual_record "not-a-sha"
+one_reason "a visual record that is not a sha" ui
+
+new_case on app/views/x.erb
+old=$head
+later_commit config/locales/en.yml
+visual_record "$old"
+one_reason "a green visual check, a later locale file" ui
+
+new_case on lib/a.rb
+visual_record "$head"
+expect "--ui-surface with a green visual check" 0 "AUTOMERGE on · merge" "on	merge	-" --ui-surface
+
+new_case on lib/a.rb
+old=$head
+later_commit app/views/y.erb
+visual_record "$old"
+one_reason "--ui-surface, a green visual check, a later ui path" ui --ui-surface
+
+new_case on lib/a.rb
+git checkout -q main
+echo two > two.txt
+git add -A
+git commit -qm second
+git checkout -q feat/x
+git rebase -q main
+refresh_head
+visual_record "$(git rev-parse main~1)"
+one_reason "--ui-surface, a visual record before the fork point" ui --ui-surface
+
+new_case on lib/a.rb
+visual_record "$(git rev-parse main)"
+one_reason "--ui-surface, a visual record on the fork point" ui --ui-surface
+
+new_case on app/views/x.erb db/migrate/1.rb
+visual_record "$head"
+one_reason "a green visual check with a human path" human-path
+[ "$(cat "$CASE/work/look.tsv")" = "human-path	db/migrate/1.rb" ] || fail "the look list names a ui path that the visual check cleared"
 
 new_case on lib/a.rb
 jq '.isDraft = true' "$CASE/pr.json" > "$CASE/pr.tmp" && mv "$CASE/pr.tmp" "$CASE/pr.json"

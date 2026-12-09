@@ -77,6 +77,12 @@ expect_eq "red run prints red" "red: echo \"3 examples, 1 failure\"; exit 1 (exi
 expect_eq "red run removes the old record" "" "$(ls "$work/gate-fix.log.green" 2>/dev/null)"
 expect_exit "red run closes the ship" 1 bash "$gate" green-for "$work" "$later"
 
+expect_eq "visual writes the full sha" "visual green for $later" "$(bash "$gate" visual "$work" "${later:0:8}")"
+expect_eq "visual record holds one full sha" "$later" "$(cat "$work/visual.green")"
+expect_exit "visual refuses an unknown sha" 1 bash "$gate" visual "$work" 0000000000000000000000000000000000000000
+expect_exit "visual refuses a missing work folder" 1 bash "$gate" visual "$scratch/absent" "$later"
+expect_eq "visual keeps the record on a refusal" "$later" "$(cat "$work/visual.green")"
+
 cd "$scratch/plain"
 expect_eq "green run outside a repo prints green" "green" "$(bash "$gate" run "$work/gate-plain.log" "$work/pass.commands")"
 expect_eq "green run outside a repo writes no record" "" "$(ls "$work/gate-plain.log.green" 2>/dev/null)"
