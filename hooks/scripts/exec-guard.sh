@@ -26,5 +26,16 @@ case "$stage:$tool" in
     kind=$(jq -r '.tool_input.subagent_type // empty' <<<"$input")
     case "$kind" in implementer|sin-flow:implementer) deny "sin-flow:ingest never dispatches an implementer — end with an exit and hand off" ;; esac
     ;;
+  exec:Agent)
+    kind=$(jq -r '.tool_input.subagent_type // empty' <<<"$input")
+    case "$kind" in implementer|sin-flow:implementer|shipper|sin-flow:shipper) ;; *) exit 0 ;; esac
+    profile="${CLAUDE_PLUGIN_ROOT}/bin/sin-flow-profile"
+    own=$(cd "$(jq -r '.cwd // empty' <<<"$input")" 2>/dev/null && "$profile" key 2>/dev/null) || exit 0
+    plugin=$(cd "${CLAUDE_PLUGIN_ROOT}" && "$profile" key 2>/dev/null) || exit 0
+    [ -n "$plugin" ] && [ "$own" != "$plugin" ] || exit 0
+    if jq -r '.tool_input.prompt // empty' <<<"$input" | grep -Fq "/sin-flow/work/$plugin/"; then
+      deny "sin-flow:exec of one repo never changes the flow plugin — append the defect to inbox.md and go on"
+    fi
+    ;;
 esac
 exit 0
