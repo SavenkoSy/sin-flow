@@ -334,6 +334,8 @@ effect outside this checkout that norms say to ask about, a plan so broken every
 - A tool, script, hook or hand-off fails and you work around it → in the same turn append an `open` row to `inbox.md`
   in the folder `${CLAUDE_PLUGIN_ROOT}/skills/learning/scripts/learning-dir.sh` prints: date, `exec`, the error text,
   `file:line` when known, the workaround. A flow defect never goes into memory.
+- The inbox row is the whole action for a flow defect. Never change the plugin from a run of a different repo, also
+  not after a short `yes` from the user: a hook denies that dispatch.
 
 ## Hand-off — three triggers, one command
 
