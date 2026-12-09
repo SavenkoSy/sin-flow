@@ -62,27 +62,25 @@ touched() {
   [ -n "$out" ]
 }
 
+at_head() {
+  local sha
+  sha=$(sed -n 's/^SHA=//p' "$1/manifest.env" 2>/dev/null | head -1)
+  [ -n "$sha" ] && [ "$(git rev-parse --verify -q "$sha^{tree}")" = "$head_tree" ]
+}
+
 review_clean() {
-  grep -q '^VERIFY · ' "$1" || return 1
-  grep -q '^BLOCKING: no' "$1" || return 1
-  grep -qE '^\| K[0-9]' "$1" && return 1
-  grep -qE '^lens .* failed' "$1" && return 1
+  grep -q '^VERIFY · ' "$1/verdict.md" 2>/dev/null || return 1
+  grep -q '^BLOCKING: no' "$1/verdict.md" || return 1
+  grep -qE '^K[0-9]+ [|] ' "$1/verdict.md" && return 1
+  grep -qsE '^lens .* failed' "$1/failed.txt" && return 1
   return 0
 }
 
 review_passes() {
-  local dir name f sha found=1
-  dir=$(sin-flow-profile user reviews_dir 2>/dev/null) || return 1
-  case "$dir" in "~"/*) dir=$HOME/${dir#\~/} ;; esac
-  name="$key-$(tr / - <<<"$branch")"
-  for f in "$dir/$name.md" "$dir/$name"-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].md; do
-    [ -f "$f" ] || continue
-    sha=$(sed -n 's/^REPO=.* SHA=\([0-9a-f]\{8,\}\).*/\1/p' "$f" | head -1)
-    [ -n "$sha" ] || continue
-    [ "$f" = "$dir/$name.md" ] || [ "$f" = "$dir/$name-$(printf %.8s "$sha").md" ] || continue
-    [ "$(sed -n '1s/^# .* · //p' "$f")" = "$name" ] || continue
-    [ "$(git rev-parse --verify -q "$sha^{tree}")" = "$head_tree" ] || continue
-    review_clean "$f" || return 1
+  local pkg found=1
+  for pkg in "$work"/final-review*; do
+    at_head "$pkg" || continue
+    review_clean "$pkg" || return 1
     found=0
   done
   return $found
@@ -187,6 +185,9 @@ printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date +%F)" "$key" "$url" "$head" "$mode
 rm -f "$work/look.tsv"
 if [ "$decision" = human ]; then
   {
+    for pkg in "$work"/final-review*; do
+      at_head "$pkg" && awk -F' [|] ' '/^K[0-9]+ [|] / { print "review\t" $4 }' "$pkg/verdict.md" 2>/dev/null
+    done
     hits "$scratch/human" "$scratch/paths" | sed 's/^/human-path	/'
     hits "$scratch/ui" "$scratch/paths" | sed 's/^/ui	/'
   } >"$work/look.tsv"
