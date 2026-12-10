@@ -58,18 +58,8 @@ hits() {
 
 touched() {
   local out
-  out=$(hits "$1" "${2:-$scratch/paths}") || return 0
+  out=$(hits "$1" "$scratch/paths") || return 0
   [ -n "$out" ]
-}
-
-visual_green() {
-  local sha
-  sha=$(head -1 "$work/visual.green" 2>/dev/null) || return 1
-  [[ $sha =~ ^[0-9a-f]{40,64}$ ]] || return 1
-  git merge-base --is-ancestor "$sha" "$head" 2>/dev/null || return 1
-  [ "$sha" != "$fork" ] && git merge-base --is-ancestor "$fork" "$sha" 2>/dev/null || return 1
-  git -c core.quotePath=false diff --no-renames --name-only "$sha" "$head" >"$scratch/since" 2>/dev/null || return 1
-  ! touched "$scratch/ui" "$scratch/since"
 }
 
 at_head() {
@@ -177,11 +167,7 @@ if [ "$diffed" -ne 0 ] || [ ! -s "$scratch/paths" ] || [ -z "$head_tree" ] || [ 
 fi
 { [ -n "$head_tree" ] && review_passes; } || reasons+=(review)
 ! touched "$scratch/human" || reasons+=(human-path)
-ui_reason=0
-if { [ "$ui_flag" -eq 1 ] || touched "$scratch/ui"; } && ! visual_green; then
-  ui_reason=1
-  reasons+=(ui)
-fi
+{ [ "$ui_flag" -eq 0 ] && ! touched "$scratch/ui"; } || reasons+=(ui)
 [ "$(jq -r '"\(.state) \(.isDraft) \(.baseRefName)"' <<<"$pr")" = "OPEN false $base" ] || reasons+=(state)
 
 decision=merge
@@ -203,7 +189,7 @@ if [ "$decision" = human ]; then
       at_head "$pkg" && awk -F' [|] ' '/^K[0-9]+ [|] / { print "review\t" $4 }' "$pkg/verdict.md" 2>/dev/null
     done
     hits "$scratch/human" "$scratch/paths" | sed 's/^/human-path	/'
-    [ "$ui_reason" -eq 0 ] || hits "$scratch/ui" "$scratch/paths" | sed 's/^/ui	/'
+    hits "$scratch/ui" "$scratch/paths" | sed 's/^/ui	/'
   } >"$work/look.tsv"
 fi
 
