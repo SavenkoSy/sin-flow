@@ -145,7 +145,13 @@ if [ "${FLOW_CONFIG_DIR%/}" = "$HOME/.claude" ]; then
   [ -z "${CLAUDE_CONFIG_DIR:-}" ] || default_account="env -u CLAUDE_CONFIG_DIR "
 fi
 [ -z "$FLOW_CONFIG_DIR" ] || [ -d "$FLOW_CONFIG_DIR" ] || { echo "FLOW_CONFIG_DIR=$FLOW_CONFIG_DIR is not a directory: no tab opened" >&2; exit 2; }
-FLOW_PROMPT="${default_account}${FLOW_CONFIG_DIR:+CLAUDE_CONFIG_DIR=$(q "$FLOW_CONFIG_DIR") FLOW_EXPECT_CONFIG_DIR=$(q "$FLOW_CONFIG_DIR") }claude -n $(q "$FLOW_NAME") --model $(q "$FLOW_MODEL")${effort:+ --effort $(q "$effort")} $(q "$text")"
+pref() { "$(dirname "$adapters")/sin-flow-profile" user "$1" 2>/dev/null || true; }
+plugins_off=""
+if [ -n "$stage" ] && [ "$stage" != sin-flow:exec ]; then
+  off_ids=$(pref tab_plugins_off)
+  [ -z "${off_ids// /}" ] || plugins_off=" --settings $(q "$(jq -cn --arg ids "$off_ids" '{enabledPlugins: ($ids | split(" ") | map(select(. != "") | {(.): false}) | add)}')")"
+fi
+FLOW_PROMPT="${default_account}${FLOW_CONFIG_DIR:+CLAUDE_CONFIG_DIR=$(q "$FLOW_CONFIG_DIR") FLOW_EXPECT_CONFIG_DIR=$(q "$FLOW_CONFIG_DIR") }claude -n $(q "$FLOW_NAME") --model $(q "$FLOW_MODEL")${effort:+ --effort $(q "$effort")}${plugins_off} $(q "$text")"
 export FLOW_CWD FLOW_NAME FLOW_MODEL FLOW_PROMPT FLOW_CONFIG_DIR
 line="cd $(q "$FLOW_CWD") && $FLOW_PROMPT"
 
@@ -206,6 +212,37 @@ case "$mode" in
     ;;
 esac
 [ -z "$new_ws" ] || [ -z "${terminal:-}" ] || { echo "--new-workspace: the $terminal adapter opens the tab in --cwd ($FLOW_CWD) and makes no workspace. Make it with sin-flow-worktree, then pass --cwd <its path>" >&2; exit 2; }
+
+free_pct() { memory_pressure 2>/dev/null | sed -n 's/.*free percentage: *\([0-9][0-9]*\)%.*/\1/p'; }
+floor=$(pref memory_floor)
+floor=${floor%%.*}
+if [ -z "$probe" ] && [ "${floor:-0}" -gt 0 ] 2>/dev/null && command -v memory_pressure >/dev/null; then
+  free=$(free_pct)
+  if [ -n "$free" ] && [ "$free" -lt "$floor" ]; then
+    lock="$FLOW_HOME/tab-queue.lock"
+    mkdir -p "$FLOW_HOME"
+    (
+      trap - EXIT
+      while :; do
+        find "$lock" -maxdepth 0 -mmin +10 -exec rmdir {} \; 2>/dev/null || true
+        if mkdir "$lock" 2>/dev/null; then
+          now=$(free_pct)
+          if [ -z "$now" ] || [ "$now" -ge "$floor" ]; then
+            "$launcher" ${args[@]+"${args[@]}"} || true
+            sleep "${FLOW_QUEUE_SETTLE:-90}"
+            rmdir "$lock"
+            exit 0
+          fi
+          rmdir "$lock"
+        fi
+        sleep "${FLOW_QUEUE_POLL:-60}"
+      done
+    ) </dev/null >>"$FLOW_HOME/tab-queue.log" 2>&1 &
+    disown 2>/dev/null || true
+    echo "queued: ${free}% memory free, floor ${floor}%. Tab \"$FLOW_NAME\" opens in $FLOW_CWD when memory is free again. Nothing to do here."
+    exit 0
+  fi
+fi
 
 rc=0
 "$launcher" ${args[@]+"${args[@]}"} || rc=$?

@@ -75,6 +75,19 @@
       "min": 1,
       "max": 100
     },
+    "memory_floor": {
+      "type": "number",
+      "title": "Memory floor",
+      "description": "Percent of free memory (macOS memory_pressure) below which sin-flow-handoff does not open a tab at once. The tab waits in a background queue and opens when memory is free again, one tab at a time. 0: no check.",
+      "default": 0,
+      "min": 0,
+      "max": 90
+    },
+    "tab_plugins_off": {
+      "type": "string",
+      "title": "Plugins off in tabs that write no code",
+      "description": "Space-separated plugin ids that sin-flow-handoff turns off in a stage tab other than exec, for example language-server plugins. Exec tabs and your own sessions keep them. Empty: no change."
+    },
     "max_live_agents": {
       "type": "number",
       "title": "Max live agents",
