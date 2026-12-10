@@ -13,7 +13,10 @@ argue with its line.
 3. **Wait for the checks.** Run the script only after the `gh pr checks <PR> --watch` call of § Solo ended. A red
    check goes through its fix round first, and then step 2 applies.
 4. **Run the script** in the checkout: `sin-flow-automerge <PR url> <workspace>`. Add `--ui-surface` when a plan unit
-   says `UI surface: yes`. Ledger the line that it prints.
+   says `UI surface: yes`. Ledger the line that it prints. The script clears `ui` when `<workspace>/visual.green`
+   names a commit of this PR (after the merge base with the base branch, up to the head), and no later commit changed
+   a ui path. The record comes from § After of
+   `reference/visual-check.md`. A later commit that changed a ui path → run that check again first.
 5. **Exit 0** → go to § Solo step 4 as if the user approved the merge. Write one line to the user: the checks
    passed and exec merges, with the PR link.
 6. **Exit 3** → tell the user where to look, then wait for the user as § Solo step 3 says. Write in plain words and
@@ -24,8 +27,8 @@ argue with its line.
    - Decision `merge` under `shadow` → write one line: each check passed, and the flow merges such a PR with no wait
      when `merge.auto` is `on`.
    - The phrases: `gate` is a gate or a PR check that is not green. `review` is no clean review of this head.
-     `human-path` is a file that a person always reads. `ui` is a change of a screen. `state` is a draft or a
-     different base.
+     `human-path` is a file that a person always reads. `ui` is a change of a screen with no green visual check on
+     this code. `state` is a draft or a different base.
 7. **Exit 2** → the script failed. Show its line to the user and wait.
 8. **One run for each head.** Never call the script a second time for the same head. Never edit a reason, a review
    package, a gate record or a path list to change the result. A new commit on the PR is a new head: start at step 2.

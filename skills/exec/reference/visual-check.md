@@ -146,6 +146,12 @@ broken mid-word, a broken rule of the repo, a surface of the checklist with no s
   the sign-in route of `measure.doc`), then the check once more.
 - A `FAIL` of the check or of the judge is a fix round like a review finding: one implementer with every failure,
   then the check and the judge again, then gate + commit. Before the PR, not after. Still red → those items are «not checked», and the PR ships.
+- A green check is a record. The check returned `VISUAL: green`, and the judge returned `JUDGE: green`. A `Ruling:`
+  on a `FAIL` line of the judge writes no record. Then run `sin-flow-gate visual <workspace> "$(git rev-parse HEAD)"` in
+  the checkout, on the commit that the check ran on. It writes `<workspace>/visual.green`, one line with the full SHA.
+  A red, blocked or skipped check writes no record, and it removes none. `sin-flow-automerge` reads the record: a
+  green check on this code clears its `ui` reason. A later commit that changes a path of the ui list voids the
+  record. Run the check again on that commit, and write the record again, before the script runs.
 - Every `SKIP`, every «not checked» and a check still blocked reach the user in the final message, under what differs from the ticket,
   as «not checked before the merge — checked on `<ui.server>` after it»; the PR body does not carry it.
   Ledger `Visual check: <green | red | blocked | skipped — no UI surface>`.
