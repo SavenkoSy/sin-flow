@@ -205,6 +205,16 @@
       ],
       "default": "off"
     },
+    "ponytail": {
+      "type": "string",
+      "title": "Smallest complete change",
+      "description": "on: each implementer gets the ponytail rules at its start (smallest diff that does the whole task, no unrequested code). off: nothing is added.",
+      "options": [
+        "off",
+        "on"
+      ],
+      "default": "off"
+    },
     "outcome_days": {
       "type": "number",
       "title": "Outcome window",
