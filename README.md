@@ -174,6 +174,8 @@ The `limit_guard` option picks what a session does near a usage limit. `off` (th
 The `hook_plan_ask` option is a rule hook: the plan stage never asks. The `hook_impl_suite` option is a rule hook: an implementer never runs a whole-project gate command. The `hook_never` option is a rule hook: no stage runs a command or writes a file that a row of `guards.tsv` in the profile folder forbids (`ARCHITECTURE.md` § Guards).
 Each option takes `off` (the default), `log` (the hook writes each match and blocks nothing) or `block` (the hook denies the call and names the next step).
 
+The `ponytail` option (default `off`) gives each implementer the rules of [ponytail](https://github.com/DietrichGebert/ponytail) at its start: the smallest diff that does the whole task, and no code that nobody asked for. The brief still wins. A shortcut or a missing test becomes a `DEFERRED` line, never a code comment.
+
 ### Models
 
 The flow uses three tiers. The plugin ships the defaults; set any of them as a plugin option:
