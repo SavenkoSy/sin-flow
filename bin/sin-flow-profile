@@ -387,9 +387,13 @@ validate_key() {
       continue
     fi
     [ "$(stat -c %a "$env_file" 2>/dev/null || stat -f %Lp "$env_file")" = "600" ] || errs+=("sources.$src: $env_file is not chmod 600")
-    if [ -n "$var" ] && ! grep -q "^$var=" "$env_file"; then
+    missing=()
+    for one in $(printf '%s' "$var" | tr ',' ' '); do
+      grep -qE "^(export[[:space:]]+)?$one=" "$env_file" || missing+=("$one")
+    done
+    if [ "${#missing[@]}" -gt 0 ]; then
       owner=$(field_file "$key" "sources.$src.var")
-      errs+=("sources.$src: variable $var not in $env_file$([ "$owner" = "$f" ] || printf ' (set in %s)' "$owner")")
+      errs+=("sources.$src: variable ${missing[*]} not in $env_file$([ "$owner" = "$f" ] || printf ' (set in %s)' "$owner")")
     fi
     if git -C "$(dirname "$env_file")" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
       git -C "$(dirname "$env_file")" check-ignore -q "$env_file" || errs+=("sources.$src: $env_file is not git-ignored")
