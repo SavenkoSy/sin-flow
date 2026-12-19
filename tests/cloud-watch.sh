@@ -127,6 +127,9 @@ expect "one push makes one commit on the notes branch" 2 "$(git -C "$scratch/not
 has "the Stop hook writes the run row" "$(git -C "$scratch/notes.git" show cloud/demo/1-1/t1:work/demo/1-1/cloud/run-row.tsv)" "	exec	1-1	sid-cloud-1	"
 lacks "a gate log stays out of the notes" "$branch_files" "gate-1.log"
 expect "the notes main branch is not touched" "first" "$(git -C "$scratch/notes.git" log -1 --format=%s main)"
+echo "fix round after the final message" >> "$scratch/vmnotes/work/demo/1-1/progress.md"
+stop_hook
+has "after stop done the Stop hook pushes a fix round" "$(git -C "$scratch/notes.git" show cloud/demo/1-1/t1:work/demo/1-1/progress.md)" "fix round after the final message"
 jq -n '{pluginConfigs: {"sin-flow@sin-flow": {options: {handoff: "print"}}}}' > "$vm/.claude/settings.json"
 echo more >> "$scratch/vmnotes/work/demo/1-1/progress.md"
 stop_hook
@@ -199,6 +202,11 @@ out=$(watch_once)
 has "a finished review is reported" "$out" "DONE demo review-5 (review)"
 [ -f "$HOME/reviews/demo-5-abcdef12.md" ] && ok || fail "the review file is not in the reviews folder"
 expect "the row is closed" closed "$(state_of review-5)"
+printf '%s\tdemo\treview-5\treview\tsession_2\thttps://claude.ai/code/s2\t-\ttrigger\tfeat\tcloud/demo/review-5/t2\t%s\tcloud/prompts/p.txt\topen\n' \
+  "$(date -u +%Y%m%dT%H%M%SZ)r2" "$product" >> "$table"
+out=$(watch_once)
+lacks "a second run is not closed from the done marker of the first run" "$out" "DONE demo review-5"
+expect "the second run stays open until its notes branch is pushed" open "$(awk -F'\t' '$5 == "session_2" { print $13 }' "$table")"
 
 again() { printf 'sin-flow:exec\t%s\tcontinue: wave 3\thard\n' "/plans/6-1/plan.md" > "$1/cloud/next"; }
 in_cloud 6-1 again
@@ -213,5 +221,19 @@ row 7-1 exec queued -
 out=$(watch_once)
 has "a queued start runs when a slot is free" "$out" "STARTED demo 7-1: session_q1"
 expect "the queued row is open with its session" "open session_q1" "$(state_of 7-1) $(awk -F'\t' '$3 == "7-1" { print $5 }' "$table")"
+
+printf '20200101T000000Z\tdemo\t8-1\texec\tsession_8\thttps://claude.ai/code/s8\t-\ttrigger\tfeat\tcloud/demo/8-1/t1\t%s\tcloud/prompts/p.txt\topen\n' "$product" >> "$table"
+mkdir "$table.lock"
+out=$(watch_once || true)
+has "a held table lock stops the rewrite of the table" "$out" "the session table is busy"
+expect "the row is not changed while the table is locked" open "$(state_of 8-1)"
+rmdir "$table.lock"
+out=$(watch_once)
+has "an old row with no result becomes stale" "$out" "STALE demo 8-1"
+expect "the stale row" stale "$(state_of 8-1)"
+[ ! -e "$table.lock" ] && ok || fail "the table lock stays after a pass"
+awk -F'\t' -v OFS='\t' 'NR > 1 && $13 ~ /^(open|queued)$/ { $13 = "closed" } { print }' "$table" > "$table.tmp" && mv "$table.tmp" "$table"
+"$cloud" watch
+[ ! -e "$FLOW_HOME/cloud-watch.lock" ] && ok || fail "the watcher keeps its lock after it ends"
 
 echo "cloud-watch: $cases cases ok"

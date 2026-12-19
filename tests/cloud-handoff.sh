@@ -100,8 +100,12 @@ lacks "probe never prints the token" "$out" "tok-secret-1"
 [ ! -s "$CALLS" ] && [ ! -f "$FLOW_HOME/cloud-sessions.tsv" ] && [ ! -d "$FLOW_HOME/cloud/prompts" ] || fail "probe started or wrote something"
 ok
 
+mkdir -p "$FLOW_HOME/work/demo/12-3/cloud"
+date > "$FLOW_HOME/work/demo/12-3/cloud/done"
+printf 'sin-flow:exec\t%s\tcontinue: old\t\n' "$plan" > "$FLOW_HOME/work/demo/12-3/cloud/next"
 out=$(run --name exec-12-3 --goal 'progress.md has "shipped"' exec "$plan")
 has "the start line" "$out" "started: cloud session session_1 https://claude.ai/code/session_1"
+[ ! -e "$FLOW_HOME/work/demo/12-3/cloud/done" ] && [ ! -e "$FLOW_HOME/work/demo/12-3/cloud/next" ] && ok || fail "a start keeps the done or next marker of an earlier session"
 lacks "no local tab line after a cloud start" "$out" "opened:"
 row=$(tail -1 "$FLOW_HOME/cloud-sessions.tsv")
 has "the session id is in the run table" "$row" "	demo	12-3	exec	session_1	https://claude.ai/code/session_1	"

@@ -49,8 +49,10 @@ trigger_env_of() {
   echo "$file"
 }
 
-lock_notes() {
-  local lock="$FLOW_HOME/.autosave.lock" i
+lock_notes() { take_lock "$FLOW_HOME/.autosave.lock"; }
+
+take_lock() {
+  local lock=$1 i
   for i in $(seq 1 "${SIN_FLOW_CLOUD_LOCK_TRIES:-60}"); do
     mkdir "$lock" 2>/dev/null && return 0
     [ -z "$(find "$lock" -maxdepth 0 -mmin +10 2>/dev/null)" ] || rmdir "$lock" 2>/dev/null || true
@@ -83,15 +85,19 @@ rows() { [ ! -f "$table" ] || awk -F'\t' -v s="$1" 'NR > 1 && $13 ~ s' "$table";
 
 set_row() {
   local ts=$1 col=$2 value=$3 tmp
+  take_lock "$table.lock" || fail 3 "the session table is busy: $table.lock"
   tmp=$(mktemp)
   awk -F'\t' -v OFS='\t' -v ts="$ts" -v c="$col" -v v="$value" 'NR > 1 && $1 == ts { $c = v } { print }' "$table" > "$tmp" && mv "$tmp" "$table"
+  rmdir "$table.lock" 2>/dev/null || true
 }
 
 add_row() {
   mkdir -p "$FLOW_HOME"
+  take_lock "$table.lock" || fail 3 "the session table is busy: $table.lock"
   [ -f "$table" ] || printf "$columns\n" > "$table"
   local IFS=$'\t'
   printf '%s\n' "$*" >> "$table"
+  rmdir "$table.lock" 2>/dev/null || true
 }
 
 run_tty() {
@@ -286,6 +292,7 @@ cmd_start() {
   push_branch "$cwd" "$key" "$branch"
 
   mkdir -p "$FLOW_HOME/cloud/prompts" "$work/cloud"
+  rm -f "$work/cloud/done" "$work/cloud/next"
   printf '%s\n' "$text" > "$FLOW_HOME/$prompt"
   parent=$(sed -n 's/^extends:[[:space:]]*//p' "$FLOW_HOME/profiles/$key/profile.md" 2>/dev/null | head -1)
   push_notes "cloud start $key $id" "work/$key/$id" "profiles/$key" ${parent:+"profiles/$parent"} cloud
@@ -441,7 +448,7 @@ after_ship() {
 }
 
 watch_pass() {
-  local ts key id stage sid url account route branch notes_branch cwd prompt state work line next nstage ntarget nextra nlevel max live hours age
+  local ts key id stage sid url account route branch notes_branch cwd prompt state work line next nstage ntarget nextra nlevel max live hours age fetched
   max=$(pref cloud_max_live)
   max=${max%%.*}
   hours=${SIN_FLOW_CLOUD_HOURS:-24}
@@ -461,8 +468,9 @@ watch_pass() {
       fi
       continue
     fi
-    pull_row "$key" "$id" "$notes_branch" "$cwd" "$account" || true
-    if [ -f "$work/cloud/next" ]; then
+    fetched=""
+    ! pull_row "$key" "$id" "$notes_branch" "$cwd" "$account" || fetched=1
+    if [ -n "$fetched" ] && [ -f "$work/cloud/next" ]; then
       IFS=$'\t' read -r nstage ntarget nextra nlevel < "$work/cloud/next" || true
       mv "$work/cloud/next" "$work/cloud/next.started"
       set_row "$ts" 13 closed
@@ -470,18 +478,20 @@ watch_pass() {
       "$bin/sin-flow-handoff" --cwd "$cwd" --name "${nstage#sin-flow:}-$id" ${nlevel:+--level "$nlevel"} "$nstage" "$ntarget" ${nextra:+"$nextra"} || true
       continue
     fi
-    line=$(grep -oE '^Plan [^ ]+: shipped https://[^ ]+/pull/[0-9]+' "$work/progress.md" 2>/dev/null | tail -1 || true)
+    line=""
+    [ -z "$fetched" ] || line=$(grep -oE '^Plan [^ ]+: shipped https://[^ ]+/pull/[0-9]+' "$work/progress.md" 2>/dev/null | tail -1 || true)
     if [ -n "$line" ] && [ "$stage" = exec ]; then
       after_ship "$ts" "$key" "$id" "$cwd" "$branch" "${line##* }"
       continue
     fi
-    line=$(grep -E '^Plan [^ ]+: blocked' "$work/progress.md" 2>/dev/null | tail -1 || true)
+    line=""
+    [ -z "$fetched" ] || line=$(grep -E '^Plan [^ ]+: blocked' "$work/progress.md" 2>/dev/null | tail -1 || true)
     if [ -n "$line" ]; then
       echo "BLOCKED $key $id: $line · ${url}"
       set_row "$ts" 13 blocked
       continue
     fi
-    if [ -f "$work/cloud/done" ]; then
+    if [ -n "$fetched" ] && [ -f "$work/cloud/done" ]; then
       echo "DONE $key $id ($stage): notes in $work"
       set_row "$ts" 13 closed
       continue
@@ -495,28 +505,32 @@ watch_pass() {
 }
 
 cmd_watch() {
-  local once="" lock="$FLOW_HOME/cloud-watch.lock" interval=${SIN_FLOW_CLOUD_INTERVAL:-120}
+  local once="" interval=${SIN_FLOW_CLOUD_INTERVAL:-120}
+  lock="$FLOW_HOME/cloud-watch.lock"
   [ "${1:-}" != --once ] || once=1
   if [ -n "$once" ]; then watch_pass; return 0; fi
   if ! mkdir "$lock" 2>/dev/null; then
     kill -0 "$(cat "$lock/pid" 2>/dev/null || echo 0)" 2>/dev/null && exit 0
-    echo $$ > "$lock/pid"
   fi
   echo $$ > "$lock/pid"
-  trap 'rm -rf "$lock"' EXIT
-  while [ -n "$(rows '^(open|queued)$')" ]; do
-    watch_pass
-    [ -n "$(rows '^(open|queued)$')" ] || break
-    sleep "$interval"
+  trap '[ "$(cat "$lock/pid" 2>/dev/null)" != $$ ] || rm -rf "$lock"' EXIT
+  while :; do
+    while [ -n "$(rows '^(open|queued)$')" ]; do
+      watch_pass
+      [ -n "$(rows '^(open|queued)$')" ] || break
+      sleep "$interval"
+    done
+    rm -rf "$lock"
+    [ -n "$(rows '^(open|queued)$')" ] && mkdir "$lock" 2>/dev/null || break
+    echo $$ > "$lock/pid"
   done
 }
 
 cmd_list() { [ ! -f "$table" ] || awk -F'\t' -v OFS='\t' 'NR == 1 || $13 ~ /^(open|queued|review|blocked)$/ { print $1, $2, $3, $4, $13, $6 }' "$table"; }
 
 cmd_tab() {
-  local session="" cwd="" account="" branch="" row key slug base interval state line rc t0 eof="" end_pr=""
+  local session="" cwd="" account="" branch="" session_url row key slug base interval state line rc t0 eof="" end_pr=""
   local ask_state="Answer in five lines or fewer: what this session did, what it does now, and what it waits for. Do not run a tool."
-  local ask_last="Print the last message that this session wrote, word for word. Do not run a tool."
   while [ $# -gt 0 ]; do
     case "$1" in
       --cwd) cwd=${2:?}; shift 2 ;;
@@ -532,6 +546,8 @@ cmd_tab() {
   [ -n "$cwd" ] || cwd=$PWD
   [ -n "$account" ] || { account=$(cut -f7 <<<"$row"); [ "$account" != - ] || account=""; }
   [ -n "$branch" ] || branch=$(cut -f9 <<<"$row")
+  session_url=$(cut -f6 <<<"$row")
+  case "$session_url" in "" | -) session_url="https://claude.ai/code/$session" ;; esac
   key=$("$prof" key "$cwd" 2>/dev/null || true)
   slug=$([ -z "$key" ] || field "$key" repo.slug)
   [ -n "$slug" ] || fail 3 "no profile with repo.slug for $cwd. Pass --cwd with the checkout of the repository"
@@ -601,8 +617,7 @@ cmd_tab() {
   while :; do
     pass
     if [ -n "$end_pr" ]; then
-      say "the last message of the session:"
-      ask "$ask_last"
+      say "the session and its last message: $session_url"
       say "PR ${end_pr%% *}: ${end_pr#* }"
       return 0
     fi
@@ -653,7 +668,7 @@ cmd_stop() {
     FLOW_RUNS_LOG="$work/cloud/run-row.tsv" CLAUDE_PLUGIN_ROOT="$plugin" bash "$plugin/hooks/scripts/run-log.sh" <<<"$input" >/dev/null 2>&1 || true
     [ -n "$(find "$tp" -size +200M 2>/dev/null)" ] || gzip -c "$tp" > "$work/cloud/$sid.jsonl.gz" 2>/dev/null || true
   fi
-  [ "$what" != hook ] || return 0
+  [ "$what" != hook ] || [ -f "$work/cloud/done" ] || return 0
   (
     cd "$notes"
     git add -A -- "work/$key/$id" 2>/dev/null || true

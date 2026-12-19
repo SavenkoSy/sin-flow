@@ -13,6 +13,7 @@ This file applies when `CLAUDE_CODE_REMOTE` is `true` and the `handoff` option i
 - **Notes.** `~/.claude/sin-flow` is the clone of the notes repository. Write notes only below
   `~/.claude/sin-flow/work/<key>/<id>/`. Never write a note in the product clone. Do not commit or push the notes for
   progress. Run `sin-flow-cloud stop done` one time, before the last message. It commits the notes and pushes them.
+  After that, the Stop hook pushes the notes at the end of each turn, so a fix round also reaches the local machine.
 - **GitHub.** `sin-flow-gh` uses REST here. `gh api repos/…` also works. `gh api graphql`, `gh pr …` and `gh issue …` do
   not work. When `sin-flow-gh` prints `Recorded for the local machine`, that call is done for this session. Go on.
 - **No private source.** Do not run the `tunnel`, the `preflight` or the `verify` command of a `sources.*` entry. Do
@@ -24,7 +25,7 @@ This file applies when `CLAUDE_CODE_REMOTE` is `true` and the `handoff` option i
   ledger line for each one that a step needs, and go on with the steps that do not need it.
 
 - **The user watches from a terminal tab.** The local tab shows your commits, the PR and its checks. A message from
-  the user can come in between turns. Your commits on the branch are the progress that the user sees.
+  the user can come in between turns. Do not make a commit or a push only to show progress.
 
 ## exec
 

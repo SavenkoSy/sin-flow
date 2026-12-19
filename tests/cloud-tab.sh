@@ -158,7 +158,9 @@ tab_pid=""
 exec 7>&-
 [ "$rc" -eq 0 ] && ok || fail "the tab loop ends with $rc after the merge"
 has "the merge is printed" "$(cat "$log")" "PR #7 merged https://github.com/o/demo/pull/7"
-has "the end reads the last message" "$(cat "$log")" "fake answer to: Print the last message that this session wrote"
+expect_one() { [ "$2" = "$3" ] && ok || fail "$1: want [$2], got [$3]"; }
+expect_one "the end runs no teleport call, only ? does" 1 "$(grep -c -- '--teleport' "$CALLS")"
+has "the end prints the link of the session" "$(cat "$log")" "the session and its last message: https://claude.ai/code/session_01AbC"
 has "the end prints the PR URL" "$(tail -1 "$log")" "PR merged: https://github.com/o/demo/pull/7"
 
 echo "cloud-tab: $cases cases ok"
