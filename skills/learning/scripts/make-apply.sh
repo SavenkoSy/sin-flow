@@ -20,7 +20,7 @@ for space in "$day"/*/proposed; do
   [ -d "$space" ] || continue
   stage=$(basename "$(dirname "$space")")
   [ "$stage" = apply ] && continue
-  for root in plugin user; do
+  for root in plugin user home; do
     [ -d "$space/$root" ] || continue
     (cd "$space/$root" && find . -type f | sed 's#^\./##') | while IFS= read -r path; do
       printf '%s\t%s\t%s\t%s\n' "$root" "$path" "$stage" "$space/$root/$path"
@@ -31,7 +31,11 @@ done | sort -t$'\t' -k1,1 -k2,2 -k3,3 > "$list"
 printf 'layer\troot\tpath\ttarget\tsha256\tproposed\tstages\n' > "$apply/targets.tsv"
 : > "$apply/patches.diff"
 cut -f1,2 "$list" | uniq | while IFS=$'\t' read -r root path; do
-  if [ "$root" = plugin ]; then target="$plugin_root/$path"; layer=plugin; else target="$user_root/$path"; layer=user; fi
+  case "$root" in
+    plugin) target="$plugin_root/$path"; layer=plugin ;;
+    home) target="$HOME/$path"; layer=author ;;
+    *) target="$user_root/$path"; layer=user ;;
+  esac
   case "$root/$path" in user/profiles/*) layer=profile ;; esac
   final="$apply/proposed/$root/$path"
   mkdir -p "$(dirname "$final")"
@@ -49,7 +53,7 @@ cut -f1,2 "$list" | uniq | while IFS=$'\t' read -r root path; do
     done
   fi
   if [ -e "$target" ] && cmp -s "$final" "$target"; then rm -f "$final"; continue; fi
-  want_sha=$(awk -F'\t' -v r="$root" -v p="$path" '$1 == r && $2 == p { v = $3 } END { if (v != "") print v }' "$day"/*/proposed/base.tsv 2>/dev/null)
+  want_sha=$(awk -F'\t' -v r="$root" -v p="$path" '$1 == r && $2 == p { v = $3 } END { if (v != "") print v }' "$day"/*/proposed/*base.tsv 2>/dev/null)
   [ -n "$want_sha" ] || want_sha=$(sha "$target")
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$layer" "$root" "$path" "$target" "$want_sha" "$final" "$stages" >> "$apply/targets.tsv"
   if [ -e "$target" ]; then diff -u "$target" "$final" >> "$apply/patches.diff"; else diff -u /dev/null "$final" >> "$apply/patches.diff"; fi
@@ -116,4 +120,5 @@ SCRIPT
 }
 write_script apply-user.sh 'user profile'
 write_script apply-plugin.sh plugin
+write_script apply-author.sh author
 cat "$apply/targets.tsv"

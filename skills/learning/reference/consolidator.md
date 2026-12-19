@@ -93,6 +93,10 @@ Body:
 0a. **Scorecard**: the row of your stage from `stages.tsv`, and the rows of the same stage from `LD/scorecard.tsv`
     above it. Say which numbers moved. For stage `exec`, name `corrected_prs` and `corrected_qa_found`, and
     `verify_share` with `verify_sessions`, and `owner_wait_h`, `clean_prs` and `prs_per_user_turn`.
+0a1. **Gate minutes**, stage `exec` only: run `$S/gate-minutes.sh <first date of the run> <the gate_budget_min
+    option, default 5>` and copy its table. Each repo with `over_budget` `yes` gets one project seed by section 6:
+    `D/flow-exec/proposed/user/work/<key>/gate-speed/seed.md`, with the gate logs as evidence, unless the work folder
+    already holds `gate-speed/` or `check-gate-speed/`.
 0a2. **QA misses**, stage `exec` only: `D/run/qa-misses.tsv` has one row for each corrective commit of a PR that the
     QA check did not find. Its columns are `repo`, `pr`, `commit` and `files`. List each row here. For each row,
     section 6 holds one proposal of one of three kinds. (a) A new row or a changed row in the feature map that

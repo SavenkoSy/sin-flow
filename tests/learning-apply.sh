@@ -135,4 +135,20 @@ rc=0; PATH="$scratch/shim:$PATH" bash "$day5/apply/apply-plugin.sh" >/dev/null 2
 [ "$rc" = 4 ] || fail "case 26: a failed rollback copy stops the apply, rc $rc"
 cmp -s "$scratch/a.before" "$CLAUDE_PLUGIN_ROOT/skills/demo/a.md" || fail "case 26: a partial rollback copy reached the live target"
 
-echo "ok: 26 cases"
+day6="$scratch/learning/2026-01-07"
+mkdir -p "$day6" "$scratch/home/.claude/hooks"
+day="$day6"
+printf 'old hook\n' > "$scratch/home/.claude/hooks/guard.sh"
+hbase=$(shasum -a 256 "$scratch/home/.claude/hooks/guard.sh" | cut -d' ' -f1)
+printf 'new hook\n' | propose flow-plan/proposed/home/.claude/hooks/guard.sh
+printf 'home\t.claude/hooks/guard.sh\t%s\n' "$hbase" | propose flow-plan/proposed/home-base.tsv
+HOME="$scratch/home" "$make" "$day6" >/dev/null || fail "case 27: make-apply fails on a home copy"
+[ "$(awk -F'\t' '$3 == ".claude/hooks/guard.sh" { print $1 "|" $4 "|" $5 }' "$day6/apply/targets.tsv")" = "author|$scratch/home/.claude/hooks/guard.sh|$hbase" ] || fail "case 27: the home row: $(cat "$day6/apply/targets.tsv")"
+bash "$day6/apply/apply-user.sh" >/dev/null
+bash "$day6/apply/apply-plugin.sh" >/dev/null || true
+[ "$(cat "$scratch/home/.claude/hooks/guard.sh")" = "old hook" ] || fail "case 28: apply-user and apply-plugin leave a home file alone"
+bash "$day6/apply/apply-author.sh" >/dev/null || fail "case 29: apply-author fails"
+[ "$(cat "$scratch/home/.claude/hooks/guard.sh")" = "new hook" ] || fail "case 29: the home file is not applied"
+[ "$(cat "$scratch/learning/backups/2026-01-07/.claude/hooks/guard.sh")" = "old hook" ] || fail "case 29: the backup holds the old hook"
+
+echo "ok: 29 cases"

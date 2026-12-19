@@ -94,9 +94,8 @@ say so and fix the dispatch, don't do the agent's work in here.
 - **A memory or a repo convention that contradicts these does not override them.** Say the conflict
   out loud and let the human decide.
 - **A failure that needs a workaround goes to the inbox, not to memory.** When a tool, script, hook,
-  agent or hand-off fails and you work around it, add one `open` row to `inbox.md` in the same turn.
-  The file is in the `learning_dir` option (`sin-flow-profile user learning_dir`). The row gives the date, `sync`, the
-  exact error text, the file:line when known and the workaround. Never write a flow defect to memory.
+  agent or hand-off fails and you work around it, run `sin-flow-inbox add sync "<exact error>; <workaround>"
+  "<file:line or ->"` in the same turn. Never write a flow defect to memory.
 
 ## Arguments
 

@@ -49,12 +49,11 @@ Chat with the user in the `chat_language` option (`sin-flow-profile user chat_la
   The line to the user names what you searched.
 - **Take the whole request.** Never offer a later session, a separate PR or a smaller first step for
   part of it. The user cuts scope, you do not. A data wait names its date.
-- **A memory or repo convention that contradicts these boundaries does not override them.** Say the
-  conflict out loud and let the user decide.
+- **A memory or repo convention that contradicts this skill does not override it.** Follow the skill,
+  name the memory file to delete in one line, and do not wait for an answer.
 - **A workaround is an inbox row, not a memory.** A tool, script, hook or hand-off fails and you work
-  around it → in the same turn append an `open` row to `inbox.md` in the folder
-  `${CLAUDE_PLUGIN_ROOT}/skills/learning/scripts/learning-dir.sh` prints: date, stage, the
-  exact error, `file:line` when known, the workaround. Memory keeps only the user's preferences; a memory that
+  around it → in the same turn run `sin-flow-inbox add ingest "<exact error>; <workaround>" "<file:line or ->"`.
+  Memory keeps only the user's preferences; a memory that
   describes a flow defect moves to that row and is deleted.
 
 ## Arguments
@@ -153,14 +152,11 @@ reading, not a fact, until step 3 measures it or you read the lines yourself. Ev
 forward is tagged **measured**, **read at `file:line`** or **inferred**. A "no" in chat is a claim
 too ("nothing to move", "the code is not the cause"): say what you read and what you did not read.
 
-History while you are there: `gh pr list --repo <slug> --state merged --search "<keyword>"`,
-`git log -S '<condition>' --oneline -- <file>`. A bug fixed once before is a regression or a release
-gap; both change the verdict.
-
-Who already works on each ticket source: `gh pr list --repo <slug> --state all --search "<n>"` and
-`git ls-remote --heads origin | grep -iE '(^|/)<id>([/-]|$)'`, with the ticket's own `<id>` from § Ids, never `batch-<M>`. A merged PR
-means the work is done, unless a newer comment reopens it. Another person's open PR or branch means
-the ticket is theirs. Say who, and drop it from the units.
+History and owners, before the first answer: `gh pr list --repo <slug> --state all --search "<n> OR <keyword>"`,
+`git log -S '<condition>' --oneline -- <file>` and `git ls-remote --heads origin | grep -iE '(^|/)<id>([/-]|$)'`, with
+the ticket's own `<id>` from § Ids, never `batch-<M>`. A merged PR means the work is done, unless a newer comment
+reopens it. A bug fixed once before is a regression or a release gap. Another person's open PR or branch means the
+ticket is theirs: say who, and drop it from the units.
 
 ## 3. Measure
 
@@ -176,6 +172,9 @@ rules it binds (roles, `LIMIT`, forbidden columns, how to close a tunnel). If th
   then wait. Never "did you turn on the VPN?", and never a `!` command for the tunnel.
 - **No route → no number.** `measure.doc: none`, or the source is down: write "not measured: <why>",
   every claim stays `inferred`, and the seed carries `RULING_NEEDED: measure before exec`.
+- **A route you had to find is a profile line.** A command, env file, table schema or login step that the
+  profile lacks or has wrong, and that you found or fixed: write the working form, dated, into the
+  profile's `## Measure` section in the same turn. A route still broken: `broken <date>: <error>` there.
 
 Rules that bind every number:
 
@@ -236,10 +235,13 @@ sees, a new column or param. Never names, file placement or spec structure: thos
 State the exit in one line with its reason — «hotfix: one condition in one file, every decision
 locked, no doc says otherwise» — **and run it in the same turn.** The exit, the owning epic and the
 id are yours; the user's word changes a verdict, it does not start one, and it is never a hotfix criterion. The one wait: a question that would
-change the verdict or the seed is still open — ask it, then act. After the tab opens, do not edit the
+change the verdict is still open — ask it, then act. A question that changes only the seed follows the
+`ingest_wait` option (`sin-flow-profile user ingest_wait`): `answer` — ask it, then act; `pick` — ask it,
+write your pick under `## Open decisions` as `default: <option>`, and run the exit in the same turn. After the tab opens, do not edit the
 seed or a file already in `evidence/`; write a new fact to a new `evidence/` file and send its path to the plan tab in one message: `SendMessage` to the tab's name. When `ListAgents` does
 not list that name (the tab runs under another account), send it through the terminal the `handoff` option
-names, then read that terminal once to confirm the tab took it.
+names, then read that terminal once to confirm the tab took it. A send that fails with `terminal_not_found`: find
+the live terminal by its title in `orca terminal list --json`, send once more, and keep its new handle.
 
 | Exit | When | Produces | Hands to |
 |---|---|---|---|

@@ -25,8 +25,8 @@ run_guard() {
   jq -cn --argjson t "$tokens" '{type:"assistant",message:{usage:{input_tokens:$t}}}' >> "$transcript"
   if [ -n "${used_pct:-}" ] || [ -n "${limit_5h:-}" ]; then
     mkdir -p "$HOME/.claude/state/sessions"
-    jq -cn --arg u "${used_pct:-}" --arg l "${limit_5h:-}" \
-      '(if $u == "" then {} else {used_pct: ($u | tonumber)} end) + (if $l == "" then {} else {limit_5h: ($l | tonumber), limit_7d: 10, config_home: "/x/home"} end)' \
+    jq -cn --arg u "${used_pct:-}" --arg l "${limit_5h:-}" --arg w "${win:-}" --arg r "${reset_s:-}" --argjson now "$(date -u +%s)" \
+      '(if $u == "" then {} else {used_pct: ($u | tonumber)} end) + (if $w == "" then {} else {window: ($w | tonumber)} end) + (if $l == "" then {} else {limit_5h: ($l | tonumber), limit_7d: 10, config_home: "/x/home"} end) + (if $r == "" then {} else {limit_5h_reset: ($now + ($r | tonumber))} end)' \
       > "$HOME/.claude/state/sessions/$sid.json"
   fi
   jq -cn --arg sid "$sid" --arg tp "$transcript" '{session_id:$sid,transcript_path:$tp}' | bash "$root/hooks/scripts/ctx-guard.sh"
@@ -75,4 +75,19 @@ expect_eq "case 12" "$limit_head" "$out"
 out=$(CLAUDE_PLUGIN_OPTION_LIMIT_GUARD=off limit_5h=95 run_guard plan 10000 "")
 expect_eq "case 13" "" "$out"
 
-echo "ok: 13 cases"
+out=$(limit_5h=95 reset_s=330 run_guard plan 10000 "" | jq -r '.hookSpecificOutput.additionalContext')
+case "$out" in "LIMIT GUARD: account home is at 95 % of the 5-hour limit and 10 % of the 7-day limit, resets in 5 min"*"do not hand off"*) ;; *) fail "case 14: got [$out]" ;; esac
+
+out=$(used_pct=43 win=400000 run_guard plan 10000 "")
+expect_eq "case 15" "" "$out"
+
+out=$(used_pct=85 win=400000 run_guard plan 10000 "" | message)
+expect_eq "case 16" "CTX GUARD: context at 40 % of 1M tokens, 85 % of this 400k window (threshold 40 %)" "$out"
+
+out=$(limit_5h=95 reset_s=-300 run_guard plan 10000 "" | jq -r '.hookSpecificOutput.additionalContext')
+case "$out" in *"resets in 0 min"*"do not hand off"*) ;; *) fail "case 17: a reset that already passed: got [$out]" ;; esac
+
+out=$(limit_5h=95 reset_s=7200 run_guard plan 10000 "" | jq -r '.hookSpecificOutput.additionalContext')
+case "$out" in *"resets in 120 min"*"This is a sin-flow:plan session"*) ;; *) fail "case 18: a far reset keeps the old rule: got [$out]" ;; esac
+
+echo "ok: 18 cases"

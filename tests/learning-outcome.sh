@@ -21,9 +21,12 @@ printf '%s\n' "$*" >> "$FIX/calls"
 arg() { local want=$1; shift; for a in "$@"; do case "$a" in "$want="*) printf '%s\n' "${a#*=}"; return ;; esac; done; }
 case "$1 $2" in
   "pr view") cat "$FIX/pr-${3##*/}.json" ;;
-  "api -X") f="$FIX/list-$(arg path "$@" | tr / _).json"; if [ -f "$f" ]; then cat "$f"; else echo '[]'; fi ;;
+  "api -X")
+    if [ "$(arg sha "$@")" = gone ]; then echo '{"message":"Not Found","status":"404"}'; exit 1; fi
+    f="$FIX/list-$(arg path "$@" | tr / _).json"; if [ -f "$f" ]; then cat "$f"; else echo '[]'; fi ;;
   "api graphql") cat "$FIX/blame-$(arg oid "$@").json" ;;
-  "api repos/"*) cat "$FIX/commit-${2##*/}.json" ;;
+  "api repos/"*/commits/*) cat "$FIX/commit-${2##*/}.json" ;;
+  "api repos/"*) [ -f "$FIX/repo-${2##*/}" ] || exit 1; cat "$FIX/repo-${2##*/}" ;;
   *) exit 1 ;;
 esac
 STUB
@@ -98,4 +101,27 @@ unset CLAUDE_PLUGIN_OPTION_OUTCOME_DAYS
 out=$("$S/outcome.sh" --misses "$scratch/miss")
 [ -z "$out" ] && [ ! -s "$FIX/calls" ] || fail "case 17: off prints no miss row: got $out"
 
-echo "ok: 17 cases"
+export CLAUDE_PLUGIN_OPTION_OUTCOME_DAYS=14
+jq '.baseRefName = "gone" | .files = [{path: "app/f.rb"}, {path: "app/g.rb"}]' "$FIX/pr-1.json" | jq '.commits = [{oid: "own6"}] | .mergeCommit = {oid: "merge6"}' > "$FIX/pr-6.json"
+jq '.baseRefName = "gone"' "$FIX/pr-2.json" > "$FIX/pr-7.json"
+printf 'main\n' > "$FIX/repo-r"
+echo '[{"sha": "fix6eeeeeeee", "parents": [{"sha": "parent6"}]}]' > "$FIX/list-app_f.rb.json"
+cp "$FIX/list-app_f.rb.json" "$FIX/list-app_g.rb.json"
+jq -n '{files: [{filename: "app/f.rb", patch: "@@ -2,1 +2,1 @@\n-x\n+y"}, {filename: "app/g.rb", patch: "@@ -2,1 +2,1 @@\n-x\n+y"}]}' > "$FIX/commit-fix6eeeeeeee.json"
+ranges '[[1, 9, "own6"]]' > "$FIX/blame-parent6.json"
+mkdir -p "$scratch/run2"
+printf 'stage\trepo\tpr\nexec\tacme\thttps://github.com/o/r/pull/6\nexec\tacme\thttps://github.com/o/s/pull/7\n' > "$scratch/run2/sessions.tsv"
+: > "$FIX/calls"
+"$S/outcome.sh" "$scratch/run2" > "$scratch/run2/out" 2> "$scratch/run2/err"
+[ "$(row 6)" = $'2020-01-01T10:00:00Z\t14\tyes\tfix6eeee\tno' ] || fail "case 18: a base branch that is gone falls back to the default branch: $(row 6)"
+[ "$(grep -c 'commits/fix6eeeeeeee' "$FIX/calls")" = 1 ] || fail "case 19: a later commit on two files of one PR is fetched once: $(grep -c 'commits/fix6eeeeeeee' "$FIX/calls")"
+[ -z "$(awk -F'\t' '$1 == "https://github.com/o/s/pull/7"' "$card")" ] || fail "case 20: no branch gives no row, the PR stays open"
+grep -q 'pull/7: no branch gone on o/s' "$scratch/run2/err" || fail "case 21: no branch prints one line: $(cat "$scratch/run2/err")"
+grep -q 'jq: error' "$scratch/run2/err" && fail "case 22: a 404 list prints no jq error"
+
+mkdir -p "$scratch/serial"
+FLOW_LEARNING_DIR="$scratch/serial" OUTCOME_JOBS=1 "$S/outcome.sh" "$scratch/run" > /dev/null 2>&1
+FLOW_LEARNING_DIR="$scratch/serial" OUTCOME_JOBS=1 "$S/outcome.sh" "$scratch/run2" > /dev/null 2>&1
+diff <(sort "$scratch/serial/outcome.tsv") <(sort "$card") > /dev/null || fail "case 23: one job and eight jobs write the same rows"
+
+echo "ok: 23 cases"

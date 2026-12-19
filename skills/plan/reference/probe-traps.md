@@ -82,6 +82,13 @@ Capture a baseline, run the sequence, print every intermediate state, restore **
 object**, print it again. Prefer an idempotent write (echo the stored value) so QA can re-run the
 assertion indefinitely — a one-way field cannot be re-tested otherwise.
 
+## A web probe sends its own name
+
+A probe to a third-party site or API sends the default `curl` or `node` User-Agent. Never send a browser User-Agent,
+and never change it to get past a block: the auto-mode classifier denies that as evasion. A 403 from a bot wall is
+the result. Write `not measured: the vendor blocks this machine`, and the bounded request goes to exec step 1, through
+the app's own client and key.
+
 ## Browser harness
 
 `harness-template.mjs` signs in through `signin.js` of the visual-check harness and keeps the session as a `storageState` file, an in-page authenticated `call()`

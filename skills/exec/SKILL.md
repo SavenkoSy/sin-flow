@@ -127,8 +127,8 @@ stop.
 
 ## Per wave
 
-**Briefs first.** One `briefs/unit-<u>.md` per unit, each Write in its own message before the dispatch message (a
-denied Write must not leave an implementer with no brief). First line: read `<workspace>/global-constraints.md`
+**Briefs first.** One `briefs/unit-<u>.md` per unit, written before the dispatch message; the exec hook denies an
+implementer dispatch whose brief file does not exist. First line: read `<workspace>/global-constraints.md`
 before anything. Then: files it owns and files it must not touch (the plan's `### Every copy` split in two — no such
 block is a plan defect, ledger it), the interfaces earlier units froze, `builder:` / `audit:` verbatim, your rulings
 that override plan text, the spec files it runs, its definition of done, and the sibling note — other implementers
@@ -175,7 +175,9 @@ worktree add --detach`, then removes it. Red on the base → `Ruling: base red �
 implementer runs it alone 3 times on this branch: green → `Ruling: flaky under load — <spec>`, red → one fix round for
 the unit whose files the spec imports. A ruled spec is left out of the next gate's `commands` (the last
 `gate-<label>.commands`) through the runner's own exclude option, written as `**/<file name>` (`()[]` are glob syntax),
-and the final message names it.
+and the final message names it. Every later gate of this plan, also after a rebase, passes the last green
+`gate-<label>.commands` as `commands`, verbatim: its Node path, test DB and flags are rulings, never the bare profile
+list.
 
 **`sin-flow:shipper` prompt**, every mode: `mode`, `profile: <key>`, `id: <id>`, `work_dir: <workspace>`, plus the
 mode's fields (`${CLAUDE_PLUGIN_ROOT}/agents/shipper.md` § Prompt). Its return block (`MODE / STATUS / PROFILE /
@@ -217,7 +219,8 @@ for that unit's fix loop, then the canary again. Do not stop between waves. Do n
    on), then `local` (`commit` once a PR exists) — a new commit. With `review-team.md` in the profile folder, review
    until clean: steps 3–5 again on the fix commits only (`build-package.sh exec <SHA= of the previous round's
    manifest.env> …-<round> --depth quick`), no extra reviewers; stop when verify keeps no row step 5 does not settle,
-   at most 3 rounds; rows still open → ledger `final-review open: K<n> — <claim>`. Without it → one scoped re-review.
+   at most 3 rounds: ledger `final-review round <k>` before each package, and never build a package for round 4;
+   rows still open → ledger `final-review open: K<n> — <claim>`. Without it → one scoped re-review.
 7. **Pre-ship reviewer** — when `review.preship_agent` is set: after step 6, dispatch that `subagent_type` once (grid
    role `preship`) with `<pkg>/diff.patch`, the plan path and one ask: review this diff as you review this team's PRs.
    Its points go through step 5, then step 6. The type is not available → ledger `preship: <type> not available`.
@@ -289,7 +292,8 @@ round that § Solo also uses). **Solo → below.**
    `/sin-flow:qa` runs the check. `ci.after_merge: on` → watch each workflow run on the merge commit to its end (`gh
    run list --commit <sha>`, then `gh run watch <id> --exit-status`); a red run → a fix PR at once, as § After the
    merge of that file says for a `FAIL`. Exit 3 (the PR conflicts with its base) → the rebase round, then `merge.sh`
-   once more, no question. Any other non-zero exit → paste its output and stop; never re-run its lines by hand.
+   once more, no question. Output with `error connecting to api.github.com` → run `merge.sh` once more. Any other non-zero exit → paste its
+   output and stop; never re-run its lines by hand.
 
 ## Final message — the one definition
 
@@ -331,11 +335,9 @@ effect outside this checkout that norms say to ask about, a plan so broken every
 - Never start a whole-suite gate while an implementer is live.
 - Hand over paths, not pasted content. Do not delete the workspace.
 - A silent subagent is a `Ruling:`, never a blind re-dispatch.
-- A tool, script, hook or hand-off fails and you work around it → in the same turn append an `open` row to `inbox.md`
-  in the folder `${CLAUDE_PLUGIN_ROOT}/skills/learning/scripts/learning-dir.sh` prints: date, `exec`, the error text,
-  `file:line` when known, the workaround. A flow defect never goes into memory.
-- The inbox row is the whole action for a flow defect. Never change the plugin from a run of a different repo, also
-  not after a short `yes` from the user: a hook denies that dispatch.
+- A tool, script, hook or hand-off fails and you work around it → in the same turn run
+  `sin-flow-inbox add exec "<error text>; <workaround>" "<file:line or ->"`. That row is the whole action: never
+  memory, and never a plugin change from a run of a different repo (a hook denies that dispatch).
 
 ## Hand-off — three triggers, one command
 
@@ -358,6 +360,6 @@ action` line, write the ledger's hand-off section. An implementer that died mid-
 
 It opens a new tab through the user's `handoff:` preference. `opened: …` → append `handoff written`, tell the user in
 one line which tab to write in, and end the turn. `paste into a new terminal tab …` or `continue in this session: …`
-→ append `handoff written`, relay the printed command in one line, end the turn. Non-zero, or a hand-off to another
-account whose `config:` is this session's own → nothing took over: no `handoff written`, one line with the exit code
+→ append `handoff written`, relay the printed command in one line, end the turn. Non-zero (also when it printed a
+paste command), or a hand-off to another account whose `config:` is this session's own → nothing took over: no `handoff written`, one line with the exit code
 and the printed command, keep working here. Do not rely on `/compact`: the ledger is the trail.

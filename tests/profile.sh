@@ -461,6 +461,13 @@ case "$out" in *"(set in"*) fail "an own env file error names another profile" ;
 printf -- '---\nkey: sh\nmeasure.doc: none\nsources.db.env_file: %s\nsources.db.var: NOPE_URL\n---\n' "$scratch/inherited.env" > "$FLOW_HOME/profiles/sh/profile.md"
 run sin-flow-profile validate c
 expect_has "a missing shared var names the shared profile" "variable NOPE_URL not in $scratch/inherited.env (set in $FLOW_HOME/profiles/sh/profile.md)" "$out"
+printf 'DB_URL=x\nexport DB_USER=y\n' > "$scratch/inherited.env"
+printf -- '---\nkey: sh\nmeasure.doc: none\nsources.db.env_file: %s\nsources.db.var: DB_URL, DB_USER\n---\n' "$scratch/inherited.env" > "$FLOW_HOME/profiles/sh/profile.md"
+run sin-flow-profile validate sh
+case "$out" in *"not in"*) fail "a var list with every var present reports a missing var: $out" ;; esac
+printf -- '---\nkey: sh\nmeasure.doc: none\nsources.db.env_file: %s\nsources.db.var: DB_URL, NOPE_URL\n---\n' "$scratch/inherited.env" > "$FLOW_HOME/profiles/sh/profile.md"
+run sin-flow-profile validate sh
+expect_has "a var list names only the missing var" "sources.db: variable NOPE_URL not in $scratch/inherited.env" "$out"
 rm -rf "$FLOW_HOME/profiles/sh" "$FLOW_HOME/profiles/c" "$FLOW_HOME/profiles/zz2"
 out=$(CLAUDE_PLUGIN_OPTION_HANDOFF=iterm sin-flow-profile user handoff)
 expect_eq "user env wins" iterm "$out"

@@ -2,7 +2,7 @@
 set -uo pipefail
 
 TEST_PATH='(^|/)(spec|specs|test|tests|__tests__)/|_spec\.[a-z]+$|_test\.[a-z]+$|\.test\.[a-z]+$|\.spec\.[a-z]+$|(^|/)test_[^/]*\.py$'
-SUPPORT_PATH='(^|/)(spec|specs|test|tests|__tests__)/(.*/)?(support|fixtures|factories|helpers)/'
+SUPPORT_PATH='(^|/)(spec|specs|test|tests|__tests__)/(.*/)?(support|fixtures|factories|helpers|vcr|cassettes)/'
 
 usage() {
   cat >&2 <<'EOF'
@@ -12,6 +12,7 @@ usage: sin-flow-gate run <log> <commands-file>
        sin-flow-gate verdict <work_dir> <unit> <sha|uncommitted> <clean|skipped>
        sin-flow-gate notes <key>   (paths on stdin, one per line)
        sin-flow-gate green-for <work_dir> <sha>
+       sin-flow-gate wait <log>   (up to 540 s: green, red: <line>, or running with exit 4)
 EOF
   exit 2
 }
@@ -90,17 +91,25 @@ cmd_run() {
   while IFS= read -r cmd; do
     [ "$cmd" = true ] || gated=1
     echo "=== $cmd ===" >>"$log"
+    started=$SECONDS
     bash -c "$cmd" >"$section" 2>&1
     status=$?
     cat "$section" >>"$log"
     after=$([ -n "$tracked" ] && tree_with --update)
     if [ -n "$tracked" ] && [ "$after" != "$tracked" ]; then
       git diff --name-only "${tracked#tree }" "${after#tree }" >"$log.tail"
+      if [[ $cmd =~ ^cd\ ([^ \&\;]+)\ \&\& ]] && ! grep -q "^${BASH_REMATCH[1]%/}/" "$log.tail"; then
+        tracked=$after
+        rm -f "$log.tail"
+      fi
+    fi
+    if [ -n "$tracked" ] && [ "$after" != "$tracked" ]; then
       rm -f "$section"
       echo "red: $cmd wrote tracked files ($(wc -l <"$log.tail" | tr -d ' ') in git diff)"
       return 1
     fi
     tests=$(count_tests "$section")
+    echo "=== secs $((SECONDS - started)) ===" >>"$log"
     echo "=== exit $status · tests ${tests:-none} ===" >>"$log"
     if [ "$status" -ne 0 ]; then
       tail -40 "$section" >"$log.tail"
@@ -205,10 +214,19 @@ cmd_verdict() {
   fi
 }
 
+cmd_wait() {
+  local log=$1 waited=0
+  while [ ! -f "$log.tail" ] && [ "$waited" -lt 540 ]; do sleep 10; waited=$((waited + 10)); done
+  [ -f "$log.tail" ] || { echo "running"; return 4; }
+  [ -f "$log.green" ] && { echo "green"; return 0; }
+  echo "red: $(grep -a '^=== exit [1-9]' "$log" | tail -1 || true)$(head -1 "$log.tail")"
+  return 1
+}
+
 cmd_notes() {
   local work="$HOME/.claude/sin-flow/work" globs hashes p hit hits=0
   globs="$(sin-flow-profile user notes_globs 2>/dev/null) $(sin-flow-profile "$1" get notes.paths 2>/dev/null)"
-  hashes=$(find "$work" -type f ! -path '*/.git/*' -exec grep -Il . {} + 2>/dev/null | tr '\n' '\0' | xargs -0 git hash-object 2>/dev/null | sort -u)
+  hashes=$(find "$work" -type f ! -path '*/.git/*' \( -name '*.md' -o -name '*.tsv' -o -name '*.log' -o -name '*.txt' -o -name '*.commands' -o -name '*.patch' \) -exec grep -Il . {} + 2>/dev/null | tr '\n' '\0' | xargs -0 git hash-object 2>/dev/null | sort -u)
   while IFS= read -r p; do
     [ -z "$p" ] && continue
     [ ! -e "$p" ] && [ ! -L "$p" ] && git cat-file -e "HEAD:$p" 2>/dev/null && continue
@@ -233,6 +251,7 @@ shift
     canary) [ $# -ge 5 ] || usage; cmd_canary "$@" ;;
     verdict) [ $# -eq 4 ] || usage; cmd_verdict "$@" ;;
     notes) [ $# -eq 1 ] || usage; cmd_notes "$1" ;;
+    wait) [ $# -eq 1 ] || usage; cmd_wait "$1" ;;
     green-for) [ $# -eq 2 ] || usage; cmd_green_for "$@" ;;
     *) usage ;;
   esac

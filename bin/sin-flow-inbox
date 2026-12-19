@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -uo pipefail
+here="$(cd "$(dirname "$0")" && pwd -P)"
+dir=$("$here/../skills/learning/scripts/learning-dir.sh")
+inbox="$dir/inbox.md"
+usage() { echo "usage: sin-flow-inbox add <stage> <what failed, exact error, workaround> [file:line or source] | sin-flow-inbox open [stage]" >&2; exit 2; }
+cell() { printf '%s' "$1" | tr '\n\t|' '  /' | sed 's/  */ /g; s/^ //; s/ $//'; }
+status_re='^(open|proposed|applied|declined|closed|done|for author)( |:|$)|^wait:'
+
+case "${1:-}" in
+  add)
+    [ $# -ge 3 ] && [ -n "$2" ] && [ -n "$3" ] || usage
+    mkdir -p "$dir"
+    [ -f "$inbox" ] || printf '# Inbox\n\n| # | date | stage | idea | source | status |\n|---|---|---|---|---|---|\n' > "$inbox"
+    lock="$dir/.inbox.lock"
+    for _ in $(seq 1 50); do mkdir "$lock" 2>/dev/null && break; sleep 0.1; done
+    [ -d "$lock" ] || { echo "sin-flow-inbox: $lock is held, nothing written" >&2; exit 1; }
+    top=$(cat "$inbox" "$dir/inbox-archive.md" 2>/dev/null | grep -oE '^\| *[0-9]{1,6} *\|' | tr -dc '0-9\n' | sort -n | tail -1)
+    n=$(( ${top:-0} + 1 ))
+    printf '| %s | %s | %s | %s | %s | open |\n' "$n" "$(date +%F)" "$(cell "$2")" "$(cell "$3")" "$(cell "${4:--}")" >> "$inbox"
+    rmdir "$lock"
+    echo "inbox #$n"
+    ;;
+  open)
+    [ -f "$inbox" ] || exit 0
+    awk -F'|' -v want="${2:-}" -v re="$status_re" '
+      /^\| *[0-9]+ *\|/ {
+        k = 0
+        for (i = 2; i < NF; i++) { c = $i; gsub(/^ +| +$/, "", c); k++; v[k] = c }
+        s = (v[k] ~ re) ? k : 0
+        for (i = 3; !s && i <= k; i++) if (v[i] ~ re) s = i
+        if (!s || v[s] !~ /^open( |$)/) next
+        st = (s == 3) ? v[4] : v[3]
+        text = ""
+        for (i = 4; i <= k; i++) if (i != s && !(s == 3 && i == 4)) text = text (text == "" ? "" : " | ") v[i]
+        if (want == "" || st == want) print v[1] "\t" st "\t" text
+      }' "$inbox"
+    ;;
+  *) usage ;;
+esac

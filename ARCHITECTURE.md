@@ -8,6 +8,9 @@ sin-flow has three layers. Each change goes to exactly one of them.
 | user | the plugin options (`userConfig`), saved in the user's Claude Code settings | the preferences of one user: language, terminal, models, Codex, merge method |
 | profile | `~/.claude/sin-flow/profiles/<key>/` | the facts of one repo or one team: base, gates, sources, reviewers, tracker |
 
+The learning stage in author mode can also change files of the author below the home folder, for example a personal
+hook. They are not a layer of sin-flow. `make-apply.sh` reads them from a `home/` tree and gives them the name `author`.
+
 A profile can name one shared profile in `extends: <shared-key>`. The shared profile is a folder in `profiles/` with no
 `repo.slug`. `sin-flow-profile <key> get`, `fields` and `section` read the own profile first, then the shared profile.
 The fall back is one level deep. The files in the profile folder stay per key (`board/`, `review-team.md`,

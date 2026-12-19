@@ -2,6 +2,82 @@
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 PATH="$here/../../../bin:$PATH"
+blame='query($owner: String!, $name: String!, $oid: GitObjectID!, $path: String!) { repository(owner: $owner, name: $name) { object(oid: $oid) { ... on Commit { blame(path: $path) { ranges { startingLine endingLine commit { oid } } } } } } }'
+
+commit_json() {
+  local f="$cache/${slug//\//_}-$1.json"
+  if [ ! -s "$f" ]; then
+    gh api "repos/$slug/commits/$1" 2>/dev/null </dev/null > "$f.$$" && mv "$f.$$" "$f"
+    rm -f "$f.$$"
+  fi
+  cat "$f" 2>/dev/null
+}
+
+later_commits() {
+  gh api -X GET "repos/$slug/commits" -f path="$1" -f sha="$2" -f since="$merged" -f until="$close_at" -f per_page=100 2>/dev/null </dev/null
+}
+
+one_pr() {
+  local pr=$1 repo=$2 view state base close_s branch path sha parent fixes qa w
+  view=$(gh pr view "$pr" --json state,mergedAt,mergeCommit,commits,files,baseRefName 2>/dev/null </dev/null) || return 0
+  IFS=$'\t' read -r state merged base close_s close_at < <(jq -r --argjson d "$days" '
+    ((.mergedAt // "1970-01-01T00:00:00Z" | fromdateiso8601) + $d * 86400) as $end
+    | [.state, (.mergedAt // "-"), .baseRefName, $end, ($end | todateiso8601)] | @tsv' <<<"$view")
+  [ "$state" = MERGED ] || return 0
+  [ "$close_s" -le "$now" ] || return 0
+  slug=${pr#*://*/}
+  slug=${slug%/pull/*}
+  w=$(mktemp -d "$tmp/pr.XXXXXX")
+  jq -r '.mergeCommit.oid // empty, .commits[].oid' <<<"$view" > "$w/own"
+  jq -r '.files[].path' <<<"$view" > "$w/files"
+  : > "$w/fix"
+  branch=""
+  for try in "$base" "$(sin-flow-profile "$repo" get repo.base 2>/dev/null)" "$(gh api "repos/$slug" --jq .default_branch 2>/dev/null </dev/null)"; do
+    [ -n "$try" ] || continue
+    if later_commits "$(head -1 "$w/files")" "$try" | jq -e 'type == "array"' >/dev/null 2>&1; then branch=$try; break; fi
+  done
+  if [ -z "$branch" ]; then
+    echo "outcome: $pr: no branch $base on $slug, the PR stays open" >&2
+    return 0
+  fi
+  while IFS= read -r path; do
+    later_commits "$path" "$branch" |
+      jq -r 'if type == "array" then .[] | [.sha, (.parents[0].sha // "-")] | @tsv else empty end' |
+      awk -F'\t' 'FILENAME == ARGV[1] { own[$1] = 1; next } !($1 in own)' "$w/own" - > "$w/later"
+    while IFS=$'\t' read -r sha parent; do
+      [ "$parent" != - ] || continue
+      commit_json "$sha" |
+        jq -r --arg p "$path" '.files[]? | select(.filename == $p) | .patch // empty' |
+        awk '
+          /^@@ / { split($2, range, ","); old = substr(range[1], 2) + 0; next }
+          /^-/ { print old; old++; next }
+          /^[+\\]/ { next }
+          { old++ }' > "$w/removed"
+      [ -s "$w/removed" ] || continue
+      gh api graphql -f query="$blame" -f owner="${slug%%/*}" -f name="${slug#*/}" -f oid="$parent" -f path="$path" 2>/dev/null </dev/null |
+        jq -r '.data.repository.object.blame.ranges[]? | [.startingLine, .endingLine, .commit.oid] | @tsv' > "$w/blame"
+      awk -F'\t' '
+        FILENAME == ARGV[1] { own[$1] = 1; next }
+        FILENAME == ARGV[2] { if ($3 in own) { n++; lo[n] = $1 + 0; hi[n] = $2 + 0 } next }
+        { for (i = 1; i <= n; i++) if ($1 + 0 >= lo[i] && $1 + 0 <= hi[i]) hit = 1 }
+        END { exit !hit }' "$w/own" "$w/blame" "$w/removed" && printf '%.8s\n' "$sha" >> "$w/fix"
+    done < "$w/later"
+  done < "$w/files"
+  fixes=$(sort -u "$w/fix" | paste -sd, -)
+  qa=no
+  [ -f "$home/qa.tsv" ] && qa=$(awk -F'\t' -v pr="$pr" -v key="$repo" -v n="${pr##*/}" '
+    ($4 == pr || ($2 == key && ($4 == n || $4 == "#" n))) && $6 == 1 && $7 == "FAIL" { found = 1 }
+    END { print (found ? "yes" : "no") }' "$home/qa.tsv")
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$pr" "$repo" "$merged" "$days" "$([ -n "$fixes" ] && echo yes || echo no)" "${fixes:--}" "$qa"
+}
+
+if [ "${1:-}" = --one ]; then
+  shift
+  days=$1 now=$2 tmp=$3 cache=$4 home=$5
+  one_pr "$6" "$7"
+  exit 0
+fi
+
 misses=""
 [ "${1:-}" != --misses ] || { misses=1; shift; }
 [ $# -eq 1 ] && [ -f "$1/sessions.tsv" ] || { echo "usage: outcome.sh [--misses] <out dir of scorecard.sh>" >&2; exit 2; }
@@ -30,6 +106,7 @@ new="$out/outcome-new.tsv"
 header='pr	repo	merged_at	days	corrected	commits	qa_found'
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/cache"
 [ -f "$prs" ] || printf 'pr\trepo\tfirst_seen\n' > "$prs"
 [ -f "$card" ] || printf '%s\n' "$header" > "$card"
 
@@ -40,52 +117,11 @@ awk -F'\t' -v OFS='\t' -v day="$(date +%F)" '
 ' "$prs" "$out/sessions.tsv" > "$tmp/seen"
 cat "$tmp/seen" >> "$prs"
 
-blame='query($owner: String!, $name: String!, $oid: GitObjectID!, $path: String!) { repository(owner: $owner, name: $name) { object(oid: $oid) { ... on Commit { blame(path: $path) { ranges { startingLine endingLine commit { oid } } } } } } }'
-now=$(date -u +%s)
-awk -F'\t' 'FILENAME == ARGV[1] { done[$1] = 1; next } FNR > 1 && !($1 in done)' "$card" "$prs" > "$tmp/open"
-
-while IFS=$'\t' read -r pr repo first_seen; do
-  view=$(gh pr view "$pr" --json state,mergedAt,mergeCommit,commits,files,baseRefName 2>/dev/null </dev/null) || continue
-  IFS=$'\t' read -r state merged base close_s close_at < <(jq -r --argjson d "$days" '
-    ((.mergedAt // "1970-01-01T00:00:00Z" | fromdateiso8601) + $d * 86400) as $end
-    | [.state, (.mergedAt // "-"), .baseRefName, $end, ($end | todateiso8601)] | @tsv' <<<"$view")
-  [ "$state" = MERGED ] || continue
-  [ "$close_s" -le "$now" ] || continue
-  slug=${pr#*://*/}
-  slug=${slug%/pull/*}
-  jq -r '.mergeCommit.oid // empty, .commits[].oid' <<<"$view" > "$tmp/own"
-  : > "$tmp/fix"
-  jq -r '.files[].path' <<<"$view" > "$tmp/files"
-  while IFS= read -r path; do
-    gh api -X GET "repos/$slug/commits" -f path="$path" -f sha="$base" -f since="$merged" -f until="$close_at" -f per_page=100 2>/dev/null </dev/null |
-      jq -r '.[] | [.sha, (.parents[0].sha // "-")] | @tsv' |
-      awk -F'\t' 'FILENAME == ARGV[1] { own[$1] = 1; next } !($1 in own)' "$tmp/own" - > "$tmp/later"
-    while IFS=$'\t' read -r sha parent; do
-      [ "$parent" != - ] || continue
-      gh api "repos/$slug/commits/$sha" 2>/dev/null </dev/null |
-        jq -r --arg p "$path" '.files[]? | select(.filename == $p) | .patch // empty' |
-        awk '
-          /^@@ / { split($2, range, ","); old = substr(range[1], 2) + 0; next }
-          /^-/ { print old; old++; next }
-          /^[+\\]/ { next }
-          { old++ }' > "$tmp/removed"
-      [ -s "$tmp/removed" ] || continue
-      gh api graphql -f query="$blame" -f owner="${slug%%/*}" -f name="${slug#*/}" -f oid="$parent" -f path="$path" 2>/dev/null </dev/null |
-        jq -r '.data.repository.object.blame.ranges[]? | [.startingLine, .endingLine, .commit.oid] | @tsv' > "$tmp/blame"
-      awk -F'\t' '
-        FILENAME == ARGV[1] { own[$1] = 1; next }
-        FILENAME == ARGV[2] { if ($3 in own) { n++; lo[n] = $1 + 0; hi[n] = $2 + 0 } next }
-        { for (i = 1; i <= n; i++) if ($1 + 0 >= lo[i] && $1 + 0 <= hi[i]) hit = 1 }
-        END { exit !hit }' "$tmp/own" "$tmp/blame" "$tmp/removed" && printf '%.8s\n' "$sha" >> "$tmp/fix"
-    done < "$tmp/later"
-  done < "$tmp/files"
-  fixes=$(sort -u "$tmp/fix" | paste -sd, -)
-  qa=no
-  [ -f "$home/qa.tsv" ] && qa=$(awk -F'\t' -v pr="$pr" -v key="$repo" -v n="${pr##*/}" '
-    ($4 == pr || ($2 == key && ($4 == n || $4 == "#" n))) && $6 == 1 && $7 == "FAIL" { found = 1 }
-    END { print (found ? "yes" : "no") }' "$home/qa.tsv")
-  [ -f "$new" ] || printf '%s\n' "$header" > "$new"
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$pr" "$repo" "$merged" "$days" "$([ -n "$fixes" ] && echo yes || echo no)" "${fixes:--}" "$qa" | tee -a "$card" >> "$new"
-  : > "$tmp/added"
-done < "$tmp/open"
-[ ! -e "$tmp/added" ] || echo "$new"
+awk -F'\t' 'FILENAME == ARGV[1] { done[$1] = 1; next } FNR > 1 && !($1 in done) { print $1 "\t" $2 }' "$card" "$prs" > "$tmp/open"
+tr '\t' '\n' < "$tmp/open" |
+  xargs -n 2 -P "${OUTCOME_JOBS:-8}" bash "$0" --one "$days" "$(date -u +%s)" "$tmp" "$tmp/cache" "$home" |
+  sort > "$tmp/rows"
+[ -s "$tmp/rows" ] || exit 0
+[ -f "$new" ] || printf '%s\n' "$header" > "$new"
+tee -a "$card" < "$tmp/rows" >> "$new"
+echo "$new"

@@ -97,18 +97,18 @@ after its merge. Never write "start after the merge". The header `after:` and th
 branch: the `plan` cell, then its `branch:` line. Write it in the header as `base: <that branch> @ <sha>`. If
 the branch is only local, use the local ref, not `origin/`.
 
-**A unit that waits in another repo.** The `after:` row names another repo. Before Step 2, find the PR of the
-first unit with `gh pr list -R <its repo> --head <its branch> --state all --json url,state -q '.[0]'`. After this
-lookup and after the second one below, if the PR is `CLOSED` and not merged, write one line to the user and stop. If no PR
-exists, write one line to the user: `Plan <id> waits for the PR of <first id> in <its repo>. It stops after 24 h.`
-Then start one background Bash with `run_in_background`, and end the turn:
+**A unit that waits for another unit never waits before its work.** In this repo, its branch is the base (above),
+also when it has no commit yet. Its `work/<key>/<first id>/plan.md` is the contract: each Step 3 brief reads it.
+**In another repo** (the `after:` row names it), do Steps 2 to 9 the same way, with the base of this repo. Then, before
+Step 10, find its PR: `gh pr list -R <its repo> --head <its branch> --state all --json url,state -q '.[0]'`.
+`CLOSED` and not merged: one line to the user, and stop. No PR: write one line to the user, `Plan <id> is ready and waits
+for the PR of <first id> in <its repo>. It stops after 24 h.` Then start one background Bash with
+`run_in_background`, and end the turn:
 `deadline=$(( $(date +%s) + 86400 )); until [ -n "$(gh pr list -R <its repo> --head <its branch> --state all --json state -q '.[0].state')" ] || [ $(date +%s) -gt $deadline ]; do sleep 60; done`.
-Then run the lookup again. If the loop ends with no PR, write `Plan <id> stopped: no PR of <first id> in 24 h.` and end.
-If the loop ends
-with an `OPEN` or `MERGED` PR, write `gh pr diff <url>` to `<work>/first-pr.diff`. Write
-`gh pr view <url> --json headRefName,headRefOid,files` to `<work>/first-pr.json`. Each Step 3 brief reads
-`first-pr.diff` in full. The base stays the profile base of this repo. The notification of the finished
-background Bash wakes the session. Then continue with Step 2.
+The notification wakes the session. Run the lookup again. No PR: write `Plan <id> stopped: no PR of <first id> in 24 h.`
+and end. `OPEN` or `MERGED`: write `gh pr diff <url>` to `<work>/first-pr.diff` and `gh pr view <url> --json
+headRefName,headRefOid,files` to `<work>/first-pr.json`. One `plan-audit` reads `first-pr.diff` in full against the
+plan and names each line that the diff breaks. Fix each hit, then go to Step 10.
 
 **Own checkout.** A seed whose `worktree:` line names a checkout keeps it, on its branch. Otherwise
 remove this repo's `.claude/worktrees/*` whose PR is merged or closed and whose tree is clean
@@ -237,6 +237,11 @@ trace with `SendMessage` and make it close the gap — "recommend ONE, say what 
 breaks" — never spawn a new one or resolve it yourself. When a probe contradicts the ticket, that is
 the finding, written in the ticket's own terms.
 
+**A matching or linking rule** (names, addresses, people, dedup) is measured on the whole set that it runs on, not
+on a sample. Print its precision (linked pairs that are wrong) and its recall (true pairs that it misses, also under
+another spelling), with ten examples of each, against the rate that the ticket or the user names. No route for the
+whole set → write the bound, and the unit gets `builder: hard`.
+
 **A probe that produced one sample and stopped has measured nothing** — treat a suspiciously clean
 result as a broken probe until proven otherwise. ≥ 5 reps for anything intermittent, every rep
 printed. The layer you measured is part of the claim: "the API returns X" is not "the page shows X".
@@ -306,7 +311,13 @@ before and after, at 390 and at 1280 wide, into `work/<key>/<id>/drawings/`. Rea
 each row under `## Open UI questions`: what the user of the page sees, two or three options, your pick and
 why, and the shot paths. The header carries `RULING_NEEDED: owner UI — <units>`. The Finish line does not
 cover such a unit until the user's answer is a line in `## Decisions (locked with the user, <date>)`.
-No server or no data for that page → the entry says so, and the unit still waits.
+No server or no data for that page → the entry says so, and the unit still waits. A folder that the app needs has no
+`node_modules` → run its CI install step there first, as exec Setup 4 names it.
+
+**Every unit that changes what a page shows** (the profile has `ui.visual_check`). A design file or mock that the seed
+or the ticket names is the contract: keep its layout, place and style. A change to it is a UI row. Before the `Change`
+block, read two or three sources of the same pattern: the profile's `## UI library`, the nearest page of the app with
+that pattern, one published guideline. Name each in `Change` with the rule it gives.
 
 **Finish line** — copy the section from the template verbatim, filling branch and base. It is
 standing authorization; a plan that ends at "ready to commit" is unfinished.
@@ -393,12 +404,9 @@ Non-zero — nothing started: `1` bad path, `2` bad option or `handoff:` setting
 launcher's own (the command is printed after it) → give the user the exact command in one line; never
 run `sin-flow:exec` in this session. Never diagnose a subprocess from an empty log: check `git status`, `git branch` and the child transcript first.
 
-**`CTX GUARD` in a tool result** hands this plan to a fresh `sin-flow:plan`: let the in-flight dispatch finish, put every measured number in `evidence/<unit>.md` with its query, run `sin-flow-handoff --cwd <worktree> --name plan-<id> sin-flow:plan <absolute plan path> "continue: from Step <n>"`, read its output as above and end the turn. Never hand a half-measured plan to `sin-flow:exec`.
-
 This stage writes no auto-memory: what the next run needs is in the plan and its evidence. A tool,
-script, hook or hand-off that fails and needs a workaround is a flow defect: in the same turn append one
-`open` row to `inbox.md` in the folder `${CLAUDE_PLUGIN_ROOT}/skills/learning/scripts/learning-dir.sh`
-prints, with the date, `plan`, the exact error text, `file:line` when known and the workaround.
+script, hook or hand-off that fails and needs a workaround is a flow defect: in the same turn run
+`sin-flow-inbox add plan "<exact error>; <workaround>" "<file:line or ->"`.
 
 ## What this skill never does
 

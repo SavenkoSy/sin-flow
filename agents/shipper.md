@@ -117,8 +117,8 @@ for each hit and exits 1 when there is one. Run it on every commit, also when ea
    the entries at line ends and at backticked items. A `;` stays inside its command. It runs each with `bash -c`, writes `=== <command> ===` and
    `=== exit <n> · tests <count | none> ===` per entry, stops at the first red, and writes `<log>.tail` when it ends, green
    or red. A gate that can run longer than one Bash call runs with `run_in_background`. Wait for it only with
-   `until [ -f <log>.tail ]`, never with `pgrep -f`, because `pgrep -f` finds the wait loop itself. No `<log>.tail` yet → wait again, as
-   often as it takes; never return while the gate runs. `running: …` with exit 4
+   `sin-flow-gate wait <log>`: it prints `green`, `red: …` or `running` within 9 minutes. `running` → call it again, as
+   often as it takes; never return while the gate runs, and never wait with `pgrep -f` or `sleep`. `running: …` with exit 4
    → another gate of this work folder still runs: wait for its tail, never start a second one. Before you return,
    stop each shell that you started and that still runs. A test runner
    that ran 0 tests is red. Its one line is the result: `green`, or `red: …` → `STATUS: red` with that line in a
@@ -149,7 +149,8 @@ for each hit and exits 1 when there is one. Run it on every commit, also when ea
    `-- Name: public; Type: SCHEMA` block. Keep only what a migration produced.
 4. Stage. With `FILES` → exactly those; a listed file with no change is a `NOTE`; a changed file not
    listed is a leftover, unstaged, named in a `NOTE`. Stage them one path per line:
-   `printf '%s\n' <path> <path> … | git add --pathspec-from-file=-`. Never pass them through an unquoted shell
+   `printf '%s\n' <path> <path> … | git add -A --pathspec-from-file=-`; a path that is already staged as a deletion
+   or a rename is left out of that list. Never pass them through an unquoted shell
    variable, because zsh does not split it. Then `git diff --cached --name-only` must show every changed listed
    path before the commit. Without `FILES` → the files the paragraph
    describes; unrelated repo tooling (`.claude/`, `CLAUDE.md`) goes in a separate second commit.

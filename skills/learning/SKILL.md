@@ -61,35 +61,27 @@ column, not a separate flow.
 2. **Rows.** `mkdir -p D/run`, then `$S/select-runs.sh <key|all> [stage] [n] > D/run/rows.tsv`. It keeps one row
    for each session and drops covered rows unless `n` is given. A row is covered when a digest header names it in
    its `Sessions covered:` block. Rows that the log gets after this step belong to the next run.
-3. **Scorecard.** `$S/scorecard.sh D/run/rows.tsv D/run` writes `sessions.tsv`: one row for each session with its
-   user turns, hand-offs, guard events, max context, weighted token cost, gates, fix rounds, PR and the output
-   tokens of its subagents by class (build, verify, other).
-4. **Flags.** `$S/flag.sh D/run` writes `flags.tsv` and prints `stages.tsv`, one summary row for each stage. A session
-   gets a flag for one of these reasons:
-   - `turns`: its user turns are above the stage median.
-   - `guard`: it has a guard or limit event.
-   - `gate`: its last gate is red, or a `sin-flow:shipper` return says `blocked`.
-   - `cost`: its cost is above the stage p90.
-   - `short`: its turn count is below a fifth of the stage median.
+3. **Scorecard.** `$S/scorecard.sh D/run/rows.tsv D/run` writes `sessions.tsv`, one row for each session.
+4. **Flags.** `$S/flag.sh D/run` writes `flags.tsv`, the flagged and sampled sessions that readers open, and prints
+   `stages.tsv`, one summary row for each stage over every row.
 
-   The script also takes a sample of the clean sessions of each stage: a tenth of them, and at least 2. The sample
-   grows until flagged plus sampled sessions are a third of the stage. Readers open only these sessions. The
-   numbers in `stages.tsv` cover every row.
-
-   **Outcome and patterns.** Run `$S/outcome.sh D/run` and `$S/owner.sh D/run` before `flag.sh`, then
-   `$S/outcome.sh --misses D/run > D/run/qa-misses.tsv`, then `$S/findings.sh D/run`, `$S/findings.sh patterns`
-   and `$S/never.sh <key>` for each repo of the run. A row that one of the two `findings.sh` calls prints, or an
-   `enforced: none` line → read `reference/checks.md`.
+   **Outcome and patterns.** After `flag.sh`, run in one background Bash call `$S/outcome.sh D/run`, `$S/owner.sh
+   D/run`, `$S/outcome.sh --misses D/run > D/run/qa-misses.tsv` and `flag.sh` again: the picks stay, the exec row
+   gets its outcome numbers. Dispatch the other consolidators meanwhile. Then run `$S/findings.sh D/run`,
+   `$S/findings.sh patterns` and `$S/never.sh <key>` for each repo of the run. A row that one of the two
+   `findings.sh` calls prints, or an `enforced: none` line → read `reference/checks.md`. The exec consolidator
+   starts when both are done.
 5. **Consolidators.** Each stage with 3 or more rows goes to one consolidator, at most 4 in flight. The stage
    `learning` gets none: its rows are the rows of `reference/self.md`. A stage with
    fewer rows, or a stage the user leaves out, is skipped and named in the ledger entry. Run `$S/inbox-number.sh`
-   first: it numbers each row that a stage added with no number. The brief names the stage,
+   first: it numbers each row that a person added with no number. `sin-flow-inbox open <stage>` lists the open rows
+   of a stage in any column order. The brief names the stage,
    `D`, `MODE`, the two model names, the open `inbox.md` rows that the stage owns, and the user's question. It tells
    the consolidator to follow `$S/../reference/consolidator.md`. An inbox row that touches more than one stage gets
    one owner stage. The consolidator writes `D/flow-<stage>.md` and its proposed copies, and returns 300 words or
    fewer. In a full run the last consolidator runs `reference/self.md`.
 6. **Apply files.** `$S/make-apply.sh D` reads every `D/*/proposed/` tree. It writes `D/apply/targets.tsv`,
-   `patches.diff`, `apply-user.sh` and `apply-plugin.sh`. No agent writes these files by hand. When the script stops
+   `patches.diff`, `apply-user.sh`, `apply-plugin.sh` and `apply-author.sh`. No agent writes these files by hand. When the script stops
    on a conflict, follow `reference/apply.md`.
 7. **Report.** Give the chat report of § Chat. Then wait.
 8. **Approval and apply.** Follow § Approval, then `reference/apply.md`.
@@ -117,8 +109,7 @@ this block. Counts carry their filter set in the digest.
 
 Nothing is edited before the user approves. "Do it" or "go" in the launch request approves the run, not a diff the
 user did not see. The user approves by number, or all at once: "all", "yes", "apply" or "your call", in any language, said to the list. Silence, "not now" or a
-question is not approval. The ledger quotes the user line verbatim with its HH:MM. An apply script runs only after
-that line exists in the transcript.
+question is not approval.
 
 ## Close
 
@@ -127,10 +118,11 @@ that line exists in the transcript.
   a numbered proposal with its layer, mark it covered by `P<n>`, or decline it with a one-line reason. A taken row
   goes through the apply scripts like every other proposal.
 - After the applies, follow `reference/close.md`: the scorecard rows, the ledger entry and the inbox marks.
-- On `CTX GUARD` or `LIMIT GUARD`: let the readers in flight finish. Write the digests, the ledger entry and
+- On `CTX GUARD`, or a `LIMIT GUARD` that says to hand off: let the readers in flight finish. Write the digests, the ledger entry and
   `D/continue.md` (the steps left and the inbox verdicts). Hand off with `sin-flow-handoff --cwd <this cwd> --name
   learning sin-flow:learning <anchor> "continue: read <continue.md>"`. After it prints `opened:`, this session writes
-  nothing more and stops. When no tab opens, tell the user that line in one line, and stop.
+  nothing more and stops. When no tab opens, tell the user that line in one line, and stop. When the user orders
+  this session to go on after `opened:`, run `pkill -f "continue: read <abs D>/continue.md"` first.
 
 ## Boundaries
 

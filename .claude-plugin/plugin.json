@@ -34,6 +34,13 @@
       "title": "Learning start folder",
       "description": "Where that learning session starts. Empty: the learning folder."
     },
+    "learning_inbox": {
+      "type": "number",
+      "title": "Learning inbox",
+      "description": "How many open inbox rows also start a learning session when an exec session ends. 0: only learning_runs starts it.",
+      "default": 0,
+      "min": 0
+    },
     "merge": {
       "type": "string",
       "title": "Merge method",
@@ -86,7 +93,7 @@
     "tab_plugins_off": {
       "type": "string",
       "title": "Plugins off in tabs that write no code",
-      "description": "Space-separated plugin ids that sin-flow-handoff turns off in a stage tab other than exec, for example language-server plugins. Exec tabs and your own sessions keep them. Empty: no change."
+      "description": "Space-separated plugin ids that sin-flow-handoff turns off in a stage tab other than exec and turns on in an exec tab, for example language-server plugins. Your own sessions keep your setting, so you can turn them off there. Empty: no change."
     },
     "max_live_agents": {
       "type": "number",
@@ -95,6 +102,16 @@
       "default": 4,
       "min": 1,
       "max": 20
+    },
+    "ingest_wait": {
+      "type": "string",
+      "title": "Ingest wait",
+      "description": "answer: ingest waits for the answer to each open question before its exit. pick: ingest asks, writes its own pick as the default of a question that changes only the seed, and opens the next stage at once. A later answer goes to that stage as a new fact.",
+      "options": [
+        "answer",
+        "pick"
+      ],
+      "default": "answer"
     },
     "limit_guard": {
       "type": "string",
