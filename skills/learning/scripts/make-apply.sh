@@ -13,12 +13,26 @@ apply="$day/apply"
 rm -rf "$apply"
 mkdir -p "$apply"
 sha() { if [ -e "$1" ]; then shasum -a 256 "$1" | cut -d' ' -f1; else echo absent; fi; }
+snapshots="$day/base"
+merge_base() {
+  local snap="$snapshots/$1" target="$2" recorded="$3"
+  if [ "$recorded" = absent ] || { [ -z "$recorded" ] && [ ! -e "$target" ]; }; then echo /dev/null; return 0; fi
+  if [ -e "$snap" ] && { [ -z "$recorded" ] || [ "$(sha "$snap")" = "$recorded" ]; }; then echo "$snap"; return 0; fi
+  if [ -z "$recorded" ] || [ "$(sha "$target")" = "$recorded" ]; then
+    mkdir -p "$(dirname "$snap")" && cp -p "$target" "$snap" && echo "$snap"
+    return
+  fi
+  return 1
+}
 
 list="$apply/.copies"
 : > "$list"
-for space in "$day"/*/proposed; do
+for space in "$day"/*/proposed "$day/merged"; do
   [ -d "$space" ] || continue
-  stage=$(basename "$(dirname "$space")")
+  case "$space" in
+    "$day/merged") stage=merged ;;
+    *) stage=$(basename "$(dirname "$space")") ;;
+  esac
   [ "$stage" = apply ] && continue
   for root in plugin user home; do
     [ -d "$space/$root" ] || continue
@@ -37,34 +51,45 @@ cut -f1,2 "$list" | uniq | while IFS=$'\t' read -r root path; do
     *) target="$user_root/$path"; layer=user ;;
   esac
   case "$root/$path" in user/profiles/*) layer=profile ;; esac
+  stages=$(awk -F'\t' -v r="$root" -v p="$path" '$1 == r && $2 == p { printf "%s%s", sep, $3; sep = "," }' "$list")
+  [ "$stages" = merged ] && { echo "a merged copy that no stage proposes is not used: $root/$path" >&2; continue; }
   final="$apply/proposed/$root/$path"
   mkdir -p "$(dirname "$final")"
-  stages=$(awk -F'\t' -v r="$root" -v p="$path" '$1 == r && $2 == p { printf "%s%s", sep, $3; sep = "," }' "$list")
-  merged=$(awk -F'\t' -v r="$root" -v p="$path" '$1 == r && $2 == p && $3 == "merged" { print $4 }' "$list")
+  merged=$(awk -F'\t' -v r="$root" -v p="$path" '$1 == r && $2 == p && $3 == "merged" { print $4; exit }' "$list")
+  recorded=$(awk -F'\t' -v r="$root" -v p="$path" '$1 == r && $2 == p { v = $3 } END { if (v != "") print v }' "$day"/*/proposed/*base.tsv 2>/dev/null)
+  copies=$(awk -F'\t' -v r="$root" -v p="$path" '$1 == r && $2 == p { print $4 }' "$list")
   if [ -n "$merged" ]; then
     cp -p "$merged" "$final"
   else
+    base=/dev/null
+    if [ "$(grep -c . <<<"$copies")" -gt 1 ]; then
+      base=$(merge_base "$root/$path" "$target" "$recorded") || { echo "$root/$path" >> "$apply/stale-base.txt"; continue; }
+    fi
     first=1
-    awk -F'\t' -v r="$root" -v p="$path" '$1 == r && $2 == p { print $4 }' "$list" | while IFS= read -r copy; do
+    while IFS= read -r copy; do
       if [ "$first" = 1 ]; then cp -p "$copy" "$final"; first=0; continue; fi
-      base="$target"
-      [ -e "$base" ] || base=/dev/null
       if ! git merge-file -q "$final" "$base" "$copy"; then echo "$root/$path" >> "$apply/conflicts.txt"; fi
-    done
+    done <<<"$copies"
   fi
   if [ -e "$target" ] && cmp -s "$final" "$target"; then rm -f "$final"; continue; fi
-  want_sha=$(awk -F'\t' -v r="$root" -v p="$path" '$1 == r && $2 == p { v = $3 } END { if (v != "") print v }' "$day"/*/proposed/*base.tsv 2>/dev/null)
-  [ -n "$want_sha" ] || want_sha=$(sha "$target")
+  if [ -n "$merged" ]; then want_sha=$(sha "$target"); else want_sha=${recorded:-$(sha "$target")}; fi
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$layer" "$root" "$path" "$target" "$want_sha" "$final" "$stages" >> "$apply/targets.tsv"
   if [ -e "$target" ]; then diff -u "$target" "$final" >> "$apply/patches.diff"; else diff -u /dev/null "$final" >> "$apply/patches.diff"; fi
 done
 rm -f "$list"
 
+stop=0
 if [ -s "$apply/conflicts.txt" ]; then
   echo "two stages changed the same lines. Write the merged copy to $day/merged/proposed/<root>/<path> and run again:" >&2
   sort -u "$apply/conflicts.txt" >&2
-  exit 1
+  stop=1
 fi
+if [ -s "$apply/stale-base.txt" ]; then
+  echo "the live file is not the base that base.tsv records, and $snapshots holds no copy of that base. Write the merged copy to $day/merged/proposed/<root>/<path>, or rebase the stage copies onto the live file and record its sha in base.tsv, then run again:" >&2
+  sort -u "$apply/stale-base.txt" >&2
+  stop=1
+fi
+[ "$stop" = 0 ] || exit 1
 
 write_script() {
   cat > "$apply/$1" <<SCRIPT
@@ -78,7 +103,8 @@ layers='$2'
 SCRIPT
   cat >> "$apply/$1" <<'SCRIPT'
 sha() { if [ -e "$1" ]; then shasum -a 256 "$1" | cut -d' ' -f1; else echo absent; fi; }
-rows() { awk -F'\t' -v layers="$layers" 'NR > 1 && index(" " layers " ", " " $1 " ")' "$targets"; }
+skip=''
+rows() { skip="$skip" awk -F'\t' -v layers="$layers" 'BEGIN { n = split(ENVIRON["skip"], s, "\n"); for (i = 1; i <= n; i++) skipped[s[i]] = 1 } NR > 1 && index(" " layers " ", " " $1 " ") && !($4 in skipped)' "$targets"; }
 restore() {
   rows | while IFS=$'\t' read -r layer root path target want proposed stages; do
     if [ -e "$rollback/$root/$path" ]; then cp -p "$rollback/$root/$path" "$target"; elif [ "$want" = absent ]; then rm -f "$target"; fi
@@ -88,7 +114,14 @@ abort() { echo "$1: every target restored"; restore; exit 4; }
 [ -n "$(rows)" ] || { echo "no target for: $layers"; exit 0; }
 stale=0
 while IFS=$'\t' read -r layer root path target want proposed stages; do
-  [ "$(sha "$target")" = "$want" ] || { echo "changed since the proposal, nothing applied: $target"; stale=1; }
+  [ "$(sha "$target")" = "$want" ] && continue
+  if [ "$want" = absent ]; then
+    echo "exists live with other text, this target not applied: $target"
+    skip+="$target"$'\n'
+    continue
+  fi
+  echo "changed since the proposal, nothing applied: $target"
+  stale=1
 done < <(rows)
 [ "$stale" = 0 ] || exit 3
 while IFS=$'\t' read -r layer root path target want proposed stages; do

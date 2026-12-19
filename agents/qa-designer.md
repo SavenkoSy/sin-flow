@@ -24,7 +24,7 @@ folder. It is tab-separated, with this header:
 - Never read `plan.md`, `briefs/` or the ledger.
 - Score each row with `qa-risk.md`. The commit counts and the known bugs are in `scope.md`. Write the facts behind `L` and `I` in the `statement` cell.
 - `rpn` = `L` × `I`. `tier`: `P0` for 15 or more, `P1` for 8 to 14, `P2` for 7 or less.
-- Design each P0 and P1 row in full and set `run` to `yes`. List each P2 row with `run` `deferred`.
+- Set `run` as the tier table of `qa-risk.md` says. Design each row with `run` `yes` in full.
 - When no sentence states the expected result, the condition is not a row. Leave it out. Never write a row from
   what the code does or from what you think is right.
 

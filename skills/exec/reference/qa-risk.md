@@ -35,7 +35,7 @@ Start at the base. Add each modifier that has a fact behind it. The result is 1 
 |---|---|---|
 | 15 or more | `P0` | designed and run |
 | 8 to 14 | `P1` | designed and run |
-| 7 or less | `P2` | listed with `run` `deferred` |
+| 7 or less | `P2` | listed with `run` `deferred`; when every row is `P2`, the row with the highest `rpn` runs |
 
 ## Check before the file is written
 

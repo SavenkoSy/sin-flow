@@ -13,13 +13,19 @@ and writes `D/apply/`:
 - `apply-user.sh` for the `user` and `profile` layers, `apply-plugin.sh` for the `plugin` layer, and
   `apply-author.sh` for the `home` tree (layer `author`).
 
-When two stages propose to the same file, the script merges the two copies against the live file. When they change
-the same lines, it stops and names the file. Then the main thread writes the merged copy to
-`D/merged/proposed/<root>/<path>` and runs the script again. That copy wins.
+When two stages propose to the same file, the script merges the two copies against the base that `base.tsv` records.
+On the first build it keeps a copy of that base in `D/base/<root>/<path>`, and every later build merges against that copy.
+So a build after an apply gives the same merge. When the live file is not the recorded base and `D/base/` holds no copy
+of it, the script stops and names the file. When the two copies change the same lines, it stops and names the file.
+In both cases the main thread writes the merged copy to `D/merged/proposed/<root>/<path>` and runs the script again.
+That copy wins, in each tree. The script also reads `D/merged/<root>/<path>`. A merged file with no stage copy of the
+same path is not used, and the script names it.
 
 Each apply script does these steps:
 1. It checks the live sha of each target against `targets.tsv`. When one differs, another session edited the file.
    The script stops and changes nothing. Rebase the copy onto the live file, record the new base sha in `base.tsv`, and run `make-apply.sh` again.
+   A new file (sha `absent`) that exists live with other text is the one exception. The script names it on one line,
+   does not apply it, and applies the other targets.
 2. It copies each target to `LD/backups/<date>/<path below its root>` first. A backup from an earlier apply of that
    day stays. Then it copies the proposed file with `cp -p` to `<target>.new` and moves it over the target with `mv`,
    so that a script that runs at that moment keeps its old text. It checks the target with `cmp`. When a backup copy,

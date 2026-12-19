@@ -87,7 +87,8 @@ Whatever the depth, each changed surface gets all of these:
 
   `t.newPage()` opens a page with no sign-in. `t.newPage({ as: '<role>' })` signs in as that role of `ui.roles` one
   time for each engine, and gives the page a fresh copy of that session. A check script never signs in by itself.
-  Run it with the profile values in the environment. A key that is absent → do not set its variable.
+  Run it with the profile values in the environment: set `FLOW_PROFILE=<key>`, and the harness reads each variable
+  below that is not set from the profile. A key that is absent → do not set its variable.
 
   | profile key | variable | meaning |
   |---|---|---|
@@ -114,12 +115,16 @@ Whatever the depth, each changed surface gets all of these:
 - A page fails on its own errors. The sign-in flow and the pages it lands on are not checked. To check such a
   path, list it in `ui.sweep`. Each `console.error` is a `FAIL` line
   `<path>: console.error <text> @ <source>`, and each uncaught page error is a `FAIL` line `<path>: pageerror <message>`
-  with no source, unless `ui.console_allow` matches the text after `<path>: `. An engine whose script made no
+  with no source, unless `ui.console_allow` matches the text after `<path>: `. A WebKit page error `… due to access
+  control checks.` or `TypeError: Load failed` is a fetch that a navigation cancelled, and it does not fail the page. An engine whose script made no
   `t.check` call gets `FAIL no checks`. An allow entry goes into the profile only for an error that was measured on 5 or
   more loads of the same page, and the measure doc names its cause.
 - A step that expects a status of 400 or more calls `t.expectStatus(page, <status>, '<part of the URL>')` before
   the request. The harness ignores a console line that the browser marks as Report Only, and it prints one `FAULT`
   line for each different browser line of a run.
+- A link that leaves the app through a redirect on the app host (`/r/<partner>/…`): a route on the partner host does not
+  stop the redirect. Route the app path, call `route.fetch({ maxRedirects: 0 })`, check its `Location` header and
+  `route.fulfill` a local stub. The partner site gets no request.
 - Real iOS Safari: for an item the plan marks `iOS simulator: yes` and for every copy, paste or on-screen-keyboard
   item — Playwright's WebKit skips exactly those (copy passed on Chromium with a mock, skipped on WebKit, dead on the
   phone). Drive the simulator through the `mobile` MCP tools when the profile's `## Run` names them; screenshots go to
@@ -166,8 +171,8 @@ that URL. `FLOW_UI_SIGNIN` stays `ui.signin` only when its origin is the origin 
 sign-in URL that the measure doc names for that host, and when it names none, the job is `blocked`.
 
 - Route sweep: the profile sets `ui.sweep`. It runs after every merge, also when the merged diff changed no rendered
-  surface. The agent runs `node <this file's folder>/playwright/harness.js sweep <id>-sweep` with the variables of
-  § How, and writes no script. Each item gets these checks: the page opens (one retry after a `goto` error, then an
+  surface. The agent runs `FLOW_PROFILE=<key> node <this file's folder>/playwright/harness.js sweep <id>-sweep`, and writes no
+  script. Each item gets these checks: the page opens (one retry after a `goto` error, then an
   HTTP status below 400), it stays on its path, and, when the profile sets `ui.error_text`, it shows none of that text. Its console errors fail it as
   § How says. The agent returns `SWEEP: green | red | blocked`, the `RESULT` lines, one `FAIL:` line per failure and
   one `SHOT:` line for each item with a `FAIL` and a screenshot (an item that fails `signs in`, or fails `opens` after two

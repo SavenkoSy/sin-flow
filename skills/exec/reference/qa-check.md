@@ -46,7 +46,8 @@ profile key and the paths that its step names.
 1. **Live.** `mkdir -p QA`, then `sin-flow-qa live <key> <sha> CHECKOUT > QA/live.txt`. Exit 4 → ledger `QA r<k>: not deployed`, one
    line to the user with the `NOT DEPLOYED` reason, stop. No test runs.
 2. **Scope, round 1 only.** Save three files. `QA/ticket.md` is the text of the unit in the header `ticket:`, read
-   from the tracker (a GitHub issue → `gh issue view <n> --json title,body`), never from the plan text. With
+   from the tracker as text (a GitHub issue → `gh issue view <n> --json title,body --jq '.title + "\n\n" + .body'`), never
+   from the plan text. When it holds no criterion for this PR (a parent feature), append the `What` lines of the PR body. With
    `ticket: none` it is the request that the header `source:` lines name, word for word. `QA/diff.patch` is
    `gh pr diff <the PR: url of the ledger>`. `QA/files.txt` is the same command with `--name-only`. Dispatch
    `qa-scope` with `CHECKOUT`, `PROFILE` and `MAP`. Run `sin-flow-qa scope QA`. A `SCOPE` problem line → one more
@@ -77,7 +78,8 @@ profile key and the paths that its step names.
    adds its rows to the files of the round. The steps below act on the last verdict.
 8. **Map.** `MAP` exists → dispatch `qa-scope` with `mode: close`, `MAP` and `CHECKOUT`.
 9. **PASS** (exit 0) → one line to the user, with each `ruled` row. **PARTIAL** (exit 3) → first, when a missing
-   input blocks rows (an account, a record, a state on the test environment), dispatch each executor one time
+   input blocks rows (an account, a record, a state on the test environment) or the network was down (each call to
+   several hosts failed), dispatch each executor one time
    with the ids of all its blocked rows. The ask is to find each input through the profile's sources and run the
    rows. Then do steps 5 and 6 again, one time. Then one line with each reason still blocked and each `GUARD` line
    of `QA/r<k>/verdict.md`. A `noted` row is a browser line that is not a bug. It does not make a round PARTIAL.

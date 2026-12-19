@@ -74,6 +74,15 @@ printf '%s\n' docs/x.md > "$scratch/files.txt"
 out=$("$map" touch "$scratch/m.md" "$scratch/files.txt")
 [ -z "$out" ] || fail "touch: expected nothing, got $out"
 
+mkdir -p "$repo/app/billing/pdf"
+touch "$repo/app/billing/pdf/render.rb"
+git -C "$repo" add -A
+write_map "$good"
+out=$(cd "$repo" && "$map" check "$scratch/m.md" "$repo") || fail "check from the checkout: a glob was expanded by the shell: $out"
+printf '%s\n' app/billing/pdf/render.rb > "$scratch/files.txt"
+out=$(cd "$repo" && "$map" touch "$scratch/m.md" "$scratch/files.txt")
+[ "$out" = Billing ] || fail "touch from the checkout: expected Billing, got $out"
+
 out=$(MAPKEY=on "$map" path demo)
 [ "$out" = /profiles/demo/feature-map.md ] || fail "path on: got $out"
 out=$(MAPKEY=/abs/map.md "$map" path demo)
