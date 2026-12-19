@@ -1,0 +1,447 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+real=${SIN_FLOW_GH_REAL:-gh}
+mode=${SIN_FLOW_GH_MODE:-}
+if [ -z "$mode" ]; then
+  mode=gh
+  [ "${CLAUDE_CODE_REMOTE:-}" != true ] || mode=rest
+fi
+[ "${1:-}" != --mode ] || { echo "$mode"; exit 0; }
+[ "$mode" = rest ] || exec "$real" "$@"
+
+group=${1:-}
+verb=${2:-}
+case "$group $verb" in
+  "pr "*|"issue "*|"project "*|"repo view") ;;
+  "api graphql") echo "sin-flow-gh: GraphQL has no route in a cloud session: gh $*" >&2; exit 4 ;;
+  *) exec "$real" "$@" ;;
+esac
+all=("$@")
+shift 2
+
+state_file="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/sin-flow-cloud.env"
+
+die() { echo "sin-flow-gh: $*" >&2; exit 4; }
+
+api() { "$real" api "$@"; }
+
+pages() { "$real" api --paginate "$1" | jq -s 'add // []'; }
+
+defer() {
+  local file=${SIN_FLOW_GH_DEFER:-} work
+  if [ -z "$file" ] && [ -f "$state_file" ]; then
+    work=$(sed -n 's/^FLOW_CLOUD_WORK=//p' "$state_file" | head -1)
+    [ -z "$work" ] || file="$work/cloud/deferred.jsonl"
+  fi
+  [ -n "$file" ] || die "no REST route in a cloud session, and no work folder to record the call in: gh ${all[*]}"
+  mkdir -p "$(dirname "$file")"
+  printf '%s\n' "${all[@]}" | jq -R . | jq -sc --arg cwd "$PWD" --arg ts "$(date -u +%FT%TZ)" '{ts: $ts, cwd: $cwd, argv: .}' >> "$file"
+  echo "sin-flow-gh: no REST route in a cloud session. Recorded for the local machine: gh ${all[*]}" >&2
+  exit 0
+}
+
+case "$group $verb" in
+  "pr ready"|"issue edit"|"issue close"|"issue reopen"|"project item-edit"|"project item-add") defer ;;
+  "pr merge") die "the merge stays on the local machine: the cloud watcher runs it after the merge decision" ;;
+  project\ *) die "a Projects board has no REST route in a cloud session: gh ${all[*]}" ;;
+esac
+
+repo=""
+fields=""
+query=""
+head=""
+base=""
+state=""
+search=""
+limit=30
+title=""
+body=""
+body_file=""
+milestone=""
+event=""
+interval=${SIN_FLOW_GH_INTERVAL:-10}
+draft=0
+with_comments=0
+watch=0
+fail_fast=0
+name_only=0
+has_body=0
+attached=0
+assignees=()
+labels=()
+pos=()
+
+while [ $# -gt 0 ]; do
+  arg=$1
+  case "$arg" in
+    --*=*) shift; set -- "${arg%%=*}" "${arg#*=}" "$@"; continue ;;
+  esac
+  case "$arg" in
+    -R|--repo) repo=${2:?$arg needs a value}; shift 2 ;;
+    --json) fields=${2:?$arg needs a value}; shift 2 ;;
+    -q|--jq) query=${2:?$arg needs a value}; shift 2 ;;
+    -H|--head) head=${2:?$arg needs a value}; shift 2 ;;
+    -B|--base) base=${2:?$arg needs a value}; shift 2 ;;
+    -s|--state) state=${2:?$arg needs a value}; shift 2 ;;
+    -S|--search) search=${2:?$arg needs a value}; shift 2 ;;
+    -L|--limit) limit=${2:?$arg needs a value}; shift 2 ;;
+    -t|--title) title=${2:?$arg needs a value}; shift 2 ;;
+    -b|--body) body=${2-}; has_body=1; shift 2 ;;
+    -F|--body-file) body_file=${2:?$arg needs a value}; has_body=1; shift 2 ;;
+    -m|--milestone) milestone=${2:?$arg needs a value}; shift 2 ;;
+    --assignee|--add-assignee) assignees+=("${2:?$arg needs a value}"); shift 2 ;;
+    -l|--label|--add-label) labels+=("${2:?$arg needs a value}"); shift 2 ;;
+    --attach) attached=$((attached + 1)); shift 2 ;;
+    -i|--interval) interval=${2:?$arg needs a value}; shift 2 ;;
+    -d|--draft) draft=1; shift ;;
+    -c|--comments) with_comments=1; shift ;;
+    --watch) watch=1; shift ;;
+    --fail-fast) fail_fast=1; shift ;;
+    --name-only) name_only=1; shift ;;
+    --approve) event=APPROVE; shift ;;
+    --request-changes) event=REQUEST_CHANGES; shift ;;
+    --comment) event=COMMENT; shift ;;
+    --) shift; while [ $# -gt 0 ]; do pos+=("$1"); shift; done ;;
+    -*) die "no REST mapping for the flag $arg of: gh ${all[*]}" ;;
+    *) pos+=("$arg"); shift ;;
+  esac
+done
+
+slug=""
+num=""
+
+slug_here() {
+  local url
+  [ -z "$repo" ] || { slug=${repo#https://github.com/}; slug=${slug#github.com/}; return 0; }
+  [ -z "${GH_REPO:-}" ] || { slug=$GH_REPO; return 0; }
+  url=$(git remote get-url origin 2>/dev/null) || die "no repository: pass --repo <owner>/<name>"
+  url=${url%/}
+  url=${url%.git}
+  slug=$(printf '%s' "$url" | sed -E 's#^.*[/:]([^/:]+/[^/]+)$#\1#')
+}
+
+select_number() {
+  local kind=$1 sel=${pos[0]:-} branch
+  case "$sel" in
+    https://*/"$kind"/*)
+      [ -n "$repo" ] || repo=$(printf '%s' "$sel" | sed -E "s#^https://[^/]+/([^/]+/[^/]+)/$kind/.*#\1#")
+      num=$(printf '%s' "$sel" | sed -E "s#^.*/$kind/([0-9]+).*#\1#")
+      slug_here
+      ;;
+    ''|*[!0-9]*)
+      slug_here
+      [ "$kind" = pull ] || die "not an issue number or url: ${sel:-<empty>}"
+      branch=${sel:-$(git branch --show-current)}
+      case "$branch" in *:*) ;; *) branch="${slug%%/*}:$branch" ;; esac
+      num=$(api "repos/$slug/pulls?head=$branch&state=all&per_page=1" --jq '.[0].number // empty')
+      [ -n "$num" ] || { echo "no pull requests found for branch \"${branch#*:}\"" >&2; exit 1; }
+      ;;
+    *) num=$sel; slug_here ;;
+  esac
+}
+
+wants() { case ",$fields," in *",$1,"*) return 0 ;; esac; return 1; }
+
+emit() { if [ -n "$query" ]; then jq -r "$query"; else jq -c .; fi; }
+
+body_text() {
+  if [ -n "$body_file" ]; then
+    if [ "$body_file" = - ]; then cat; else cat "$body_file"; fi
+  else
+    printf '%s' "$body"
+  fi
+}
+
+note_attach() {
+  [ "$attached" -eq 0 ] || echo "NOTE: screens: 0 of $attached attached. A cloud session has no upload route" >&2
+}
+
+me_or() {
+  local out=() a
+  for a in ${assignees[@]+"${assignees[@]}"}; do
+    [ "$a" != "@me" ] || a=$1
+    [ -z "$a" ] || out+=("$a")
+  done
+  [ ${#out[@]} -eq 0 ] || jq -cn '$ARGS.positional' --args "${out[@]}"
+}
+
+milestone_number() {
+  api "repos/$slug/milestones?state=all&per_page=100" | jq -r --arg t "$1" '[.[] | select(.title == $t or (.number | tostring) == $t)][0].number // empty'
+}
+
+add_people_and_labels() {
+  local n=$1 author=$2 list ms
+  list=$(me_or "$author")
+  [ -z "$list" ] || jq -cn --argjson a "$list" '{assignees: $a}' | api -X POST "repos/$slug/issues/$n/assignees" --input - >/dev/null \
+    || echo "sin-flow-gh: the assignee was not set" >&2
+  if [ ${#labels[@]} -gt 0 ]; then
+    jq -cn '{labels: $ARGS.positional}' --args "${labels[@]}" | api -X POST "repos/$slug/issues/$n/labels" --input - >/dev/null \
+      || echo "sin-flow-gh: the labels were not set" >&2
+  fi
+  if [ -n "$milestone" ]; then
+    ms=$(milestone_number "$milestone")
+    [ -n "$ms" ] && jq -cn --argjson m "$ms" '{milestone: $m}' | api -X PATCH "repos/$slug/issues/$n" --input - >/dev/null \
+      || echo "sin-flow-gh: the milestone was not set" >&2
+  fi
+}
+
+shapes='
+def up: if . == null then null else ascii_upcase end;
+def who: if . == null then null else {login: .login} end;
+def pick($f; $what):
+  . as $o | ($f | split(",") | map(select(. != ""))) as $want
+  | ($want - ($o | keys)) as $miss
+  | if ($miss | length) > 0 then error("no REST mapping for the \($what) field: \($miss | join(","))")
+    else ($o | with_entries(select(.key as $k | $want | index($k)))) end;
+def decision($reviews):
+  ([$reviews[]? | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED")] | group_by(.user.login) | map(max_by(.submitted_at) | .state)) as $last
+  | if ($last | index("CHANGES_REQUESTED")) then "CHANGES_REQUESTED"
+    elif ($last | length) > 0 then "APPROVED"
+    elif ((.requested_reviewers // []) | length) > 0 then "REVIEW_REQUIRED"
+    else "" end;
+def closing: [(.body // "") | scan("(?i)\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\s+#([0-9]+)") | {number: (.[0] | tonumber)}] | unique;
+def talk: [.[]? | {author: (.user | who), body: (.body // ""), createdAt: .created_at, url: .html_url}];
+def pr_obj($x):
+  {number, title, body: (.body // ""), url: .html_url,
+   state: (if (.merged_at != null) or (.pull_request.merged_at? != null) then "MERGED" elif .state == "open" then "OPEN" else "CLOSED" end),
+   isDraft: (.draft // false), baseRefName: .base.ref, headRefName: .head.ref, headRefOid: .head.sha,
+   author: (.user | who),
+   mergeStateStatus: ((.mergeable_state // "unknown") | ascii_upcase),
+   mergeable: (if .mergeable == true then "MERGEABLE" elif .mergeable == false then "CONFLICTING" else "UNKNOWN" end),
+   mergeCommit: (if .merged_at != null then {oid: .merge_commit_sha} else null end),
+   mergedAt: (.merged_at // .pull_request.merged_at?), createdAt: .created_at, updatedAt: .updated_at, closedAt: .closed_at,
+   milestone: (if .milestone then {title: .milestone.title, number: .milestone.number} else null end),
+   labels: [.labels[]? | {name}], assignees: [.assignees[]? | who],
+   closingIssuesReferences: closing,
+   reviews: [$x.reviews[]? | {author: (.user | who), state, body: (.body // ""), submittedAt: .submitted_at}],
+   comments: ($x.comments | talk),
+   statusCheckRollup: ([$x.runs[]? | {name, status: (.status | up), conclusion: (.conclusion | up)}] + [$x.statuses[]? | {context, state: (.state | up)}]),
+   files: [$x.files[]? | {path: .filename, additions, deletions}],
+   reviewDecision: decision($x.reviews)};
+def issue_obj($x):
+  {number, title, body: (.body // ""), url: .html_url, state: (.state | up), stateReason: (.state_reason | up),
+   author: (.user | who), createdAt: .created_at, updatedAt: .updated_at, closedAt: .closed_at,
+   closed: (.state == "closed"),
+   milestone: (if .milestone then {title: .milestone.title, number: .milestone.number} else null end),
+   labels: [.labels[]? | {name}], assignees: [.assignees[]? | who],
+   comments: ($x.comments | talk)};
+def repo_obj:
+  {name, nameWithOwner: .full_name, url: .html_url, description, owner: (.owner | who),
+   defaultBranchRef: {name: .default_branch}, isPrivate: .private, isFork: .fork, isArchived: .archived,
+   visibility: (.visibility | up),
+   hasIssuesEnabled: .has_issues, hasProjectsEnabled: .has_projects,
+   squashMergeAllowed: .allow_squash_merge, mergeCommitAllowed: .allow_merge_commit, rebaseMergeAllowed: .allow_rebase_merge,
+   parent: (if .parent then {nameWithOwner: .parent.full_name, name: .parent.name, owner: (.parent.owner | who)} else null end),
+   viewerPermission: (if .permissions.admin then "ADMIN" elif .permissions.maintain then "MAINTAIN" elif .permissions.push then "WRITE"
+     elif .permissions.triage then "TRIAGE" elif .permissions.pull then "READ" else "" end)};
+'
+
+shape() { jq "$shapes $1" "${@:2}" || exit 4; }
+
+pr_view() {
+  local pull extra='{}' sha
+  select_number pull
+  pull=$(api "repos/$slug/pulls/$num")
+  sha=$(jq -r '.head.sha' <<<"$pull")
+  if wants reviews || wants reviewDecision; then
+    extra=$(jq -c --argjson v "$(pages "repos/$slug/pulls/$num/reviews?per_page=100")" '. + {reviews: $v}' <<<"$extra")
+  fi
+  if wants comments; then
+    extra=$(jq -c --argjson v "$(pages "repos/$slug/issues/$num/comments?per_page=100")" '. + {comments: $v}' <<<"$extra")
+  fi
+  if wants statusCheckRollup; then
+    extra=$(jq -c --argjson r "$(api "repos/$slug/commits/$sha/check-runs?per_page=100" --jq '.check_runs')" \
+      --argjson s "$(api "repos/$slug/commits/$sha/status?per_page=100" --jq '.statuses')" '. + {runs: $r, statuses: $s}' <<<"$extra")
+  fi
+  if wants files; then
+    extra=$(jq -c --argjson v "$(pages "repos/$slug/pulls/$num/files?per_page=100")" '. + {files: $v}' <<<"$extra")
+  fi
+  if [ -z "$fields" ]; then
+    shape 'pr_obj({}) | "title:\t\(.title)", "state:\t\(.state)", "author:\t\(.author.login)", "number:\t\(.number)", "url:\t\(.url)", "--", .body' -r <<<"$pull"
+    return
+  fi
+  shape 'pr_obj($x) | pick($f; "pr")' --argjson x "$extra" --arg f "$fields" <<<"$pull" | emit
+}
+
+pr_list() {
+  local rest path rows
+  slug_here
+  case "${state:-open}" in
+    open) rest=open ;;
+    all) rest=all ;;
+    closed|merged) rest=closed ;;
+    *) die "no REST mapping for --state $state" ;;
+  esac
+  if [ -n "$search" ]; then
+    rows=$(api -X GET search/issues -f q="repo:$slug is:pr $search$([ "${state:-open}" = all ] || printf ' is:%s' "${state:-open}")" -F per_page="$limit" --jq '.items')
+  else
+    path="repos/$slug/pulls?state=$rest&per_page=100"
+    if [ -n "$head" ]; then
+      case "$head" in *:*) ;; *) head="${slug%%/*}:$head" ;; esac
+      path="$path&head=$head"
+    fi
+    [ -z "$base" ] || path="$path&base=$base"
+    rows=$(api "$path")
+  fi
+  rows=$(jq -c --arg s "${state:-open}" --argjson n "$limit" '
+    map(select($s != "merged" or (.merged_at != null) or (.pull_request.merged_at? != null))
+      | select($s != "closed" or ((.merged_at // .pull_request.merged_at?) == null)))
+    | .[0:$n]' <<<"$rows")
+  if [ -z "$fields" ]; then
+    shape '.[] | pr_obj({}) | [.number, .title, (.headRefName // ""), .state] | @tsv' -r <<<"$rows"
+    return
+  fi
+  shape 'map(pr_obj({}) | pick($f; "pr"))' --arg f "$fields" <<<"$rows" | emit
+}
+
+pr_create() {
+  local made n author
+  slug_here
+  [ -n "$title" ] || die "pr create needs --title"
+  [ -n "$head" ] || head=$(git branch --show-current)
+  [ -n "$base" ] || base=$(api "repos/$slug" --jq .default_branch)
+  made=$(body_text | jq -cRs --arg t "$title" --arg h "$head" --arg b "$base" --argjson d "$draft" \
+    '{title: $t, head: $h, base: $b, body: ., draft: ($d == 1)}' | api -X POST "repos/$slug/pulls" --input -)
+  n=$(jq -r '.number' <<<"$made")
+  author=$(jq -r '.user.login // empty' <<<"$made")
+  add_people_and_labels "$n" "$author"
+  note_attach
+  jq -r '.html_url' <<<"$made"
+}
+
+pr_edit() {
+  local patch author
+  select_number pull
+  patch=$(jq -cn --arg t "$title" --arg b "$base" '{} + (if $t != "" then {title: $t} else {} end) + (if $b != "" then {base: $b} else {} end)')
+  [ "$has_body" -eq 0 ] || patch=$(body_text | jq -cRs --argjson p "$patch" '$p + {body: .}')
+  [ "$patch" = '{}' ] || api -X PATCH "repos/$slug/pulls/$num" --input - <<<"$patch" >/dev/null
+  author=""
+  case " ${assignees[*]-} " in *" @me "*) author=$(api "repos/$slug/pulls/$num" --jq '.user.login') ;; esac
+  add_people_and_labels "$num" "$author"
+  note_attach
+  echo "https://github.com/$slug/pull/$num"
+}
+
+pr_checks() {
+  local pull sha branch rows
+  select_number pull
+  pull=$(api "repos/$slug/pulls/$num")
+  sha=$(jq -r '.head.sha' <<<"$pull")
+  branch=$(jq -r '.head.ref' <<<"$pull")
+  while :; do
+    rows=$(jq -cn --argjson r "$(api "repos/$slug/commits/$sha/check-runs?per_page=100" --jq '.check_runs')" \
+      --argjson s "$(api "repos/$slug/commits/$sha/status?per_page=100" --jq '.statuses')" '
+      [$r[] | {name, state: ((.conclusion // .status) | ascii_upcase), link: .html_url,
+         bucket: (if .status != "completed" then "pending" elif .conclusion == "success" then "pass"
+           elif (.conclusion == "skipped" or .conclusion == "neutral") then "skipping"
+           elif .conclusion == "cancelled" then "cancel" else "fail" end)}]
+      + [$s[] | {name: .context, state: (.state | ascii_upcase), link: .target_url,
+         bucket: (if .state == "success" then "pass" elif .state == "pending" then "pending" else "fail" end)}]')
+    [ "$(jq 'length' <<<"$rows")" -gt 0 ] || { echo "no checks reported on the '$branch' branch" >&2; exit 1; }
+    [ "$watch" -eq 1 ] || break
+    jq -e 'any(.[]; .bucket == "pending")' <<<"$rows" >/dev/null || break
+    [ "$fail_fast" -eq 0 ] || ! jq -e 'any(.[]; .bucket == "fail" or .bucket == "cancel")' <<<"$rows" >/dev/null || break
+    sleep "$interval"
+  done
+  if [ -n "$fields" ]; then
+    jq -c --arg f "$fields" '($f | split(",")) as $want | map(with_entries(select(.key as $k | $want | index($k))))' <<<"$rows" | emit
+  else
+    jq -r '.[] | [.name, .bucket, (.link // "")] | @tsv' <<<"$rows"
+  fi
+  if jq -e 'any(.[]; .bucket == "fail" or .bucket == "cancel")' <<<"$rows" >/dev/null; then exit 1; fi
+  if jq -e 'any(.[]; .bucket == "pending")' <<<"$rows" >/dev/null; then exit 8; fi
+}
+
+pr_diff() {
+  select_number pull
+  if [ "$name_only" -eq 1 ]; then
+    "$real" api --paginate "repos/$slug/pulls/$num/files?per_page=100" --jq '.[].filename'
+  else
+    api -H 'Accept: application/vnd.github.diff' "repos/$slug/pulls/$num"
+  fi
+}
+
+pr_review() {
+  select_number pull
+  [ -n "$event" ] || die "pr review needs --approve, --comment or --request-changes"
+  body_text | jq -cRs --arg e "$event" '{event: $e} + (if . != "" then {body: .} else {} end)' \
+    | api -X POST "repos/$slug/pulls/$num/reviews" --input - --jq '.html_url'
+}
+
+issue_view() {
+  local issue extra='{}'
+  select_number issues
+  issue=$(api "repos/$slug/issues/$num")
+  if wants comments || [ "$with_comments" -eq 1 ]; then
+    extra=$(jq -c --argjson v "$(pages "repos/$slug/issues/$num/comments?per_page=100")" '{comments: $v}' <<<"$extra")
+  fi
+  if [ -z "$fields" ]; then
+    shape 'issue_obj($x)
+      | "title:\t\(.title)", "state:\t\(.state)", "author:\t\(.author.login)", "labels:\t\([.labels[].name] | join(", "))",
+        "milestone:\t\(.milestone.title // "")", "number:\t\(.number)", "url:\t\(.url)", "--", .body,
+        (.comments[] | "", "--", "author:\t\(.author.login)", "created:\t\(.createdAt)", "--", .body)' -r --argjson x "$extra" <<<"$issue"
+    return
+  fi
+  shape 'issue_obj($x) | pick($f; "issue")' --argjson x "$extra" --arg f "$fields" <<<"$issue" | emit
+}
+
+issue_comment() {
+  select_number issues
+  [ "$has_body" -eq 1 ] || die "issue comment needs --body or --body-file"
+  body_text | jq -cRs '{body: .}' | api -X POST "repos/$slug/issues/$num/comments" --input - --jq '.html_url'
+}
+
+issue_create() {
+  local made n
+  slug_here
+  [ -n "$title" ] || die "issue create needs --title"
+  made=$(body_text | jq -cRs --arg t "$title" '{title: $t, body: .}' | api -X POST "repos/$slug/issues" --input -)
+  n=$(jq -r '.number' <<<"$made")
+  add_people_and_labels "$n" "$(jq -r '.user.login // empty' <<<"$made")"
+  jq -r '.html_url' <<<"$made"
+}
+
+issue_list() {
+  local rows
+  slug_here
+  if [ -n "$search" ]; then
+    rows=$(api -X GET search/issues -f q="repo:$slug is:issue $search$([ "${state:-open}" = all ] || printf ' is:%s' "${state:-open}")" -F per_page="$limit" --jq '.items')
+  else
+    rows=$(api "repos/$slug/issues?state=${state:-open}&per_page=100$([ ${#labels[@]} -eq 0 ] || printf '&labels=%s' "$(IFS=,; echo "${labels[*]}")")")
+  fi
+  rows=$(jq -c --argjson n "$limit" 'map(select(.pull_request == null)) | .[0:$n]' <<<"$rows")
+  if [ -z "$fields" ]; then
+    shape '.[] | issue_obj({}) | [.number, .state, .title] | @tsv' -r <<<"$rows"
+    return
+  fi
+  shape 'map(issue_obj({}) | pick($f; "issue"))' --arg f "$fields" <<<"$rows" | emit
+}
+
+repo_view() {
+  local found
+  [ ${#pos[@]} -eq 0 ] || repo=${pos[0]}
+  slug_here
+  found=$(api "repos/$slug")
+  if [ -z "$fields" ]; then
+    shape 'repo_obj | "name:\t\(.nameWithOwner)", "description:\t\(.description // "")", "url:\t\(.url)"' -r <<<"$found"
+    return
+  fi
+  shape 'repo_obj | pick($f; "repo")' --arg f "$fields" <<<"$found" | emit
+}
+
+case "$group $verb" in
+  "pr view") pr_view ;;
+  "pr list") pr_list ;;
+  "pr create") pr_create ;;
+  "pr edit") pr_edit ;;
+  "pr checks") pr_checks ;;
+  "pr diff") pr_diff ;;
+  "pr review") pr_review ;;
+  "issue view") issue_view ;;
+  "issue comment") issue_comment ;;
+  "issue create") issue_create ;;
+  "issue list") issue_list ;;
+  "repo view") repo_view ;;
+  *) die "no REST mapping for: gh ${all[*]}" ;;
+esac

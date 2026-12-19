@@ -158,6 +158,27 @@ the command instead. With `--probe` it prints what it would run and opens nothin
 `examples/handoff.sh.example` opens a macOS Terminal window; setup offers to copy it to
 `~/.claude/sin-flow/handoff.sh`.
 
+### Cloud sessions
+
+`handoff: cloud` starts the stages of `cloud_stages` (default `exec review`) in a Claude Code cloud session. Each other
+stage starts as `cloud_local` says (default `auto`). The profile key `cloud.stages` replaces the list for one repo, and
+`none` keeps that repo local. Without `handoff: cloud` nothing changes.
+
+- `sin-flow-cloud home` copies your rules, the hooks that can run in a cloud VM and the plugin options into
+  `~/.claude/sin-flow/cloud/`. It prints each file that it leaves out and why. It never copies an env file. Put a path
+  and a reason, with a tab between them, in `~/.claude/sin-flow/cloud/exclude.txt` to leave out one more file.
+- The adapter pushes the plan folder and the profile to your notes repository (`work_remote`), then starts the session.
+  `cloud_route: trigger` sends the API trigger of a scheduled task. Its URL and token are `FLOW_FIRE_URL` and
+  `FLOW_FIRE_TOKEN` in `~/.config/sin-flow/cloud/<key>.env` (mode 600), or the file of the profile key
+  `cloud.trigger_env`. `cloud_route: cli` runs `claude --cloud` in the checkout, and the cloud environment holds
+  `FLOW_NOTES_URL`.
+- The session runs `cloud/bootstrap.sh` first. The profile key `cloud.services` names the services that it starts.
+  In the session `sin-flow-gh` uses REST for the `gh pr`, `gh issue` and `gh repo view` calls.
+- `sin-flow-cloud watch` runs on your machine. It reads the notes that the session pushed, adds the run row, and runs
+  `sin-flow-automerge` and `merge.sh` there. The session never merges. `sin-flow-cloud list` shows the live sessions.
+- `/sin-flow:setup` reports what the cloud route lacks. `sin-flow-cloud probe --start` starts a session that reports
+  what the cloud VM loaded.
+
 ### Your own scripts
 
 A step that acts outside the flow can run your own script instead of the built-in. The

@@ -51,13 +51,33 @@ One pattern is one defect shape in code. A checklist tag is not a pattern.
 6. `$S/findings.sh patterns` prints `repo slug tickets rows check_kind description` for each pattern on
    `check_repeat` tickets or more. It prints no pattern with a date in `proposed`. It prints no pattern with a row in
    `checks.tsv` of the profile folder, where the rule id is `<slug>`, `script:<slug>` or `structure:<slug>`.
-7. A printed pattern with the check kind `judgement` gets no proposal. It goes to the Watch list of the digest of
-   stage `exec`, with its count of tickets.
+7. A printed pattern with the check kind `judgement` gets one team rule proposal by § Team rule row, at most 5 for
+   each repo in a run, most tickets first. The other judgement patterns go to the Watch list of the digest of stage
+   `exec`, with their count of tickets, and step 9 does not mark them.
 8. Each other printed pattern gets one check proposal by `proposals.md`. Its layer is `profile`. Its switch is
    `check_repeat`. Its proposed copy is the seed file `D/flow-exec/proposed/user/work/<key>/check-<slug>/seed.md`.
    The evidence is the rows of that slug in `LD/pattern-rows.tsv`.
-9. After the digest names a printed pattern, in a proposal or in the Watch list, run
-   `$S/findings.sh proposed <repo> <slug>`. That pattern prints no more.
+9. After the digest names a printed pattern in a proposal, run `$S/findings.sh proposed <repo> <slug>`. That pattern
+   prints no more.
+
+## Team rule row
+
+A reviewer can find a judgement pattern when the review rules name it. The review package appends the profile's
+`review-team.md` to its rules, so one row there reaches every later finder of that repo.
+
+- Layer `profile`, switch `check_repeat`. The proposed copy is `D/flow-exec/proposed/user/profiles/<key>/review-team.md`.
+- The row is one block at the end of the file:
+
+  ```
+  ### T<next number> <SLUG IN CAPITALS> — <rows> findings / <tickets> tickets · <path globs of the rows>
+  - <the defect and the correct shape, in one or two sentences>
+  - seen: <review file> K<n>
+  ```
+
+- With no `review-team.md` in the profile folder, the proposal creates the file with the heading
+  `## team rules — <repo.slug>` and the row. Its **now** line says that the file turns the review depth to `thorough`
+  and turns on the review loop of exec step 6, so the user approves that change too.
+- The effect line: the rows of that slug in `LD/pattern-rows.tsv` from reviews after the apply, which must fall.
 
 ## Limits
 
@@ -72,8 +92,9 @@ The header is the seed header of `${CLAUDE_PLUGIN_ROOT}/skills/ingest/reference/
 
 - `## Problem`: the pattern in three sentences.
 - `## Evidence`: one line for each finding: the review file, the `K` id, `file:line`, the claim.
-- `## Fix order`: first an API or structure change that makes the defect impossible to write. Second a lint rule.
-  Third a script on the diff, for a defect that the linter cannot read. The plan picks the first one that fits and
+- `## Fix order`: first an API or structure change that makes the defect impossible to write. Second a lint rule,
+  or a spec in the repo's suite that fails while the defect is in the code. Third a script on the diff, for a defect
+  that the linter and a spec cannot read. The plan picks the first one that fits and
   says why.
 - `## Lint rule`: the linter is the profile key `lint.cmd`. The rule folder is the profile key `lint.rule_dir`. The
   message names the root-cause fix and ends with "If this rule is wrong here, stop and report."

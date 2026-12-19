@@ -150,7 +150,7 @@ handoff=$(pref handoff)
 handoff=${handoff:-auto}
 terminal=""
 case "$handoff" in
-  auto|same-session|print) row '✓' user handoff "handoff $handoff" ;;
+  auto|same-session|print|cloud) row '✓' user handoff "handoff $handoff" ;;
   tmux|cmux|iterm|ghostty|warp|orca) terminal=$handoff; row '✓' user handoff "handoff $handoff" ;;
   *)
     if is_script "$handoff"; then
@@ -158,7 +158,7 @@ case "$handoff" in
     elif [ -f "$(expand_home "$handoff")" ]; then
       row '✗' user handoff "handoff $handoff is not executable" "chmod +x $handoff"
     else
-      row '✗' user handoff "handoff '$handoff' is not auto, same-session, print, tmux, cmux, iterm, ghostty, warp, orca or an executable path" "set the hand-off again: Install step 4 ($INSTALL)"
+      row '✗' user handoff "handoff '$handoff' is not auto, same-session, print, tmux, cmux, iterm, ghostty, warp, orca, cloud or an executable path" "set the hand-off again: Install step 4 ($INSTALL)"
     fi ;;
 esac
 
@@ -356,6 +356,10 @@ if top=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null); then
     project_line="$key: profile $valid · base ${base:-?} $base_state · gates $gates_state · measure: $measure · sources: ${sources:-none}"
   fi
 fi
+
+while IFS=$'\t' read -r c_mark c_layer c_name c_text c_fix; do
+  [ -z "$c_mark" ] || row "$c_mark" "$c_layer" "$c_name" "$c_text" "$c_fix"
+done < <("$PLUGIN/bin/sin-flow-cloud" check "$dir" 2>/dev/null || true)
 
 language=$(pref chat_language)
 echo

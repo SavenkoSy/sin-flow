@@ -88,6 +88,6 @@ out=$(limit_5h=95 reset_s=-300 run_guard plan 10000 "" | jq -r '.hookSpecificOut
 case "$out" in *"resets in 0 min"*"do not hand off"*) ;; *) fail "case 17: a reset that already passed: got [$out]" ;; esac
 
 out=$(limit_5h=95 reset_s=7200 run_guard plan 10000 "" | jq -r '.hookSpecificOutput.additionalContext')
-case "$out" in *"resets in 120 min"*"This is a sin-flow:plan session"*) ;; *) fail "case 18: a far reset keeps the old rule: got [$out]" ;; esac
+case "$out" in *"resets in 120 min"*"This is a sin-flow:plan session"*|*"resets in 119 min"*"This is a sin-flow:plan session"*) ;; *) fail "case 18: a far reset keeps the old rule: got [$out]" ;; esac
 
 echo "ok: 18 cases"

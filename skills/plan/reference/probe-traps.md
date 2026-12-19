@@ -1,7 +1,6 @@
 # Probe traps
 
-Each trap has already cost at least one session. Read the relevant one before writing a probe, not
-after it produces a confusing result. Traps that only apply to one repo's stack belong in that
+Read the relevant trap before writing a probe, not after it produces a confusing result. Traps that only apply to one repo's stack belong in that
 repo's measure doc (`~/.claude/sin-flow/profiles/<key>/`), not here.
 
 ## A reopen may be a stale deploy
@@ -14,16 +13,13 @@ host, partial rollout, trace captured pre-merge).
 
 **Better: make the first probe a `deploy` probe.** Pick one or two *behavioural markers* whose value
 provably differs before and after the fixes under test, and print them before anything else runs.
-On one all-reopens batch this probe answered a ticket outright — the reopen was filed 45 min after
-merge against a build that had not shipped. **Write the marker into every fix comment** so a retest
+**Write the marker into every fix comment** so a retest
 can prove the build is live. A merged commit and green CI do not prove a backend is deployed: probe a
 route the fix adds (404 before, 401 after) beside a control route.
 
 ## One observation is not a rate
 
-"~15–20 % of loads" off one event in six samples is an anecdote with a percentage attached; five
-fresh reps of that case put the metric at one flat value, an order of magnitude under the threshold.
-For any intermittent claim run ≥ 5 reps and print **every** rep, not the max. Identical reps mean a
+A percentage off one event is an anecdote. For any intermittent claim run ≥ 5 reps and print **every** rep, not the max. Identical reps mean a
 deterministic cost and the "race" framing is wrong. State the rate measured and the rate needed after
 the fix; no reproduction at all is the finding. Hover bugs: vary the number of pointer moves
 (steps 1, 2, 3, 4, 6, 12 plus `hover()`), three reps each, every one printed.

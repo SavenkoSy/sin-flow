@@ -143,7 +143,28 @@ if [ "$(cd "$FLOW_CWD" && pwd -P)" = "$flow_home" ]; then
   repo_path=${repo_path/#\~/$HOME}
   [ -z "$repo_path" ] || [ ! -d "$repo_path" ] || FLOW_CWD=$repo_path
 fi
-if [ "$stage" = sin-flow:ingest ] && [ -z "$probe" ] && [ "$handoff" != same-session ] && [ "$handoff" != print ] &&
+if [ "$handoff" = cloud ]; then
+  short=${stage#sin-flow:}
+  [ -n "$short" ] || { [[ $prompt =~ ^/sin-flow:([a-z]+) ]] && short=${BASH_REMATCH[1]}; } || true
+  cloud_key=$("$prof" key "$FLOW_CWD" 2>/dev/null || true)
+  cloud_stages=$([ -z "$cloud_key" ] || "$prof" "$cloud_key" get cloud.stages 2>/dev/null || true)
+  [ -n "$cloud_stages" ] || cloud_stages=$("$prof" user cloud_stages 2>/dev/null || true)
+  if [ "${CLAUDE_CODE_REMOTE:-}" = true ]; then
+    handoff=same-session
+    if [ -z "$probe" ] && [ -n "$stage" ] && [[ $extra == " continue:"* ]]; then
+      mkdir -p "$target_dir/cloud"
+      printf '%s\t%s\t%s\t%s\n' "$stage" "$target" "${extra# }" "$level" > "$target_dir/cloud/next"
+      "$(dirname "$adapters")/sin-flow-cloud" stop || true
+      echo "recorded: the local machine starts the next cloud session for $stage. Stop here."
+      exit 0
+    fi
+  elif [ "${FLOW_CLOUD:-}" = off ] || [ -z "$short" ] || [[ " ${cloud_stages//,/ } " != *" $short "* ]]; then
+    handoff=$("$prof" user cloud_local 2>/dev/null || true)
+    handoff=${handoff:-auto}
+    case "$handoff" in "~"/*) handoff="$HOME/${handoff#\~/}" ;; esac
+  fi
+fi
+if [ "$stage" = sin-flow:ingest ] && [ -z "$probe" ] && [ "$handoff" != same-session ] && [ "$handoff" != cloud ] && [ "$handoff" != print ] &&
    [ "${CLAUDE_CODE_ENTRYPOINT:-}" != claude-desktop ] && [ "$("$prof" user workspace 2>/dev/null)" = orca ] &&
    git_dir=$(git -C "$FLOW_CWD" rev-parse --absolute-git-dir 2>/dev/null) &&
    [ "$git_dir" = "$(git -C "$FLOW_CWD" rev-parse --path-format=absolute --git-common-dir)" ] &&
@@ -183,6 +204,7 @@ if [ -n "$stage" ] && [ -n "${off_ids// /}" ]; then
 fi
 FLOW_PROMPT="${default_account}${FLOW_CONFIG_DIR:+CLAUDE_CONFIG_DIR=$(q "$FLOW_CONFIG_DIR") FLOW_EXPECT_CONFIG_DIR=$(q "$FLOW_CONFIG_DIR") }claude -n $(q "$FLOW_NAME") --model $(q "$FLOW_MODEL")${effort:+ --effort $(q "$effort")}${plugins_off} $(q "$text")"
 export FLOW_CWD FLOW_NAME FLOW_MODEL FLOW_PROMPT FLOW_CONFIG_DIR
+export FLOW_STAGE="$stage" FLOW_TARGET="$target" FLOW_EXTRA="$extra" FLOW_TASK="$prompt" FLOW_GOAL="$goal"
 line="cd $(q "$FLOW_CWD") && $FLOW_PROMPT"
 
 print_line() {
@@ -228,6 +250,14 @@ case "$mode" in
     [ -x "$launcher" ] || { print_line; exit 0; }
     [ -z "$probe" ] || args=("$probe")
     ;;
+  cloud)
+    launcher="$adapters/cloud.sh"
+    [ -z "$probe" ] || args=("$probe")
+    tab_terminal=$(pref cloud_local)
+    [ "${tab_terminal:-auto}" != auto ] || tab_terminal=$(detect)
+    is_terminal "$tab_terminal" || tab_terminal=""
+    export FLOW_CLOUD_TAB_TERMINAL=$tab_terminal
+    ;;
   "@terminal")
     terminal=$handoff
     launcher="$adapters/$terminal.sh"
@@ -246,7 +276,7 @@ esac
 free_pct() { memory_pressure 2>/dev/null | sed -n 's/.*free percentage: *\([0-9][0-9]*\)%.*/\1/p'; }
 floor=$(pref memory_floor)
 floor=${floor%%.*}
-if [ -z "$probe" ] && [ "${floor:-0}" -gt 0 ] 2>/dev/null && command -v memory_pressure >/dev/null; then
+if [ -z "$probe" ] && [ "$handoff" != cloud ] && [ "${floor:-0}" -gt 0 ] 2>/dev/null && command -v memory_pressure >/dev/null; then
   free=$(free_pct)
   if [ -n "$free" ] && [ "$free" -lt "$floor" ]; then
     lock="$FLOW_HOME/tab-queue.lock"
@@ -281,7 +311,7 @@ fi
 rc=0
 "$launcher" ${args[@]+"${args[@]}"} || rc=$?
 if [ "$rc" -eq 0 ]; then
-  [ -n "$probe" ] || { echo "opened: ${terminal:-$(basename "$launcher")} tab \"$FLOW_NAME\" in $FLOW_CWD"; close_plain_shell; }
+  [ -n "$probe" ] || [ "$handoff" = cloud ] || { echo "opened: ${terminal:-$(basename "$launcher")} tab \"$FLOW_NAME\" in $FLOW_CWD"; close_plain_shell; }
   exit 0
 fi
 echo "$(basename "$launcher") exited $rc: no tab opened" >&2

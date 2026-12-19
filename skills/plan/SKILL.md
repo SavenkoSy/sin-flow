@@ -19,6 +19,9 @@ ${CLAUDE_PLUGIN_ROOT}/skills/plan/
 
 Chat with the user in the `chat_language` option (`sin-flow-profile user chat_language`), or in the language the user writes in when it is absent. Headings and fixed phrases defined here are rendered in that language. Files, commits, PRs and issues are always English.
 
+**Cloud session.** `CLAUDE_CODE_REMOTE` is `true` and the `handoff` option is `cloud` → read
+`${CLAUDE_PLUGIN_ROOT}/skills/exec/reference/cloud.md` first and follow it. In each other session, skip this line.
+
 ## Arguments
 
 | Invocation | Meaning |
@@ -66,12 +69,9 @@ only for a unit that adds a table, a migration or an abstraction other units bui
 
 ## The doctrine — why this stage exists
 
-**A plan written from source reading is not trustworthy enough to code from.** Measured over four
-earlier batches (read: the old plan stage's record): 5 of 11, 2 + 3 of 10, 3 of 8 and 7 of 11 tickets
-changed once measured — four planned fixes would have shipped without fixing their ticket.
-
-**Expect ~20 % attrition and ~30 % root-cause rewrites; an all-reopens batch attrites ~half.** A pass
-that confirms every ticket exactly as filed is a sign nothing was measured. The causes that made
+**A plan written from source reading is not trustworthy enough to code from.** In past batches a third
+to two thirds of the tickets changed once measured. A pass that confirms every ticket exactly as filed
+is a sign nothing was measured. The causes that made
 reopens ship no code, each with its fix:
 
 | Cause | Fix |
@@ -100,13 +100,13 @@ the branch is only local, use the local ref, not `origin/`.
 **A unit that waits for another unit never waits before its work.** In this repo, its branch is the base (above),
 also when it has no commit yet. Its `work/<key>/<first id>/plan.md` is the contract: each Step 3 brief reads it.
 **In another repo** (the `after:` row names it), do Steps 2 to 9 the same way, with the base of this repo. Then, before
-Step 10, find its PR: `gh pr list -R <its repo> --head <its branch> --state all --json url,state -q '.[0]'`.
+Step 10, find its PR: `sin-flow-gh pr list -R <its repo> --head <its branch> --state all --json url,state -q '.[0]'`.
 `CLOSED` and not merged: one line to the user, and stop. No PR: write one line to the user, `Plan <id> is ready and waits
 for the PR of <first id> in <its repo>. It stops after 24 h.` Then start one background Bash with
 `run_in_background`, and end the turn:
-`deadline=$(( $(date +%s) + 86400 )); until [ -n "$(gh pr list -R <its repo> --head <its branch> --state all --json state -q '.[0].state')" ] || [ $(date +%s) -gt $deadline ]; do sleep 60; done`.
+`deadline=$(( $(date +%s) + 86400 )); until [ -n "$(sin-flow-gh pr list -R <its repo> --head <its branch> --state all --json state -q '.[0].state')" ] || [ $(date +%s) -gt $deadline ]; do sleep 60; done`.
 The notification wakes the session. Run the lookup again. No PR: write `Plan <id> stopped: no PR of <first id> in 24 h.`
-and end. `OPEN` or `MERGED`: write `gh pr diff <url>` to `<work>/first-pr.diff` and `gh pr view <url> --json
+and end. `OPEN` or `MERGED`: write `sin-flow-gh pr diff <url>` to `<work>/first-pr.diff` and `sin-flow-gh pr view <url> --json
 headRefName,headRefOid,files` to `<work>/first-pr.json`. One `plan-audit` reads `first-pr.diff` in full against the
 plan and names each line that the diff breaks. Fix each hit, then go to Step 10.
 
@@ -135,7 +135,7 @@ the units and file clusters. A seed from ingest or an epic intake may also carry
 - **`## Open decisions`** become Rulings lines (Step 6).
 
 An epic seed is the user's word; read it once. Check whether an adjacent batch the seed names has
-started (`git branch -r --list`, `gh pr list -R <repo.slug>`) — a sequencing constraint is only real if it has.
+started (`git branch -r --list`, `sin-flow-gh pr list -R <repo.slug>`) — a sequencing constraint is only real if it has.
 
 ## Step 2 — Read every ticket, latest comment first
 
@@ -143,7 +143,7 @@ When the tracker is GitHub issues, one pass over every ticket, bodies **and** co
 
 ```bash
 for n in <numbers>; do
-  gh issue view $n -R <repo.slug> --json number,title,state,labels,body,comments \
+  sin-flow-gh issue view $n -R <repo.slug> --json number,title,state,labels,body,comments \
     --jq '"STATE: \(.state)\nTITLE: \(.title)\n\n--- BODY ---\n\(.body)\n\n--- COMMENTS ---\n"
           + ([.comments[] | "[\(.createdAt) \(.author.login)]\n\(.body)"] | join("\n···\n"))'
 done
@@ -160,7 +160,7 @@ Exec reports that line in its final message.
 explicitly unverified (those are yours), and what would *disprove* it — that is the probe.
 
 **A suggested fix may not be buildable** — one probe settles it before the plan builds on it.
-**Look for a teammate's fix first**: `gh pr list -R <repo.slug> --search <N>` and the new branches from the fetch;
+**Look for a teammate's fix first**: `sin-flow-gh pr list -R <repo.slug> --search <N>` and the new branches from the fetch;
 a teammate already carrying it → the ticket is dropped and the measurement goes on the issue — in upstream mode the measurement stays in `work/` and the plan row names the other PR.
 
 ## Step 3 — Source analysis fan-out, one message
@@ -278,14 +278,16 @@ alone in its wave**; a consumer sits after its producer. One line per wave sayin
 `Re-verify`, `Tests`, `Not in scope`, and `UI checklist` when the profile has `ui.visual_check`:
 - `Every copy` is **the grep and what it found** — the exact command over the symbol, prop,
   predicate or literal the change touches, every hit at `file:line` with in scope / out of scope and
-  one reason; a copy with the same defect is always in scope. It exists because "fix touched one
-  branch, left the identical sibling broken" is the one QA failure that recurred across four tickets
-  after prose rules already forbade it: a required section is a gate, prose is not.
+  one reason; a copy with the same defect is always in scope. A fix that leaves an identical sibling
+  broken is a recurring QA failure: a required section is a gate, prose is not.
 - `Every writer` — for each column the change writes or starts reading differently, every other
   writer (jobs, callbacks, services, raw SQL, merges) at `file:line` with the guard it applies and
   whether the change carries it (measured: would have caught 4 of 17 post-PR defects).
 - A trap the plan names gets a discriminating test that ships; every new test fails with its hunk
   reverted; re-verify asserts the ticket's symptoms 1:1 at the rendered layer.
+- A unit that must keep behaviour (a refactor, a data or API migration, a replaced library) names a differential
+  test in `Tests`: the old code and the new code get the same inputs and must give the same output. A unit with an
+  invariant over many inputs names a property test when the repo already has a property library.
 - `UI checklist` — numbered, each item `URL → what must be visible`, on the profile's `ui.device`
   first when set; exec turns each into one browser check, so each item is checkable or says why not.
 
@@ -333,8 +335,8 @@ same first line. Else a comment with the first line `<!-- sin-flow:plan -->` and
 Else create one. Never take a `sin-flow:plan` comment of another plan. Over 60 000 bytes → `sin-flow-mirror --comment plan.md
 <dir>` writes and prints `<dir>/plan-mirror-<n>.md`: part 1 goes where `mirror.md` goes, each next part is the comment
 with its own first line `<!-- sin-flow:plan <id> part <n> -->`, edited in place the same way. Never split by hand. Each new evidence file → one
-`gh issue comment --body-file`, from its own `sin-flow-mirror` copy without `--comment`. The script strips every local path.
-`gh issue comment` fails with a `GraphQL:` error → post the same file once through REST:
+`sin-flow-gh issue comment --body-file`, from its own `sin-flow-mirror` copy without `--comment`. The script strips every local path.
+`sin-flow-gh issue comment` fails with a `GraphQL:` error → post the same file once through REST:
 `gh api repos/<slug>/issues/<N>/comments -F body=@<file>`.
 A multi-ticket plan goes to every ticket's issue.
 
@@ -358,7 +360,7 @@ not in the check. Re-mirror if the plan changed.
   unproven and list the candidates. Never a comment that reads as "QA was wrong".
 - with `tracker.board` and `tracker.write.status: on`: if verified fixed or verified not-reproducible,
   move Status to the board's QA column by name, one command per ticket with literal values:
-  `gh project item-edit <number> --owner <owner> --url <issue url> --field Status --value <QA column>`.
+  `sin-flow-gh project item-edit <number> --owner <owner> --url <issue url> --field Status --value <QA column>`.
   `tracker.board` is `<owner>#<number>`. The column name, and the field and option ids for a `gh` older
   than 2.97 (no `--field`), are in `~/.claude/sin-flow/profiles/<key>/board/rules.md`. The Bash shell can
   be zsh, which does not split an unquoted `$var`: never pass ids or ticket pairs through `set -- $var`.

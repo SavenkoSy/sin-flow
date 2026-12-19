@@ -61,7 +61,7 @@ for k in merge after_review branch_prefix; do printf '%s: %s\n' "$k" "$(sin-flow
   disclosure, and the caller's `trailer` is appended to the commit message.
 - **Git text is English** — commit subject and body, PR title and body. A UI label becomes its
   English description, never a quote; only a code identifier or a quoted measured value stays as is.
-  Before `git commit` and `gh pr create`, pipe each text through
+  Before `git commit` and `sin-flow-gh pr create`, pipe each text through
   `jq -Rse 'test("\\p{Cyrillic}") | not'`; non-zero → translate, and say so in a `NOTE`.
 - Never stage secrets, `.env*` files or credentials.
 - Report in the return block only; free text goes in `NOTE:` lines.
@@ -83,7 +83,7 @@ for each hit and exits 1 when there is one. Run it on every commit, also when ea
 
 | what | convention | profile deviation |
 |---|---|---|
-| base | `gh repo view --json defaultBranchRef -q .defaultBranchRef.name` | `repo.base`; the prompt's `base` beats both |
+| base | `sin-flow-gh repo view --json defaultBranchRef -q .defaultBranchRef.name` | `repo.base`; the prompt's `base` beats both |
 | branch | `<prefix>/<type>/<id>/<slug>` | `git.branch` (template, e.g. `epic-<N>`; fill `<N>`/`<id>` verbatim from the prompt) |
 | commit subject | `[<ID>] <title>` when the unit has an id, else `<title>` | `git.commit_subject` (template with `<id>`, `<title>`) |
 | commit unit | one commit per dispatch, staging judged from the diff | `git.commit_unit: story` → exactly the caller's `FILES` |
@@ -175,38 +175,38 @@ the tree of that commit. Non-zero → do not push, `STATUS: blocked`,
 `NOTE: no green gate for <sha> — run mode gate, then commit again`. The commit stays local. Nothing to commit and
 the branch is ahead of `<push-remote>` → skip steps 4–6, run the green check, then push.
 
-`shots` given → after the push, `gh pr list --head <branch> --state open --json url`. A PR is open → § Screens step 3.
+`shots` given → after the push, `sin-flow-gh pr list --head <branch> --state open --json url`. A PR is open → § Screens step 3.
 
 ## Mode `ship` — push and open the PR
 
 1. `git status --porcelain` clean apart from untracked L1 hits; otherwise `STATUS: blocked` with the
    paths in a `NOTE`. Then `sin-flow-gate green-for <work_dir> "$(git rev-parse HEAD)"`. Non-zero → do not push,
    `STATUS: blocked`, `NOTE: no green gate for <sha> — run mode gate, then ship again`. Never push past this check.
-2. `git push -u <push-remote> <branch>`; `gh pr list --head <branch> --state all --json number,url,state` —
-   a PR exists → § Screens step 3 when `shots` is given and the PR is open, then report its URL, done. Upstream mode: `gh pr list -R <repo.slug> --head <branch> --state all
+2. `git push -u <push-remote> <branch>`; `sin-flow-gh pr list --head <branch> --state all --json number,url,state` —
+   a PR exists → § Screens step 3 when `shots` is given and the PR is open, then report its URL, done. Upstream mode: `sin-flow-gh pr list -R <repo.slug> --head <branch> --state all
    --json number,url,state,headRepositoryOwner`, keep the rows whose `headRepositoryOwner.login` = `<fork-owner>`.
 3. Base: prompt `base` → `repo.base` → GitHub default branch.
 4. Upstream mode: the body is `body_file`, written to `${CLAUDE_PLUGIN_ROOT}/skills/ingest/reference/upstream.md` § PR body; the `[<ID>]`, `Ref #<N>`,
    Why/What/Rollback and 200-word rules below do not apply; the diff-stat reconcile does.
    Body: `body_file`, else write `<work_dir>/pr-body.md` from the caller's paragraph and the diff.
    Shape, in order: a signature line `[<ID>]` when there is an id; `Ref #<N>` for a GitHub issue —
-   non-closing, verified with `gh issue view <N> -R <repo.slug>`, never `Close`/`Fix`/`Resolve` in any form, and
+   non-closing, verified with `sin-flow-gh issue view <N> -R <repo.slug>`, never `Close`/`Fix`/`Resolve` in any form, and
    omitted for a non-GitHub prefix; then `## Why`, `## What`, `## Rollback` — a heading with no
    content says so on its own line. No Test plan, no QA checklist. `wc -w` ≤ 200; over → cut, never
    pad. Run `git diff --stat origin/<base>...HEAD` and make sure What accounts for every file in it.
    `shots` given → § Screens step 1 adds the last heading to the body file.
-5. Upstream mode: `gh pr create -R <repo.slug> --base <base> --head <fork-owner>:<branch> --title '<title>' --body-file <path>` —
-   no `--assignee`, no `--milestone`, no assignee retry. Otherwise `gh pr create --base <base> --head <branch> --assignee @me --title '<title>' --body-file <path>`, plus `--draft` when `draft` is true, plus
+5. Upstream mode: `sin-flow-gh pr create -R <repo.slug> --base <base> --head <fork-owner>:<branch> --title '<title>' --body-file <path>` —
+   no `--assignee`, no `--milestone`, no assignee retry. Otherwise `sin-flow-gh pr create --base <base> --head <branch> --assignee @me --title '<title>' --body-file <path>`, plus `--draft` when `draft` is true, plus
    `--milestone '<milestone>'` when `tracker.board` is set and the `Ref #<N>` issue has one
-   (`gh issue view <N> -R <repo.slug> --json milestone`);
+   (`sin-flow-gh issue view <N> -R <repo.slug> --json milestone`);
    title = the convention subject. Then run `git log --format=%s origin/<base>..HEAD | grep -oE '\[[A-Z]+-[0-9]+\]' |
    sort -u -t- -k2n | tr -d '\n'`. When it prints more than one id, the title starts with that text. The caller's
-   text follows without its own `[<ID>]`. `--assignee` fails → `gh pr edit <url> --add-assignee @me`. Then
+   text follows without its own `[<ID>]`. `--assignee` fails → `sin-flow-gh pr edit <url> --add-assignee @me`. Then
    `sin-flow-rerequest <url>` in the checkout: it requests the profile's `review.request`. A failure there is a `NOTE`, never a block.
-   `shots` given → § Screens step 2 adds its flags to `gh pr create`.
-6. Link check, when the profile sets `pr.relink_after_bot: on`: after 60 s, `gh pr view <url> --json body,closingIssuesReferences`.
+   `shots` given → § Screens step 2 adds its flags to `sin-flow-gh pr create`.
+6. Link check, when the profile sets `pr.relink_after_bot: on`: after 60 s, `sin-flow-gh pr view <url> --json body,closingIssuesReferences`.
    The body now has a `Closes #<N>` line that a bot added and the list is empty → write the body that this
-   `gh pr view` returned to `<work_dir>/pr-body-relink.md` and save it with `gh pr edit <url> --body-file` on that file,
+   `sin-flow-gh pr view` returned to `<work_dir>/pr-body-relink.md` and save it with `sin-flow-gh pr edit <url> --body-file` on that file,
    with no `--attach`. Never save the body file of step 4 here: it can hold local image paths. Then read the list again. Still empty → a `NOTE`, never a block.
 
 ## Screens: the screenshots in the PR body
@@ -217,15 +217,15 @@ For `ship` and `commit`, when the prompt has `shots`. Upstream mode: skip this s
    block that the body file already has. Add the last heading `## Screens` to the body file. Below it, each shot gets
    three lines: its caption in English, then `![<the same text>](<absolute path>)`, then an empty line. The 200-word
    limit counts only the text above this heading.
-2. No PR yet: add `--attach '<absolute path>'` for each shot to `gh pr create`. `gh` uploads each file and puts its link
+2. No PR yet: add `--attach '<absolute path>'` for each shot to `sin-flow-gh pr create`. `gh` uploads each file and puts its link
    in the place of the path.
-3. The branch has an open PR: read its body with `gh pr view <url> --json body -q .body`. Remove the `## Screens`
+3. The branch has an open PR: read its body with `sin-flow-gh pr view <url> --json body -q .body`. Remove the `## Screens`
    heading and, below it, only the caption lines, the image lines and the empty lines up to the first other line.
    Put the block of step 1 at the end and write the result to `<work_dir>/pr-body-screens.md`. Run
-   `gh pr edit <url> --body-file <that file>` with one `--attach` flag for each shot. The new shots replace the old ones.
+   `sin-flow-gh pr edit <url> --body-file <that file>` with one `--attach` flag for each shot. The new shots replace the old ones.
 4. `gh` exits non-zero and prints the PR URL → an upload failed, and the PR is open. Do not create the PR again. Read
    the body back. Remove each shot whose image line still has a local path. No shot left → remove the heading also.
-   Save it with `gh pr edit <url> --body-file`. `NOTE: screens: <n> of <m> attached`. Never a block.
+   Save it with `sin-flow-gh pr edit <url> --body-file`. `NOTE: screens: <n> of <m> attached`. Never a block.
 5. `gh` exits non-zero and prints no PR URL → run the command one more time with no `--attach` flag and with the body
    without the `## Screens` block. `NOTE: screens: not attached`. Never a block.
 

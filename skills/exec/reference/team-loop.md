@@ -6,7 +6,7 @@ The PR is ready until a point reproduces. The goal of this phase is an approved 
 After each push, run step 1 again before you write to the user. Act on every new point without a question. Write to
 the user only when you wait for a person outside this session.
 
-1. **State.** `gh pr view <url> --json state,reviewDecision,reviews,comments,mergeStateStatus,mergeCommit > <workspace>/pr.json`,
+1. **State.** `sin-flow-gh pr view <url> --json state,reviewDecision,reviews,comments,mergeStateStatus,mergeCommit > <workspace>/pr.json`,
    grep it. `state` is `MERGED` → ledger `Plan <id>: merged <mergeCommit.oid>`, `status: merged` in the plan header, then
    § After the merge of `reference/visual-check.md` (one `sin-flow:implementer`, grid role `visual`: the route sweep and
    the merge check), then `reference/qa-check.md` when the profile sets `qa.check: on` (with `qa.check: manual`, the `sin-flow-qa wait` line of the exec skill in its place), once, and the loop ends; a `WAKE merged` takes this same path. `DIRTY` → one rebase round onto the base. `BEHIND` alone is no reason to rebase: the team merges it as is, and GitHub asks for an update when a rule needs one. A rebase round — an `sin-flow:implementer` (grid role `rebase`)
@@ -42,8 +42,8 @@ the user only when you wait for a person outside this session.
    changed, `DIRTY`, new activity by anyone but the author and a deploy bot, new commits on a feature-branch
    base, the first PR merged, or this PR merged (`WAKE merged: <url>`). A failed or empty `gh` read is never a wake. Every wake → step 4 first, except `WAKE merged`, which runs step 1 only and ends the loop. A `WAKE activity` needs
    nothing more: start the watcher again. For a draft PR whose first PR merged, in the same repo: if `baseRefName` is still the first
-   branch, run `gh pr edit <url> --base <profile base>`. Then run the rebase round of step 1 onto the profile base,
-   and push. Then, in both repo cases: run `gh pr ready <url>` and write one line to the user. Other wakes stay as
+   branch, run `sin-flow-gh pr edit <url> --base <profile base>`. Then run the rebase round of step 1 onto the profile base,
+   and push. Then, in both repo cases: run `sin-flow-gh pr ready <url>` and write one line to the user. Other wakes stay as
    they are: the rebase round of step 1, the push, one line to the user. After a rebase wake, start the watcher
    again. A draft stays a draft for a person. The watcher exits with no `WAKE` line (a kill, the 24 h end) → step 1
    at once, then start it again. A `WAKE checks red` is a finding: read the failed job with `gh run view <id>
@@ -51,7 +51,7 @@ the user only when you wait for a person outside this session.
 6. **No fix is pushed unreviewed.** One batched round (grid role `fix`) for every reproduced point and the user's: fix each point
    where it was flagged and in every sibling of the same pattern on the branch (the flagged query → every sibling
    query; the flagged error list → every rescue of that client; a flagged test fixture (a recorded response, a factory, a snapshot) → every
-   fixture on the branch against its spec's inputs) — points fixed in one place only came back three times. Then step 6 of `skills/exec/SKILL.md` § Final gate and final review on the fix commits, then the visual check again when a fix changed a rendered surface, then `sin-flow:shipper` `commit` (with the new `shots` when the check ran again) — commit and push (a new commit shows the reviewer only the change), then a reply in each thread with
+   fixture on the branch against its spec's inputs) — points fixed in one place only came back three times. Then step 6 of `skills/exec/SKILL.md` § Final gate and final review on the fix commits, with `--round` counted from 1 for each batch, then the visual check again when a fix changed a rendered surface, then `sin-flow:shipper` `commit` (with the new `shots` when the check ran again) — commit and push (a new commit shows the reviewer only the change), then a reply in each thread with
    the fix SHA. When the profile sets `review.request`, run `sin-flow-rerequest <PR url>` after every reply batch, with a push or without one: it re-requests
    the profile's `review.request` and everyone who reviewed the PR, and skips an approved PR.
 7. **Merge when the user merges his own PRs.** `merge.auto` is `on` or `shadow` → after each wake that leaves the PR

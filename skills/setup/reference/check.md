@@ -17,7 +17,7 @@ A `✗ project profile` row with "no profile for this repo" means that the mode 
 | layer | the script checks | fix offered |
 |---|---|---|
 | flow | `claude plugin list` shows `sin-flow` enabled; `sin-flow-profile`, `sin-flow-infer`, `sin-flow-handoff` on PATH; the Stop hook `work-commit.sh` in the plugin's `hooks/hooks.json`; `gh auth status`; `git`, `jq`, `bash` | `claude plugin install sin-flow@sin-flow`; `gh auth login`; `brew install …` |
-| user | the three folders; the local git; preferences not migrated; the copy on GitHub; the values of `handoff`, `workspace` and `reviewer_watch`; `context_guard` and `limit_guard` not configured; the status line wrapper, its wrapped file and the writer of the limit guard; the terminal; the three model tiers; the last three lines of `stop-commit.log` | the row names it |
+| user | the three folders; the local git; preferences not migrated; the copy on GitHub; the values of `handoff`, `workspace` and `reviewer_watch`; the cloud route when `handoff` is `cloud` or the profile sets `cloud.stages` (`sin-flow-cloud check`: the notes remote, the generated cloud home, the trigger file or the default environment, the plugin on the account); `context_guard` and `limit_guard` not configured; the status line wrapper, its wrapped file and the writer of the limit guard; the terminal; the three model tiers; the last three lines of `stop-commit.log` | the row names it |
 | project | `sin-flow-profile validate` (required keys, paths, `notes.mirror` and `tracker.adapter` scripts executable, `sources.*` env files: present, `600`, git-ignored, variable present); `gh repo view <slug>`; `git ls-remote --heads origin <base>`; every gate command's binary on PATH; `sin-flow-infer` vs `## Inferred` — base or `gate files:` changed? | `sin-flow-infer --write <key>`, then name the gates; `chmod 600 <file>`; "add to .gitignore" |
 
 The script reads every value with `sin-flow-profile user <key>`.
@@ -34,7 +34,8 @@ The script cannot do these. It prints a `?` row for each of the first two. Chang
 
 ## Fixes
 
-Offer the fix of each row. Apply a fix only after a "yes". A fix that names a step of `reference/install.md` is a
+Offer the fix of each row. Apply a fix only after a "yes". A fix that starts with `owner:` is a step that only the user
+can do. Print it as a numbered step. Never run it. A fix that names a step of `reference/install.md` is a
 question of the install: read only that step, ask its question, then save the answer as that step says.
 
 ## Output

@@ -1,0 +1,14 @@
+This session is a probe. Change no product file and open no pull request. Write the output of each numbered command to the file probe-report.md in the work folder that the bootstrap printed (work/<key>/cloud-probe/), one heading for each number. Record a command that fails with its error text.
+   a. pwd; ls; then for each clone here: git remote -v and git branch --show-current
+   b. echo "$CLAUDE_CODE_REMOTE $CLAUDE_CODE_REMOTE_SESSION_ID"; check-tools; nproc; free -g; df -h /
+   c. ls -la "$HOME/.claude" "$HOME/.claude/plugins" "$HOME/.claude/skills" 2>&1
+   d. command -v sin-flow-profile sin-flow-handoff sin-flow-gate sin-flow-gh sin-flow-cloud gh 2>&1
+   e. List the skills, the agents and the hooks that this session loaded. Name each one that starts with sin-flow.
+   f. The bootstrap report of step 2, as it printed it.
+   g. Write one file with a trailing code comment and one English file with a passive sentence in the work folder. Record for each write if a hook denied it. Delete the two files.
+   h. sin-flow-profile user handoff; sin-flow-profile user reviews_dir; sin-flow-gh --mode
+   i. gh pr list 2>&1 | head -3; sin-flow-gh pr list --state all --limit 3 --json number,state 2>&1; sin-flow-gh repo view --json nameWithOwner,defaultBranchRef 2>&1
+   j. git -C <the notes clone> push origin HEAD:refs/heads/<the notes branch of the bootstrap report> 2>&1 | tail -2
+   k. service postgresql start 2>&1 | tail -1; ruby -v; node -v; python3 --version
+   l. The model of this session, and the transcript path of this session if a hook input or an environment variable names it.
+   m. The permission mode of this session.

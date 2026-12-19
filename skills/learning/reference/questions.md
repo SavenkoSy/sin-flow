@@ -22,7 +22,7 @@ list is also its digest form: the items are the timeline columns and the stage-s
 2. Hand-off events — every TOOL line that launches a hand-off (`sin-flow-handoff`, or the launcher that the `handoff`
    option names): HH:MM, ctx at that minute, full command, the
    nearest preceding CTX GUARD / LIMIT GUARD / USER line verbatim, the `RESULT:` line that came back (`opened:`,
-   `paste into …`, `continue in this session:`, `exited <n>: no tab opened`; older runs print `session:`),
+   `paste into …`, `continue in this session:`, `exited <n>: no tab opened`),
    whether the goal text was carried verbatim, and whether the assistant stopped or kept working
    (quote its next line).
 3. Guard messages — every `CTX GUARD`, `LIMIT GUARD`, `Usage limit reached`: HH:MM, ctx, the assistant's next

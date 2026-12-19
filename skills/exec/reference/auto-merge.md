@@ -10,7 +10,7 @@ argue with its line.
 2. **The review names the head.** A fix commit followed the last review package → run steps 3 to 5 of § Final gate
    and final review once more on the fix commits, with `--depth quick`, into `<workspace>/final-review-<n>`. The new
    package then names the head. No fix commit after the last package → skip this step.
-3. **Wait for the checks.** Run the script only after the `gh pr checks <PR> --watch` call of § Solo ended. A red
+3. **Wait for the checks.** Run the script only after the `sin-flow-gh pr checks <PR> --watch` call of § Solo ended. A red
    check goes through its fix round first, and then step 2 applies.
 4. **Run the script** in the checkout: `sin-flow-automerge <PR url> <workspace>`. Add `--ui-surface` when a plan unit
    says `UI surface: yes`. Ledger the line that it prints.

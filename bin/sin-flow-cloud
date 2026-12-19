@@ -1,0 +1,916 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+FLOW_HOME="${FLOW_HOME:-$HOME/.claude/sin-flow}"
+bin="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+plugin="$(dirname "$bin")"
+prof="$bin/sin-flow-profile"
+table="$FLOW_HOME/cloud-sessions.tsv"
+columns='ts\tkey\tid\tstage\tsession\turl\taccount\troute\tbranch\tnotes_branch\tcwd\tprompt\tstate'
+session_re='(session|cse)_[A-Za-z0-9_-]+'
+mac_only='(^|[;&|(`[:space:]])(osascript|caffeinate|pbcopy|pbpaste|memory_pressure|afplay|launchctl|pmset)[[:space:]]|(^|[;&|(`[:space:]])open -[A-Za-z]|^[[:space:]]*say[[:space:]]'
+email_re='[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}'
+secret_names='(^|/)(\.env[^/]*|[^/]*\.pem|[^/]*\.key|[^/]*\.p12|credentials[^/]*|id_[a-z0-9]+)$'
+
+usage() {
+  cat >&2 <<'EOF'
+usage: sin-flow-cloud home [--from DIR] [--out DIR] [--key KEY] [--check]
+       sin-flow-cloud start [--probe]            (called by the cloud hand-off adapter)
+       sin-flow-cloud probe [--start] [DIR]
+       sin-flow-cloud watch [--once]
+       sin-flow-cloud list
+       sin-flow-cloud tab <session id> [--cwd DIR] [--account DIR] [--branch BRANCH]
+       sin-flow-cloud steer <session id> <text>
+       sin-flow-cloud stop [hook|done]           (in a cloud session)
+       sin-flow-cloud check [DIR]
+EOF
+  exit 2
+}
+
+fail() { local rc=$1; shift; echo "sin-flow-cloud: $*" >&2; exit "$rc"; }
+pref() { "$prof" user "$1" 2>/dev/null || true; }
+field() { "$prof" "$1" get "$2" 2>/dev/null || true; }
+expand_home() { case "$1" in "~"/*) printf '%s\n' "$HOME/${1#\~/}" ;; *) printf '%s\n' "$1" ;; esac; }
+now() { date -u +%Y%m%dT%H%M%SZ; }
+
+route_of() {
+  local route
+  route=$(field "$1" cloud.route)
+  [ -n "$route" ] || route=$(pref cloud_route)
+  echo "${route:-trigger}"
+}
+
+trigger_env_of() {
+  local file account=${2:-}
+  file=$(field "$1" cloud.trigger_env)
+  [ -n "$file" ] || file="${XDG_CONFIG_HOME:-$HOME/.config}/sin-flow/cloud/$1.env"
+  file=$(expand_home "$file")
+  if [ -n "$account" ] && [ -f "${file%.env}@$(basename "$account").env" ]; then file="${file%.env}@$(basename "$account").env"; fi
+  echo "$file"
+}
+
+lock_notes() {
+  local lock="$FLOW_HOME/.autosave.lock" i
+  for i in $(seq 1 "${SIN_FLOW_CLOUD_LOCK_TRIES:-60}"); do
+    mkdir "$lock" 2>/dev/null && return 0
+    [ -z "$(find "$lock" -maxdepth 0 -mmin +10 2>/dev/null)" ] || rmdir "$lock" 2>/dev/null || true
+    sleep 0.5
+  done
+  return 1
+}
+unlock_notes() { rmdir "$FLOW_HOME/.autosave.lock" 2>/dev/null || true; }
+
+push_notes() {
+  local message=$1 branch
+  shift
+  lock_notes || fail 3 "the notes folder is busy: $FLOW_HOME/.autosave.lock"
+  (
+    cd "$FLOW_HOME"
+    for path in "$@"; do [ ! -e "$path" ] || git add -- "$path"; done
+    git diff --cached --quiet || git commit -q -m "$message" >/dev/null
+    branch=$(git branch --show-current)
+    git push -q origin "HEAD:refs/heads/${branch:-main}" >/dev/null
+  ) || { unlock_notes; fail 3 "the notes were not pushed. Run git -C $FLOW_HOME status and repair what it names"; }
+  unlock_notes
+}
+
+epoch_of() {
+  date -u -j -f %Y%m%dT%H%M%SZ "$1" +%s 2>/dev/null ||
+    date -u -d "$(printf '%s' "$1" | sed -E 's/^(....)(..)(..)T(..)(..)(..)Z$/\1-\2-\3 \4:\5:\6/')" +%s 2>/dev/null || date -u +%s
+}
+
+rows() { [ ! -f "$table" ] || awk -F'\t' -v s="$1" 'NR > 1 && $13 ~ s' "$table"; }
+
+set_row() {
+  local ts=$1 col=$2 value=$3 tmp
+  tmp=$(mktemp)
+  awk -F'\t' -v OFS='\t' -v ts="$ts" -v c="$col" -v v="$value" 'NR > 1 && $1 == ts { $c = v } { print }' "$table" > "$tmp" && mv "$tmp" "$table"
+}
+
+add_row() {
+  mkdir -p "$FLOW_HOME"
+  [ -f "$table" ] || printf "$columns\n" > "$table"
+  local IFS=$'\t'
+  printf '%s\n' "$*" >> "$table"
+}
+
+run_tty() {
+  python3 -c '
+import fcntl, os, pty, re, select, signal, struct, sys, termios, time
+limit = float(sys.argv[1])
+pid, fd = pty.fork()
+if pid == 0:
+    try:
+        os.execvp(sys.argv[2], sys.argv[2:])
+    except OSError:
+        os._exit(127)
+fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 400, 0, 0))
+end = time.monotonic() + limit
+buf = b""
+code = None
+while True:
+    left = end - time.monotonic()
+    if left <= 0:
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            try:
+                os.killpg(pid, sig)
+            except OSError:
+                pass
+            time.sleep(0.5)
+            if os.waitpid(pid, os.WNOHANG)[0]:
+                break
+        code = 124
+        break
+    ready = select.select([fd], [], [], min(left, 0.5))[0]
+    if not ready:
+        continue
+    try:
+        data = os.read(fd, 65536)
+    except OSError:
+        data = b""
+    if not data:
+        break
+    buf += data
+if code is None:
+    status = os.waitpid(pid, 0)[1]
+    code = os.WEXITSTATUS(status) if os.WIFEXITED(status) else 128 + os.WTERMSIG(status)
+buf = re.sub(rb"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[()][A-Za-z0-9]|\r", b"", buf)
+sys.stdout.buffer.write(buf)
+sys.exit(code)
+' "$@"
+}
+
+launch() {
+  local route=$1 key=$2 cwd=$3 account=$4 name=$5 prompt=$6 model=${7:-} envf out rc=0 body
+  session="" url=""
+  case "$route" in
+    trigger)
+      envf=$(trigger_env_of "$key" "$account")
+      [ -f "$envf" ] || { echo "sin-flow-cloud: no trigger file $envf. owner: make a scheduled task with an API trigger for this repository and the notes repository at claude.ai/code, then write FLOW_FIRE_URL and FLOW_FIRE_TOKEN to that file and run chmod 600 on it" >&2; return 3; }
+      body=$(jq -cn --arg t "$prompt" '{text: $t}')
+      out=$(
+        set -a
+        . "$envf"
+        set +a
+        [ -n "${FLOW_FIRE_URL:-}" ] && [ -n "${FLOW_FIRE_TOKEN:-}" ] || { echo '{"error":{"message":"FLOW_FIRE_URL or FLOW_FIRE_TOKEN is not set in the trigger file"}}'; exit 3; }
+        printf 'header = "Authorization: Bearer %s"\n' "$FLOW_FIRE_TOKEN" | curl -sS -X POST "$FLOW_FIRE_URL" -K - \
+          -H "anthropic-beta: experimental-cc-routine-2026-04-01" -H "anthropic-version: 2023-06-01" \
+          -H "Content-Type: application/json" -d "$body" 2>&1
+      ) || rc=$?
+      session=$(jq -r '.claude_code_session_id // empty' <<<"$out" 2>/dev/null || true)
+      url=$(jq -r '.claude_code_session_url // empty' <<<"$out" 2>/dev/null || true)
+      if [ "$rc" -ne 0 ] || [ -z "$session" ]; then
+        echo "sin-flow-cloud: the trigger did not start a session: $(jq -r '.error.message // .message // "no session id in the answer"' <<<"$out" 2>/dev/null || echo "curl exit $rc")" >&2
+        return 5
+      fi
+      ;;
+    cli)
+      local cli=(claude -n "$name") limit=${SIN_FLOW_CLOUD_START_TIMEOUT:-120}
+      [ -z "$account" ] || cli=(env CLAUDE_CONFIG_DIR="$account" "${cli[@]}")
+      [ "$(pref cloud_model)" != flag ] || [ -z "$model" ] || cli+=(--model "$model")
+      cli+=(--cloud "$(cat "$FLOW_HOME/$prompt")")
+      command -v python3 >/dev/null 2>&1 || { echo "sin-flow-cloud: the cli route needs python3 to give claude --cloud a terminal" >&2; return 5; }
+      out=$(cd "$cwd" && run_tty "$limit" "${cli[@]}" </dev/null 2>&1) || rc=$?
+      url=$(grep -oE 'https://claude\.ai/code/[A-Za-z0-9_/-]+' <<<"$out" | head -1 || true)
+      session=$(grep -oE "(code/|--teleport )$session_re" <<<"$out" | head -1 | grep -oE "$session_re" || true)
+      if grep -q 'too large to upload' <<<"$out"; then
+        echo "sin-flow-cloud: the repository is too large to upload and GitHub is not connected to this account. Connect it at https://claude.ai/connect-github, then hand off again" >&2
+        return 5
+      fi
+      if [ "$rc" -eq 124 ] && [ -z "$session" ]; then
+        echo "sin-flow-cloud: claude --cloud did not finish in $limit s. The probable cause is the dialog \"Trust this folder?\". Start claude one time in $cwd, accept the dialog, then hand off again" >&2
+        return 5
+      fi
+      if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ]; then
+        echo "sin-flow-cloud: claude --cloud exited $rc: $(printf '%s' "$out" | tail -3 | tr '\n' ' ')" >&2
+        return 5
+      fi
+      [ -n "$session" ] || session=unknown
+      ;;
+    *) echo "sin-flow-cloud: cloud_route is '$route', not trigger or cli" >&2; return 2 ;;
+  esac
+  [ -n "$url" ] || [ "$session" = unknown ] || url="https://claude.ai/code/$session"
+}
+
+open_tab() {
+  local session=$1 cwd=$2 account=$3 name=$4 terminal=${FLOW_CLOUD_TAB_TERMINAL:-} cmd
+  cmd="$(printf %q "$bin/sin-flow-cloud") tab $(printf %q "$session") --cwd $(printf %q "$cwd")${account:+ --account $(printf %q "$account")}"
+  if [ "$(pref cloud_tab)" != off ] && [ "$session" != unknown ] && [ -n "$terminal" ] && [ -x "$bin/handoff/$terminal.sh" ] &&
+    FLOW_PROMPT=$cmd FLOW_CWD=$cwd FLOW_NAME=$name "$bin/handoff/$terminal.sh" >/dev/null 2>&1; then
+    echo "opened: $terminal tab \"$name\" that shows the cloud session"
+  else
+    echo "to see it in a terminal tab, run: cd $(printf %q "$cwd") && $cmd"
+  fi
+}
+
+ensure_watch() {
+  [ -z "${SIN_FLOW_CLOUD_NO_WATCH:-}" ] || return 0
+  ("$bin/sin-flow-cloud" watch </dev/null >>"$FLOW_HOME/cloud-watch.log" 2>&1 &)
+}
+
+skill_line() {
+  local task=$1
+  if [[ $task =~ ^/(sin-flow:[a-z]+)[[:space:]]*(.*)$ ]]; then
+    printf 'Invoke the skill %s with the Skill tool, argument: %s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+    printf '   If the Skill tool does not list it, read skills/%s/SKILL.md in the plugin folder that the bootstrap prints, and do what it says. Read ${CLAUDE_PLUGIN_ROOT} in it as that folder.\n' "${BASH_REMATCH[1]#sin-flow:}"
+  else
+    printf '%s\n' "$task"
+  fi
+}
+
+prompt_text() {
+  local route=$1 key=$2 id=$3 stage=$4 notes_branch=$5 name=$6 branch=$7 cwd=$8 task=$9 goal=${10:-} parent sparse
+  parent=$(sed -n 's/^extends:[[:space:]]*//p' "$FLOW_HOME/profiles/$key/profile.md" 2>/dev/null | head -1)
+  sparse="cloud profiles/$key${parent:+ profiles/$parent} work/$key/$id"
+  echo "This session runs one sin-flow task in a cloud session. Do each step in order."
+  echo
+  echo "1. Find the clone of the notes repository. It is the folder that holds cloud/bootstrap.sh."
+  if [ "$route" = cli ]; then
+    echo "   If no folder holds it, run:"
+    echo "   git clone -q --depth 1 --filter=blob:none --sparse \"\$FLOW_NOTES_URL\" \"\$HOME/flow-notes\" && git -C \"\$HOME/flow-notes\" sparse-checkout set $sparse"
+  fi
+  echo "2. In that folder, run this command and read its whole output. The rules that it prints apply to this session."
+  echo "   bash cloud/bootstrap.sh --key $key --id $id --stage ${stage:-task} --notes-branch $notes_branch --product-name $name --mac-home $HOME --mac-flow $FLOW_HOME --mac-repo $cwd"
+  echo "3. In the product clone, check out the branch $branch. Push commits only to that branch."
+  echo "4. $(skill_line "$task")"
+  [ -z "$goal" ] || echo "   Work until this condition holds: $goal"
+  echo "5. Before the last message, run: sin-flow-cloud stop done"
+  echo
+  echo "Do not merge a pull request. Write notes only below the notes folder. Use sin-flow-gh for each gh pr, gh issue and gh repo view call."
+}
+
+cmd_start() {
+  local probe=${1:-} cwd=${FLOW_CWD:?FLOW_CWD is not set} tab=${FLOW_NAME:?FLOW_NAME is not set}
+  local stage=${FLOW_STAGE:-} target=${FLOW_TARGET:-} extra=${FLOW_EXTRA:-} task=${FLOW_TASK:-} goal=${FLOW_GOAL:-}
+  local key slug id work route branch ts notes_branch prompt account flow_real rel max live text parent root
+  key=$("$prof" key "$cwd" 2>/dev/null) || fail 3 "no profile for $cwd. A cloud start needs a profile"
+  slug=$(field "$key" repo.slug)
+  [ -n "$slug" ] || fail 3 "the profile $key has no repo.slug"
+  flow_real=$(cd "$FLOW_HOME" && pwd -P)
+  id=""
+  for root in "$FLOW_HOME" "$flow_real"; do
+    case "$target" in "$root/work/$key/"*) rel=${target#"$root/work/$key/"}; id=${rel%%/*} ;; esac
+  done
+  if [ -z "$id" ] && [ "$stage" = sin-flow:review ]; then id="review-$(printf '%s' "$target" | sed -E 's#^.*/pull/([0-9]+).*$#\1#')"; fi
+  [ -n "$id" ] || id=$(printf '%s' "$tab" | tr -cs 'A-Za-z0-9._-' '-' | sed 's/^-*//; s/-*$//')
+  work="$FLOW_HOME/work/$key/$id"
+  route=$(route_of "$key")
+  branch=$(git -C "$cwd" branch --show-current 2>/dev/null || true)
+  [ -n "$branch" ] || fail 3 "$cwd is on no branch. A cloud session clones a branch"
+  ts=$(now)
+  notes_branch="cloud/$key/$id/$ts"
+  prompt="cloud/prompts/$key-$id-${stage#sin-flow:}${stage:+-}$ts.txt"
+  account=${FLOW_CONFIG_DIR:-}
+  [ -n "$stage" ] && task="/$stage $target$extra"
+  [ -n "$task" ] || fail 2 "no stage and no prompt"
+  text=$(prompt_text "$route" "$key" "$id" "${stage#sin-flow:}" "$notes_branch" "${slug##*/}" "$branch" "$cwd" "$task" "$goal")
+
+  if [ -n "$probe" ]; then
+    echo "route: $route"
+    echo "tab: $([ "$(pref cloud_tab)" = off ] && echo off || echo "${FLOW_CLOUD_TAB_TERMINAL:-no terminal found}")"
+    echo "prompt file: $prompt"
+    if [ "$route" = trigger ]; then
+      echo "request: curl -sS -X POST \"\$FLOW_FIRE_URL\" -H \"Authorization: Bearer \$FLOW_FIRE_TOKEN\" -H \"anthropic-beta: experimental-cc-routine-2026-04-01\" -H \"anthropic-version: 2023-06-01\" -H \"Content-Type: application/json\" -d '{\"text\":\"$prompt\"}'  (trigger file: $(trigger_env_of "$key" "$account"))"
+    else
+      echo "request: cd $cwd && ${account:+CLAUDE_CONFIG_DIR=$account }claude -n $tab$([ "$(pref cloud_model)" != flag ] || printf ' --model %s' "${FLOW_MODEL:-}") --cloud \"\$(cat $FLOW_HOME/$prompt)\"  (in a pseudo-terminal, at most ${SIN_FLOW_CLOUD_START_TIMEOUT:-120} s)"
+    fi
+    echo "prompt:"
+    printf '%s\n' "$text"
+    exit 0
+  fi
+
+  git -C "$FLOW_HOME" remote get-url origin >/dev/null 2>&1 || fail 3 "the notes folder has no remote. Set the work_remote option, then run /sin-flow:setup"
+  [ -f "$FLOW_HOME/cloud/bootstrap.sh" ] && [ -f "$FLOW_HOME/cloud/home/settings.json" ] || fail 3 "the cloud home is not generated. Run: sin-flow-cloud home"
+  ! git -C "$FLOW_HOME" check-ignore -q cloud/bootstrap.sh 2>/dev/null || fail 3 "git ignores the cloud folder of the notes. Run: sin-flow-cloud home"
+  [ -z "$(git -C "$cwd" status --porcelain --untracked-files=no)" ] || fail 3 "$cwd has changes that are not committed. A cloud session clones the pushed branch"
+  push_branch "$cwd" "$key" "$branch"
+
+  mkdir -p "$FLOW_HOME/cloud/prompts" "$work/cloud"
+  printf '%s\n' "$text" > "$FLOW_HOME/$prompt"
+  parent=$(sed -n 's/^extends:[[:space:]]*//p' "$FLOW_HOME/profiles/$key/profile.md" 2>/dev/null | head -1)
+  push_notes "cloud start $key $id" "work/$key/$id" "profiles/$key" ${parent:+"profiles/$parent"} cloud
+
+  max=$(pref cloud_max_live)
+  max=${max%%.*}
+  live=$(rows '^open$' | awk -F'\t' -v a="${account:--}" '$7 == a' | wc -l | tr -d ' ')
+  if [ "${max:-0}" -gt 0 ] 2>/dev/null && [ "$live" -ge "$max" ]; then
+    add_row "$ts" "$key" "$id" "${stage#sin-flow:}" - - "${account:--}" "$route" "$branch" "$notes_branch" "$cwd" "$prompt" queued
+    echo "queued: $live cloud sessions are live, the cap is $max. \"$tab\" starts when one ends. Nothing to do here."
+    ensure_watch
+    exit 0
+  fi
+  launch "$route" "$key" "$cwd" "$account" "$tab" "$prompt" "${FLOW_MODEL:-}" || exit $?
+  add_row "$ts" "$key" "$id" "${stage#sin-flow:}" "$session" "${url:--}" "${account:--}" "$route" "$branch" "$notes_branch" "$cwd" "$prompt" open
+  echo "started: cloud session $session ${url:-} for \"$tab\" ($key $id). The local watcher reads its result."
+  open_tab "$session" "$cwd" "$account" "$tab"
+  ensure_watch
+}
+
+push_branch() {
+  local cwd=$1 key=$2 branch=$3 base remote local_sha
+  base=$(field "$key" repo.base)
+  [ -n "$base" ] || base=$(git -C "$cwd" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##' || true)
+  local_sha=$(git -C "$cwd" rev-parse HEAD)
+  remote=$(git -C "$cwd" ls-remote origin "refs/heads/$branch" 2>/dev/null | cut -f1)
+  [ "$remote" != "$local_sha" ] || return 0
+  [ "$branch" != "$base" ] || fail 3 "the base branch $branch has commits that are not on GitHub. Start from a work branch"
+  git -C "$cwd" push -q -u origin "$branch" >/dev/null 2>&1 || fail 3 "the branch $branch was not pushed. Run git -C $cwd push origin $branch"
+}
+
+cmd_probe() {
+  local start="" dir="" key cwd text ts
+  while [ $# -gt 0 ]; do case "$1" in --start) start=1; shift ;; *) dir=$1; shift ;; esac; done
+  cwd=$(cd "${dir:-$PWD}" && (git rev-parse --show-toplevel 2>/dev/null || pwd))
+  key=$("$prof" key "$cwd" 2>/dev/null) || fail 3 "no profile for $cwd"
+  text=$(sed "s#<key>#$key#g" "$plugin/examples/cloud-probe.txt")
+  export FLOW_CWD=$cwd FLOW_NAME=cloud-probe FLOW_STAGE="" FLOW_TARGET="" FLOW_EXTRA="" FLOW_GOAL="" FLOW_TASK=$text
+  if [ -n "$start" ]; then cmd_start; else cmd_start --probe; fi
+}
+
+attribution_hit() {
+  local slug=$1 pr=$2 settings="$FLOW_HOME/cloud/home/settings.json" words="" text
+  [ -f "$settings" ] || return 1
+  [ "$(jq -r '.attribution.sessionUrl' "$settings")" != false ] || words="Claude-Session:"
+  [ "$(jq -r '.attribution.commit // "x"' "$settings")" != "" ] || words="${words:+$words|}Co-Authored-By:"
+  [ "$(jq -r '.attribution.pr // "x"' "$settings")" != "" ] || words="${words:+$words|}Generated with"
+  [ -n "$words" ] || return 1
+  text=$({ gh api "repos/$slug/pulls/$pr/commits?per_page=100" --jq '.[].commit.message'; gh api "repos/$slug/pulls/$pr" --jq '.body // ""'; } 2>/dev/null || true)
+  grep -m1 -oE "$words" <<<"$text"
+}
+
+replay_deferred() {
+  local file="$1/cloud/deferred.jsonl" cwd=$2 done_file n=0 seen line argv a
+  [ -f "$file" ] || return 0
+  done_file="$1/cloud/deferred.done"
+  seen=$(cat "$done_file" 2>/dev/null || echo 0)
+  while IFS= read -r line; do
+    n=$((n + 1))
+    [ "$n" -gt "$seen" ] || continue
+    argv=()
+    while IFS= read -r a; do argv+=("$a"); done < <(jq -r '.argv[]' <<<"$line" 2>/dev/null)
+    case "${argv[0]:-} ${argv[1]:-}" in
+      "pr ready"|"project item-edit"|"project item-add"|"issue edit"|"issue close"|"issue reopen")
+        if (cd "$cwd" && gh "${argv[@]}" >/dev/null 2>&1); then echo "DEFERRED done: gh ${argv[*]}"; else echo "DEFERRED failed: gh ${argv[*]}"; fi ;;
+      *) echo "DEFERRED skipped, not a recorded kind: gh ${argv[*]:-}" ;;
+    esac
+    echo "$n" > "$done_file"
+  done < "$file"
+}
+
+pull_row() {
+  local key=$1 id=$2 notes_branch=$3 cwd=$4 account=$5 work="$FLOW_HOME/work/$1/$2" path reviews sid dest runs tmp row
+  git -C "$FLOW_HOME" fetch -q origin "+refs/heads/$notes_branch:refs/remotes/origin/$notes_branch" 2>/dev/null || return 1
+  lock_notes || return 1
+  for path in "work/$key/$id" "work/$key/reviews"; do
+    git -C "$FLOW_HOME" cat-file -e "origin/$notes_branch:$path" 2>/dev/null || continue
+    git -C "$FLOW_HOME" checkout -q "origin/$notes_branch" -- "$path" 2>/dev/null || echo "PULL failed: $path of $notes_branch"
+  done
+  unlock_notes
+  if [ -f "$work/cloud/run-row.tsv" ]; then
+    runs="${FLOW_RUNS_LOG:-$FLOW_HOME/runs.tsv}"
+    [ -f "$runs" ] || head -1 "$work/cloud/run-row.tsv" > "$runs"
+    while IFS= read -r row; do
+      sid=$(cut -f5 <<<"$row")
+      [ -n "$sid" ] || continue
+      tmp=$(mktemp)
+      grep -v "	$sid	" "$runs" > "$tmp" || true
+      printf '%s\n' "$row" | awk -F'\t' -v OFS='\t' '{ $6 = "cloud"; print }' >> "$tmp"
+      mv "$tmp" "$runs"
+    done < <(tail -n +2 "$work/cloud/run-row.tsv")
+  fi
+  for path in "$work"/cloud/*.jsonl.gz; do
+    [ -f "$path" ] || continue
+    [ "$account" != - ] || account="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+    dest="$account/projects/$(printf '%s' "$cwd" | sed 's#[/.]#-#g')/$(basename "${path%.gz}")"
+    [ -f "$dest" ] && [ ! "$path" -nt "$dest" ] && continue
+    mkdir -p "$(dirname "$dest")" && gzip -dc "$path" > "$dest"
+  done
+  reviews=$(expand_home "$(pref reviews_dir)")
+  if [ -n "$reviews" ] && [ -d "$FLOW_HOME/work/$key/reviews" ]; then
+    mkdir -p "$reviews"
+    for path in "$FLOW_HOME/work/$key/reviews"/*.md; do [ ! -f "$path" ] || [ -f "$reviews/$(basename "$path")" ] || cp -p "$path" "$reviews/"; done
+  fi
+  replay_deferred "$work" "$cwd"
+}
+
+after_ship() {
+  local ts=$1 key=$2 id=$3 cwd=$4 branch=$5 url=$6 work="$FLOW_HOME/work/$2/$3" slug pr hit line rc=0 out sha method script qa pending main
+  slug=$(printf '%s' "$url" | sed -E 's#^https://[^/]+/([^/]+/[^/]+)/pull/.*#\1#')
+  pr=${url##*/}
+  if [ "$(git -C "$cwd" branch --show-current 2>/dev/null)" = "$branch" ] && [ -z "$(git -C "$cwd" status --porcelain --untracked-files=no)" ]; then
+    git -C "$cwd" fetch -q origin "$branch" 2>/dev/null && git -C "$cwd" merge -q --ff-only "origin/$branch" 2>/dev/null || echo "SYNC failed: $cwd is not at origin/$branch"
+  else
+    echo "SYNC skipped: $cwd is not a clean checkout of $branch"
+  fi
+  "$bin/sin-flow-worktree" --board "$cwd" >/dev/null 2>&1 || true
+  if hit=$(attribution_hit "$slug" "$pr"); then
+    echo "SHIPPED $key $id: $url · ATTRIBUTION \"$hit\" in a commit or in the PR body. No merge decision. The user looks"
+    set_row "$ts" 13 review
+    return 0
+  fi
+  pending=$(cd "$cwd" && gh pr checks "$url" --json bucket -q 'map(select(.bucket == "pending")) | length' 2>/dev/null || echo 0)
+  [ "${pending:-0}" -eq 0 ] 2>/dev/null || return 0
+  main=$(git -C "$cwd" worktree list --porcelain 2>/dev/null | awk 'NR == 1 {print substr($0, 10)}')
+  line=$(cd "$cwd" && "$bin/sin-flow-automerge" "$url" "$work" 2>&1) || rc=$?
+  printf '%s\n' "$line" | grep '^AUTOMERGE' >> "$work/progress.md" || true
+  if [ "$rc" -ne 0 ]; then
+    echo "SHIPPED $key $id: $url · $(printf '%s' "$line" | tail -1) · the user decides the merge"
+    set_row "$ts" 13 review
+    return 0
+  fi
+  script="$FLOW_HOME/merge.sh"
+  [ -f "$script" ] || { cp "$plugin/examples/merge.sh.example" "$script" && chmod +x "$script"; }
+  method=$(pref merge)
+  rc=0
+  out=$(cd "$cwd" && bash "$script" "$url" "${method:-squash}" 2>&1) || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "MERGE failed $key $id: $url · merge.sh exit $rc: $(printf '%s' "$out" | tail -1)"
+    set_row "$ts" 13 review
+    return 0
+  fi
+  sha=$(printf '%s' "$out" | tail -1)
+  echo "Plan $id: merged $sha" >> "$work/progress.md"
+  "$bin/sin-flow-worktree" --board "$cwd" >/dev/null 2>&1 || true
+  echo "MERGED $key $id: $url · $sha"
+  set_row "$ts" 13 merged
+  qa=$(field "$key" qa.check)
+  [ "$qa" = on ] || [ "$qa" = manual ] || [ -n "$(field "$key" ui.after_merge)" ] || [ "$(field "$key" ci.after_merge)" = on ] || return 0
+  [ -f "$work/plan.md" ] && [ -d "$main" ] || return 0
+  FLOW_CLOUD=off "$bin/sin-flow-handoff" --cwd "$main" --name "exec-$id" sin-flow:exec "$work/plan.md" \
+    "continue: the cloud run shipped $url and the watcher merged it as $sha. Run only the steps after the merge." || true
+}
+
+watch_pass() {
+  local ts key id stage sid url account route branch notes_branch cwd prompt state work line next nstage ntarget nextra nlevel max live hours age
+  max=$(pref cloud_max_live)
+  max=${max%%.*}
+  hours=${SIN_FLOW_CLOUD_HOURS:-24}
+  while IFS=$'\t' read -r ts key id stage sid url account route branch notes_branch cwd prompt state; do
+    [ -n "$ts" ] || continue
+    work="$FLOW_HOME/work/$key/$id"
+    if [ "$state" = queued ]; then
+      live=$(rows '^open$' | awk -F'\t' -v a="$account" '$7 == a' | wc -l | tr -d ' ')
+      [ "${max:-0}" -gt 0 ] 2>/dev/null && [ "$live" -ge "$max" ] && continue
+      [ "$account" != - ] || account=""
+      if launch "$route" "$key" "$cwd" "$account" "$stage-$id" "$prompt"; then
+        set_row "$ts" 5 "$session"; set_row "$ts" 6 "${url:--}"; set_row "$ts" 13 open
+        echo "STARTED $key $id: $session ${url:-}"
+      else
+        set_row "$ts" 13 failed
+        echo "START failed $key $id"
+      fi
+      continue
+    fi
+    pull_row "$key" "$id" "$notes_branch" "$cwd" "$account" || true
+    if [ -f "$work/cloud/next" ]; then
+      IFS=$'\t' read -r nstage ntarget nextra nlevel < "$work/cloud/next" || true
+      mv "$work/cloud/next" "$work/cloud/next.started"
+      set_row "$ts" 13 closed
+      echo "NEXT $key $id: $nstage"
+      "$bin/sin-flow-handoff" --cwd "$cwd" --name "${nstage#sin-flow:}-$id" ${nlevel:+--level "$nlevel"} "$nstage" "$ntarget" ${nextra:+"$nextra"} || true
+      continue
+    fi
+    line=$(grep -oE '^Plan [^ ]+: shipped https://[^ ]+/pull/[0-9]+' "$work/progress.md" 2>/dev/null | tail -1 || true)
+    if [ -n "$line" ] && [ "$stage" = exec ]; then
+      after_ship "$ts" "$key" "$id" "$cwd" "$branch" "${line##* }"
+      continue
+    fi
+    line=$(grep -E '^Plan [^ ]+: blocked' "$work/progress.md" 2>/dev/null | tail -1 || true)
+    if [ -n "$line" ]; then
+      echo "BLOCKED $key $id: $line · ${url}"
+      set_row "$ts" 13 blocked
+      continue
+    fi
+    if [ -f "$work/cloud/done" ]; then
+      echo "DONE $key $id ($stage): notes in $work"
+      set_row "$ts" 13 closed
+      continue
+    fi
+    age=$(( ( $(date -u +%s) - $(epoch_of "$ts") ) / 3600 ))
+    if [ "$age" -ge "$hours" ]; then
+      echo "STALE $key $id: no result in $hours h · ${url}"
+      set_row "$ts" 13 stale
+    fi
+  done < <(rows '^(open|queued)$')
+}
+
+cmd_watch() {
+  local once="" lock="$FLOW_HOME/cloud-watch.lock" interval=${SIN_FLOW_CLOUD_INTERVAL:-120}
+  [ "${1:-}" != --once ] || once=1
+  if [ -n "$once" ]; then watch_pass; return 0; fi
+  if ! mkdir "$lock" 2>/dev/null; then
+    kill -0 "$(cat "$lock/pid" 2>/dev/null || echo 0)" 2>/dev/null && exit 0
+    echo $$ > "$lock/pid"
+  fi
+  echo $$ > "$lock/pid"
+  trap 'rm -rf "$lock"' EXIT
+  while [ -n "$(rows '^(open|queued)$')" ]; do
+    watch_pass
+    [ -n "$(rows '^(open|queued)$')" ] || break
+    sleep "$interval"
+  done
+}
+
+cmd_list() { [ ! -f "$table" ] || awk -F'\t' -v OFS='\t' 'NR == 1 || $13 ~ /^(open|queued|review|blocked)$/ { print $1, $2, $3, $4, $13, $6 }' "$table"; }
+
+cmd_tab() {
+  local session="" cwd="" account="" branch="" row key slug base interval state line rc t0 eof="" end_pr=""
+  local ask_state="Answer in five lines or fewer: what this session did, what it does now, and what it waits for. Do not run a tool."
+  local ask_last="Print the last message that this session wrote, word for word. Do not run a tool."
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --cwd) cwd=${2:?}; shift 2 ;;
+      --account) account=${2:?}; shift 2 ;;
+      --branch) branch=${2:?}; shift 2 ;;
+      -*) usage ;;
+      *) [ -z "$session" ] || usage; session=$1; shift ;;
+    esac
+  done
+  [ -n "$session" ] || usage
+  row=$([ ! -f "$table" ] || awk -F'\t' -v s="$session" 'NR > 1 && $5 == s' "$table" | tail -1)
+  [ -n "$cwd" ] || cwd=$(cut -f11 <<<"$row")
+  [ -n "$cwd" ] || cwd=$PWD
+  [ -n "$account" ] || { account=$(cut -f7 <<<"$row"); [ "$account" != - ] || account=""; }
+  [ -n "$branch" ] || branch=$(cut -f9 <<<"$row")
+  key=$("$prof" key "$cwd" 2>/dev/null || true)
+  slug=$([ -z "$key" ] || field "$key" repo.slug)
+  [ -n "$slug" ] || fail 3 "no profile with repo.slug for $cwd. Pass --cwd with the checkout of the repository"
+  base=$([ -z "$key" ] || field "$key" repo.base)
+  [ -n "$base" ] || base=$(gh api "repos/$slug" --jq .default_branch 2>/dev/null || true)
+  base=${base:-main}
+  interval=$(pref cloud_tab_interval)
+  interval=${interval%%.*}
+  [ "${interval:-0}" -gt 0 ] 2>/dev/null || interval=30
+  state=$(mktemp -d)
+  trap "rm -rf $(printf %q "$state")" EXIT
+  : > "$state/seen"
+  : > "$state/branches"
+
+  say() { printf '%s %s\n' "$(date +%H:%M)" "$*"; }
+  as_account() { if [ -n "$account" ]; then CLAUDE_CONFIG_DIR="$account" "$@"; else "$@"; fi; }
+  claude_branches() { git -C "$cwd" ls-remote origin 'refs/heads/claude/*' 2>/dev/null | sed 's#.*refs/heads/##' || true; }
+  branches() {
+    [ -z "$branch" ] || echo "$branch"
+    claude_branches | grep -vxF -f "$state/claude0" || true
+  }
+  send_text() {
+    local answer
+    answer=$(as_account claude -p "$1" --cloud "$session" --output-format json </dev/null 2>&1) || true
+    if jq -e '.ok == true' <<<"$answer" >/dev/null 2>&1; then say "sent"; else say "not sent: $(tail -2 <<<"$answer" | tr '\n' ' ')"; fi
+  }
+  ask() {
+    local answer model
+    if [ ! -d "$state/repo/.git" ]; then
+      git clone -q --shared "$cwd" "$state/repo" >/dev/null 2>&1 &&
+        git -C "$state/repo" remote set-url origin "$(git -C "$cwd" remote get-url origin)" ||
+        { say "no copy of $cwd to read the session in"; return 0; }
+    fi
+    model=$("$prof" model cheap "$cwd" 2>/dev/null | cut -d' ' -f1 || true)
+    answer=$(cd "$state/repo" && as_account claude --teleport "$session" -p "$1" --output-format json ${model:+--model "$model"} </dev/null 2>&1) || true
+    jq -er '.result' <<<"$answer" 2>/dev/null || say "no answer: $(tail -2 <<<"$answer" | tr '\n' ' ')"
+  }
+  pass() {
+    local b sha msg pr number pstate url head checks
+    while IFS= read -r b; do
+      [ -n "$b" ] || continue
+      grep -qxF "$b" "$state/branches" || { echo "$b" >> "$state/branches"; say "branch: $b"; }
+      while IFS=$'\t' read -r sha msg; do
+        [ -n "$sha" ] && ! grep -qxF "$sha" "$state/seen" || continue
+        echo "$sha" >> "$state/seen"
+        say "commit ${sha:0:8} $msg"
+      done < <(gh api "repos/$slug/compare/$base...$b" --jq '.commits[] | [.sha, (.commit.message | split("\n")[0])] | @tsv' 2>/dev/null || true)
+      pr=$(gh api "repos/$slug/pulls?head=${slug%%/*}:$b&state=all&per_page=1" --jq '.[0] // empty | [.number, (if .merged_at then "merged" elif .state == "closed" then "closed" elif .draft then "draft" else "open" end), .html_url, .head.sha] | @tsv' 2>/dev/null || true)
+      [ -n "$pr" ] || continue
+      IFS=$'\t' read -r number pstate url head <<<"$pr"
+      if [ "$pstate" != "$(cat "$state/pr-$number" 2>/dev/null || true)" ]; then
+        echo "$pstate" > "$state/pr-$number"
+        say "PR #$number $pstate $url"
+      fi
+      checks=$(gh api "repos/$slug/commits/$head/check-runs?per_page=100" --jq '[.check_runs[] | if .status != "completed" then "pending" elif (.conclusion == "success" or .conclusion == "skipped" or .conclusion == "neutral") then "passed" else "failed" end] | group_by(.) | map("\(length) \(.[0])") | join(", ")' 2>/dev/null || true)
+      if [ -n "$checks" ] && [ "$checks" != "$(cat "$state/checks-$number" 2>/dev/null || true)" ]; then
+        echo "$checks" > "$state/checks-$number"
+        say "checks of PR #$number: $checks"
+      fi
+      case "$pstate" in merged|closed) end_pr="$pstate $url" ;; esac
+    done < <(branches)
+  }
+
+  claude_branches > "$state/claude0"
+  say "cloud session $session, $slug, branch ${branch:-claude/*}, a pass each $interval s"
+  say "Type a line to send it to the session. Type ? to ask the session for its state."
+  while :; do
+    pass
+    if [ -n "$end_pr" ]; then
+      say "the last message of the session:"
+      ask "$ask_last"
+      say "PR ${end_pr%% *}: ${end_pr#* }"
+      return 0
+    fi
+    if [ -n "$eof" ]; then sleep "$interval"; continue; fi
+    rc=0
+    line=""
+    t0=$SECONDS
+    IFS= read -r -t "$interval" line || rc=$?
+    [ "$rc" -le 128 ] || continue
+    [ "$rc" -eq 0 ] || [ -n "$line" ] || [ $((SECONDS - t0)) -ge $((interval - 1)) ] || eof=1
+    case "$line" in
+      "") ;;
+      "?") ask "$ask_state" ;;
+      *) send_text "$line" ;;
+    esac
+  done
+}
+
+cmd_steer() {
+  [ $# -eq 2 ] || usage
+  claude -p "$2" --cloud "$1" --output-format json
+}
+
+cmd_stop() {
+  local what=${1:-} input="" state_file="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/sin-flow-cloud.env" key id stage work notes notes_branch tp sid cache
+  [ "$what" != hook ] || input=$(cat 2>/dev/null || true)
+  [ "${CLAUDE_CODE_REMOTE:-}" = true ] || return 0
+  [ "$(pref handoff)" = cloud ] || return 0
+  [ -f "$state_file" ] || return 0
+  key=$(sed -n 's/^FLOW_CLOUD_KEY=//p' "$state_file")
+  id=$(sed -n 's/^FLOW_CLOUD_ID=//p' "$state_file")
+  stage=$(sed -n 's/^FLOW_CLOUD_STAGE=//p' "$state_file")
+  work=$(sed -n 's/^FLOW_CLOUD_WORK=//p' "$state_file")
+  notes=$(sed -n 's/^FLOW_CLOUD_NOTES=//p' "$state_file")
+  notes_branch=$(sed -n 's/^FLOW_CLOUD_NOTES_BRANCH=//p' "$state_file")
+  [ -n "$key" ] && [ -n "$id" ] && [ -d "$notes/.git" ] || return 0
+  mkdir -p "$work/cloud"
+  [ "$what" != done ] || date -u +%FT%TZ > "$work/cloud/done"
+  printf '%s\n' "${CLAUDE_CODE_REMOTE_SESSION_ID:-}" > "$work/cloud/session"
+  [ -n "$input" ] || input='{}'
+  tp=$(jq -r '.transcript_path // empty' <<<"$input" 2>/dev/null || true)
+  sid=$(jq -r '.session_id // empty' <<<"$input" 2>/dev/null || true)
+  if [ -n "$sid" ] && [ -f "$tp" ]; then
+    cache="$HOME/.claude/state/sessions/$sid.flow-stage"
+    case "$stage" in
+      setup|sync|ingest|plan|exec|review|learning) [ -s "$cache" ] || { mkdir -p "$(dirname "$cache")"; printf '%s %s sin-flow:%s\n' "$stage" "$id" "$stage" > "$cache"; } ;;
+    esac
+    FLOW_RUNS_LOG="$work/cloud/run-row.tsv" CLAUDE_PLUGIN_ROOT="$plugin" bash "$plugin/hooks/scripts/run-log.sh" <<<"$input" >/dev/null 2>&1 || true
+    [ -n "$(find "$tp" -size +200M 2>/dev/null)" ] || gzip -c "$tp" > "$work/cloud/$sid.jsonl.gz" 2>/dev/null || true
+  fi
+  [ "$what" != hook ] || return 0
+  (
+    cd "$notes"
+    git add -A -- "work/$key/$id" 2>/dev/null || true
+    [ ! -d "work/$key/reviews" ] || git add -A -- "work/$key/reviews" 2>/dev/null || true
+    find "work/$key/$id/screens" -type f \( -name '*.png' -o -name '*.jpg' -o -name '*.webp' \) -size -3M -exec git add -f -- {} + 2>/dev/null || true
+    git diff --cached --quiet || git commit -q -m "cloud ${stage:-task} $key $id" >/dev/null 2>&1
+    git push -q origin "HEAD:refs/heads/${notes_branch:-$(git branch --show-current)}" >/dev/null 2>&1
+  ) || echo "sin-flow-cloud: the notes were not pushed" >&2
+  return 0
+}
+
+copy_tree() {
+  local from=$1 to=$2 rel=$3 file sub
+  while IFS= read -r file; do
+    sub=${file#"$from"/}
+    if [[ "$sub" =~ $secret_names ]]; then report "out $rel/$sub: the name of a secret file. It is not copied"; continue; fi
+    case "$sub" in *.pdf|*.log|*.pyc) report "out $rel/$sub: not needed in a session"; continue ;; esac
+    if [ -n "$(find "$file" -size +2M 2>/dev/null)" ]; then report "out $rel/$sub: larger than 2 MB"; continue; fi
+    if grep -qIE "$email_re" "$file" 2>/dev/null; then report "out $rel/$sub: holds an email address"; continue; fi
+    mkdir -p "$to/$(dirname "$sub")"
+    cp -pL "$file" "$to/$sub"
+  done < <(find -L "$from" \( -name .venv -o -name __pycache__ -o -name node_modules -o -name .git -o -name tests \) -prune -o -type f -print | sort)
+  report "in  $rel/"
+}
+
+cmd_home() {
+  local src="${CLAUDE_CONFIG_DIR:-$HOME/.claude}" out="$FLOW_HOME/cloud" key="" check="" build file name rel reason kept hooks_json line command paths path dep deps="" settings source_url mode opts value envf names kind
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --from) src=${2:?}; shift 2 ;;
+      --out) out=${2:?}; shift 2 ;;
+      --key) key=${2:?}; shift 2 ;;
+      --check) check=1; shift ;;
+      *) usage ;;
+    esac
+  done
+  src=$(cd "$src" && pwd)
+  build=$(mktemp -d)
+  trap "rm -rf '$build'" EXIT
+  mkdir -p "$build/home/rules" "$build/home/hooks"
+  : > "$build/report"
+  report() { printf '%s\n' "$*" >> "$build/report"; }
+  excluded() { [ -f "$out/exclude.txt" ] && awk -F'\t' -v p="$1" '$1 == p { print ($2 == "" ? "named in exclude.txt" : $2); found = 1; exit } END { exit !found }' "$out/exclude.txt"; }
+  home_paths() { grep -oE "(~|\\\$HOME|\\\$\{HOME-?\}|$HOME)/[A-Za-z0-9_./-]+" <<<"$1" | sed -E "s#^(~|\\\$HOME|\\\$\{HOME-?\}|$HOME)/##" | sort -u || true; }
+  inside() { case "$1" in .claude/*|"${src#"$HOME"/}"/*) return 0 ;; esac; return 1; }
+  strip() { local p=${1#.claude/}; printf '%s\n' "${p#"${src#"$HOME"/}"/}"; }
+  judge() {
+    local text=$1 word p
+    word=$(grep -oE "$mac_only" <<<"$text" | head -1 | sed -E 's/^[;&|(`[:space:]]+//; s/[[:space:]]+$//' || true)
+    [ -z "$word" ] || { echo "needs the local command $word"; return 0; }
+    while IFS= read -r p; do
+      [ -n "$p" ] || continue
+      inside "$p" || { echo "names a path outside the config folder: ~/${p%%/*}"; return 0; }
+    done < <(home_paths "$text")
+    return 1
+  }
+
+  for file in "$src"/rules/*.md; do
+    [ -f "$file" ] || continue
+    name=$(basename "$file")
+    if reason=$(excluded "rules/$name"); then report "out rules/$name: $reason"; continue; fi
+    if grep -qE "$email_re" "$file"; then report "out rules/$name: holds an email address"; continue; fi
+    cp -pL "$file" "$build/home/rules/$name"
+    report "in  rules/$name"
+  done
+
+  : > "$build/kept"
+  if [ -f "$src/settings.json" ]; then
+    while IFS= read -r line; do
+      command=$(jq -r '.hook.command // empty' <<<"$line")
+      name="$(jq -r '"\(.event) \(.matcher)"' <<<"$line"): $(printf '%s' "$command" | cut -c1-70)"
+      if [ -z "$command" ]; then report "out hook $name: not a command hook"; continue; fi
+      if reason=$(judge "$command"); then report "out hook $name: $reason"; continue; fi
+      reason=""
+      paths=""
+      while IFS= read -r path; do
+        [ -n "$path" ] || continue
+        rel=$(strip "$path")
+        case "$rel" in rules/*) continue ;; esac
+        [ -f "$src/$rel" ] || continue
+        if reason=$(excluded "$rel"); then break; fi
+        if reason=$(judge "$(cat "$src/$rel")"); then break; fi
+        reason=""
+        paths="$paths $rel"
+      done < <(home_paths "$command")
+      if [ -n "$reason" ]; then report "out hook $name: $reason"; continue; fi
+      for rel in $paths; do
+        mkdir -p "$build/home/$(dirname "$rel")"
+        cp -pL "$src/$rel" "$build/home/$rel"
+        while IFS= read -r path; do
+          [ -n "$path" ] || continue
+          inside "$path" || continue
+          dep=$(strip "$path")
+          dep=${dep%%/*}
+          case "$dep" in hooks|rules|scripts|sin-flow|state|projects|skills|plugins|"") continue ;; esac
+          [ -d "$src/$dep" ] || continue
+          case " $deps " in *" $dep "*) ;; *) deps="$deps $dep" ;; esac
+        done < <(home_paths "$(cat "$src/$rel")")
+      done
+      jq -c --arg from "$src/" --arg home "$HOME/.claude/" '.hook.command |= (gsub($from; "$HOME/.claude/") | gsub($home; "$HOME/.claude/"))' <<<"$line" >> "$build/kept"
+      report "in  hook $name"
+    done < <(jq -c '.hooks // {} | to_entries[] | .key as $e | .value[] | (.matcher // "") as $m | .hooks[]? | {event: $e, matcher: $m, hook: .}' "$src/settings.json")
+  fi
+  for dep in $deps; do
+    copy_tree "$src/$dep" "$build/home/$dep" "$dep"
+    [ ! -x "$src/$dep/.venv/bin/pip" ] || "$src/$dep/.venv/bin/pip" freeze 2>/dev/null | grep -v '^-e ' > "$build/home/$dep/requirements.cloud.txt" || true
+  done
+
+  hooks_json=$(jq -s 'group_by(.event) | map({key: .[0].event, value: (group_by(.matcher) | map({matcher: .[0].matcher, hooks: map(.hook)} | if .matcher == "" then del(.matcher) else . end))}) | from_entries' "$build/kept")
+  mode=$(pref cloud_plugin)
+  source_url=$(git -C "$plugin" remote get-url origin 2>/dev/null | sed -E 's#^git@([^:]+):#https://\1/#; s#\.git$##' || true)
+  if [ "$mode" = clone-hooks ]; then
+    hooks_json=$(jq -c --argjson own "$hooks_json" '
+      (.hooks | with_entries(.value |= map(.hooks |= map(.command |= ("CLAUDE_PLUGIN_ROOT=\"$HOME/.claude/skills/sin-flow\" " + gsub("\\$\\{CLAUDE_PLUGIN_ROOT\\}"; "$HOME/.claude/skills/sin-flow")))))) as $p
+      | reduce ($p | to_entries[]) as $e ($own; .[$e.key] = ((.[$e.key] // []) + $e.value))' "$plugin/hooks/hooks.json")
+    report "in  the hooks of the plugin, from hooks/hooks.json (cloud_plugin: clone-hooks)"
+  fi
+  opts='{}'
+  while IFS=$'\t' read -r name kind; do
+    value=$(pref "$name")
+    [ -n "$value" ] || continue
+    case "$value" in "$HOME"/*) value="~/${value#"$HOME"/}" ;; esac
+    if [ "$kind" = number ]; then opts=$(jq -c --arg k "$name" --arg v "$value" '.[$k] = ($v | tonumber? // $v)' <<<"$opts"); else opts=$(jq -c --arg k "$name" --arg v "$value" '.[$k] = $v' <<<"$opts"); fi
+  done < <(jq -r '.userConfig | to_entries[] | [.key, .value.type] | @tsv' "$plugin/.claude-plugin/plugin.json")
+  opts=$(jq -c '. + {handoff: "cloud", workspace: "git", memory_floor: 0, limit_guard: "off", context_guard: 100, reviewer_watch: "",
+    extra_reviewers: "", codex_model_pr: "", tab_plugins_off: "", learning_runs: 0, learning_inbox: 0, learning_cwd: "", work_remote: ""}
+    | del(.reviews_dir, .learning_dir, .opensource_dir)' <<<"$opts")
+  settings=$(jq -n --argjson hooks "$hooks_json" --argjson opts "$opts" --slurpfile live <([ -f "$src/settings.json" ] && cat "$src/settings.json" || echo '{}') '
+    {hooks: $hooks,
+     attribution: ($live[0].attribution // {commit: "", pr: "", sessionUrl: false}),
+     pluginConfigs: {"sin-flow@sin-flow": {options: $opts}}}')
+  printf '%s\n' "$settings" > "$build/home/settings.json"
+  report "in  settings.json: the hooks above, attribution $(jq -c '.attribution' <<<"$settings"), the plugin options with the cloud values"
+  {
+    printf 'FLOW_CLOUD_PLUGIN=%s\n' "${mode:-account}"
+    printf 'FLOW_CLOUD_PLUGIN_SOURCE=%s\n' "$source_url"
+    printf 'FLOW_CLOUD_RULES=%s\n' "$(pref cloud_rules)"
+    printf 'FLOW_CLOUD_GH_SHIM=on\n'
+  } > "$build/home/cloud.env"
+
+  if [ -f "$src/settings.json" ]; then
+    names=$(jq -r '.env // {} | keys | join(" ")' "$src/settings.json")
+    [ -z "$names" ] || report "env settings.json names these variables: $names. They are not copied. Set each one that a kept hook reads in the cloud environment"
+  fi
+  [ -n "$key" ] || key=$("$prof" key "$PWD" 2>/dev/null || true)
+  if [ -n "$key" ]; then
+    while IFS= read -r line; do
+      name=${line%%:*}
+      envf=$(expand_home "$(printf '%s' "${line#*:}" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '"')")
+      case "$envf" in /*) ;; *) envf="$(expand_home "$(field "$key" repo.path)")/$envf" ;; esac
+      kind=$(field "$key" "${name%.env_file}.kind")
+      names=$([ -f "$envf" ] && grep -oE '^[A-Za-z_][A-Za-z0-9_]*=' "$envf" | tr -d '=' | tr '\n' ' ' || echo "(file not readable here)")
+      case "$kind" in
+        *http*|*api*|*rest*) report "secret $name ($envf): not copied. Variables: $names. An HTTP key: add it as a network secret of the cloud environment for the host of the source" ;;
+        *) report "secret $name ($envf): not copied. Variables: $names. No secret store holds it. Keep the source on the local machine, or set each variable as an environment variable of the cloud environment, which the session can read" ;;
+      esac
+    done < <("$prof" "$key" fields 2>/dev/null | grep -E '^[A-Za-z0-9_.-]*env_file:' || true)
+  fi
+
+  if grep -rIlE "$email_re" "$build/home" >/dev/null 2>&1; then
+    fail 1 "a generated file holds an email address: $(grep -rIlE "$email_re" "$build/home" | sed "s#$build/home/##" | tr '\n' ' ')"
+  fi
+  cp "$plugin/examples/cloud-bootstrap.sh" "$build/bootstrap.sh"
+  [ ! -f "$FLOW_HOME/models.tsv" ] || cp "$FLOW_HOME/models.tsv" "$build/models.tsv"
+
+  if [ -n "$check" ]; then
+    diff -rq "$build/home" "$out/home" >/dev/null 2>&1 && cmp -s "$build/bootstrap.sh" "$out/bootstrap.sh" && { [ ! -f "$build/models.tsv" ] || cmp -s "$build/models.tsv" "$out/models.tsv"; }
+    return
+  fi
+  mkdir -p "$out"
+  if [ -d "$out/home" ]; then
+    [ -f "$out/home/cloud.env" ] || fail 1 "$out/home exists and this script did not make it. Move it away first"
+    rm -rf "$out/home"
+  fi
+  cp -R "$build/home" "$out/home"
+  cp "$build/bootstrap.sh" "$out/bootstrap.sh"
+  [ ! -f "$build/models.tsv" ] || cp "$build/models.tsv" "$out/models.tsv"
+  cp "$build/report" "$out/home.report"
+  if [ "$out" = "$FLOW_HOME/cloud" ] && [ -f "$FLOW_HOME/.gitignore" ] && grep -qxF '/*' "$FLOW_HOME/.gitignore" && ! grep -qxF '!/cloud/' "$FLOW_HOME/.gitignore"; then
+    printf '!/cloud/\n' >> "$FLOW_HOME/.gitignore"
+    report "in  .gitignore of the notes folder: !/cloud/"
+  fi
+  cat "$build/report"
+}
+
+cmd_check() {
+  local dir=${1:-$PWD} key="" stages route envf names plugin_mode
+  out() { printf '%s\t%s\t%s\t%s\t%s\n' "$@"; }
+  key=$("$prof" key "$dir" 2>/dev/null || true)
+  stages=$([ -z "$key" ] || field "$key" cloud.stages)
+  [ "$(pref handoff)" = cloud ] || [ -n "$stages" ] || return 0
+  if claude --help 2>/dev/null | grep -q -- '--cloud'; then out '✓' user cloud-cli "claude has --cloud" ""; else out '✗' user cloud-cli "this claude has no --cloud flag" "update Claude Code"; fi
+  if git -C "$FLOW_HOME" remote get-url origin >/dev/null 2>&1; then
+    out '✓' user cloud-notes "the notes folder has a remote" ""
+  else
+    out '✗' user cloud-notes "the notes folder has no remote. A cloud session cannot read a plan" "set the work_remote option to your private repository, then run /sin-flow:setup"
+  fi
+  if [ ! -f "$FLOW_HOME/cloud/bootstrap.sh" ] || [ ! -f "$FLOW_HOME/cloud/home/settings.json" ]; then
+    out '✗' user cloud-home "the cloud home is not generated" "sin-flow-cloud home"
+  elif (cmd_home --check ${key:+--key "$key"}) >/dev/null 2>&1; then
+    out '✓' user cloud-home "the cloud home is the copy of the live rules and hooks" ""
+  else
+    out '!' user cloud-home "the rules, the hooks or the options changed after the last copy" "sin-flow-cloud home"
+  fi
+  if git -C "$FLOW_HOME" check-ignore -q cloud/bootstrap.sh 2>/dev/null; then
+    out '✗' user cloud-ignore "git ignores the cloud folder of the notes" "sin-flow-cloud home"
+  fi
+  plugin_mode=$(sed -n 's/^FLOW_CLOUD_PLUGIN=//p' "$FLOW_HOME/cloud/home/cloud.env" 2>/dev/null || true)
+  if [ "${plugin_mode:-account}" != account ]; then
+    out '✓' user cloud-plugin "the bootstrap clones the plugin" ""
+  elif grep -lqs '^plugin: account /' "$FLOW_HOME"/work/*/*/cloud/bootstrap.report 2>/dev/null; then
+    out '✓' user cloud-plugin "a cloud session loaded the plugin from the account" ""
+  else
+    out '?' user cloud-plugin "no cloud session reported the plugin yet" "owner: at claude.ai/customize/plugins add the marketplace of this plugin and turn the plugin on. Or set cloud_plugin: clone"
+  fi
+  [ -n "$key" ] || return 0
+  route=$(route_of "$key")
+  case "$route" in
+    trigger)
+      envf=$(trigger_env_of "$key" "")
+      names=$([ -f "$envf" ] && grep -oE '^[A-Z_0-9]*=' "$envf" | tr -d '=' | tr '\n' ' ' || true)
+      if [ ! -f "$envf" ]; then
+        out '✗' project cloud-trigger "no trigger file for $key" "owner: at claude.ai/code make a scheduled task with this repository, the notes repository and an API trigger. Then write FLOW_FIRE_URL and FLOW_FIRE_TOKEN to $envf and run chmod 600 $envf"
+      elif [ "$(stat -f %Lp "$envf" 2>/dev/null || stat -c %a "$envf" 2>/dev/null)" != 600 ]; then
+        out '✗' project cloud-trigger "$envf is not mode 600" "chmod 600 $envf"
+      elif [[ " $names " != *" FLOW_FIRE_URL "* || " $names " != *" FLOW_FIRE_TOKEN "* ]]; then
+        out '✗' project cloud-trigger "$envf does not name FLOW_FIRE_URL and FLOW_FIRE_TOKEN" "owner: copy the fire URL and the token of the API trigger into $envf"
+      else
+        out '✓' project cloud-trigger "trigger file ok" ""
+      fi ;;
+    cli)
+      if jq -e '.remote.defaultEnvironmentId // empty' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" "$dir/.claude/settings.json" >/dev/null 2>&1; then
+        out '✓' project cloud-env "a default cloud environment is set" ""
+      else
+        out '!' project cloud-env "no default cloud environment is set" "owner: run /remote-env in Claude Code and pick the environment of this repository. Set FLOW_NOTES_URL in that environment"
+      fi ;;
+    *) out '✗' project cloud-route "cloud_route is '$route'" "set cloud_route to trigger or cli" ;;
+  esac
+  if ls "$FLOW_HOME/work/$key"/*/cloud/bootstrap.report >/dev/null 2>&1; then
+    out '✓' project cloud-github "a cloud session reached this repository and the notes" ""
+  else
+    out '?' project cloud-github "no cloud session ran for $key yet" "owner: at claude.ai/code connect GitHub and install the Claude GitHub App on this repository and on the notes repository. Then run: sin-flow-cloud probe --start"
+  fi
+}
+
+[ $# -ge 1 ] || usage
+command=$1
+shift
+case "$command" in
+  home) cmd_home "$@" ;;
+  start) cmd_start "$@" ;;
+  probe) cmd_probe "$@" ;;
+  watch) cmd_watch "$@" ;;
+  list) cmd_list ;;
+  tab) cmd_tab "$@" ;;
+  steer) cmd_steer "$@" ;;
+  stop) cmd_stop "$@" ;;
+  check) cmd_check "$@" ;;
+  *) usage ;;
+esac

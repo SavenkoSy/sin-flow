@@ -20,6 +20,9 @@ with this skill) goes to the inbox in the same turn: `sin-flow-inbox add qa "<ex
 you did>"`. Then go on. Never offer a change to the plugin, a profile or memory in
 this chat.
 
+**Cloud session.** `CLAUDE_CODE_REMOTE` is `true` and the `handoff` option is `cloud` → read
+`${CLAUDE_PLUGIN_ROOT}/skills/exec/reference/cloud.md` first and follow it. In each other session, skip this line.
+
 ## Where it runs
 
 Inside the checkout of the product repo. `git rev-parse --show-toplevel` must succeed. If it does not, say in one
@@ -39,7 +42,7 @@ and the date. A fifth column, when present, is the count of blocked rounds that 
 - **No argument, or `all`**: each row of the list. No row → say that no plan waits for the QA check, and stop.
 - **An id**: the row with that id. No such row → the final message names the id with `not in the waiting list`.
 - **A PR url**: the row with that PR url, when the list has one. Otherwise run
-  `gh pr view <url> --json number,state,title,body,mergeCommit,closingIssuesReferences`. A `state` that is not
+  `sin-flow-gh pr view <url> --json number,state,title,body,mergeCommit,closingIssuesReferences`. A `state` that is not
   `MERGED` → the final message names the PR with `not merged`, and no check runs. The id is `pr-<number>`. The
   merge SHA is `mergeCommit.oid`.
 

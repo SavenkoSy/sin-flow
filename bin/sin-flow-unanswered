@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+gh_bin="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/sin-flow-gh"
+gh() { "$gh_bin" "$@"; }
 
 [ $# -eq 1 ] || { echo "usage: sin-flow-unanswered <PR url>" >&2; exit 2; }
 url=$1
