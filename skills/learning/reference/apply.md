@@ -33,7 +33,8 @@ Each apply script does these steps:
    transcript.
 2. Make a partial approval, or a scope change in the user's line, in the copies under `D/*/proposed/` first. Then
    run `make-apply.sh D` again.
-3. Run `bash <abs D>/apply/apply-user.sh`, then `apply-plugin.sh` in author mode, once each. Never edit a live file
+3. Run `bash <abs D>/apply/apply-user.sh`, then in author mode `apply-plugin.sh`, then `apply-author.sh`, once each.
+   After a script changed a live file, do not run `make-apply.sh` again for that layer. Never edit a live file
    piece by piece, and never straight from the list. When the call is denied, give the user the line
    `! bash <abs D>/apply/apply-<layer>.sh`. Set each approved plugin option with `claude plugin configure`.
 4. When the applied text differs from the proposed text, add a `⚠ CORRECTION` note to the proposal entry, with why.
