@@ -213,4 +213,23 @@ else
 fi
 chmod u+w "$FLOW_HOME/work/acme/check-z"
 
-echo "ok: 37 cases"
+day="$day7"
+printf 'ONE\ntwo\nthree\nfour\nfive\nsix\nSEVEN\neight\n' | propose merged/proposed/plugin/skills/demo/c.md
+"$make" "$day7" >/dev/null || fail "case 38: a merged copy after a stale-base stop fails the build"
+rc=0; out=$(bash "$day7/apply/apply-plugin.sh" 2>&1) || rc=$?
+[ "$rc" = 0 ] || fail "case 38: the merged copy after a stale-base stop is refused, rc $rc: $out"
+cmp -s "$day7/merged/proposed/plugin/skills/demo/c.md" "$CLAUDE_PLUGIN_ROOT/skills/demo/c.md" || fail "case 38: the target does not hold the merged copy"
+
+day11="$scratch/learning/2026-01-12"
+mkdir -p "$day11"
+day="$day11"
+printf 'one\ntwo\nthree\nfour\nfive\nsix\nseven\n' > "$CLAUDE_PLUGIN_ROOT/skills/demo/d.md"
+sed 's/^one$/ONE/' "$CLAUDE_PLUGIN_ROOT/skills/demo/d.md" | propose flow-exec/proposed/plugin/skills/demo/d.md
+sed 's/^seven$/SEVEN/' "$CLAUDE_PLUGIN_ROOT/skills/demo/d.md" | propose flow-plan/proposed/plugin/skills/demo/d.md
+"$make" "$day11" >/dev/null || fail "case 39: make-apply fails on two copies with no base record"
+bash "$day11/apply/apply-plugin.sh" >/dev/null || fail "case 39: apply-plugin fails"
+[ "$(sed -n '1p;7p' "$CLAUDE_PLUGIN_ROOT/skills/demo/d.md" | tr '\n' ' ')" = "ONE SEVEN " ] || fail "case 39: the merged copy is not applied"
+"$make" "$day11" >/dev/null || fail "case 40: a rebuild after the apply fails"
+[ -z "$(awk -F'\t' '$3 == "skills/demo/d.md"' "$day11/apply/targets.tsv")" ] || fail "case 40: a rebuild with no base record reverts the applied merge: $(cat "$day11/apply/patches.diff")"
+
+echo "ok: 40 cases"

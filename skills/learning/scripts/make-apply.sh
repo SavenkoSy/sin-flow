@@ -72,7 +72,7 @@ cut -f1,2 "$list" | uniq | while IFS=$'\t' read -r root path; do
     done <<<"$copies"
   fi
   if [ -e "$target" ] && cmp -s "$final" "$target"; then rm -f "$final"; continue; fi
-  want_sha=${recorded:-$(sha "$target")}
+  if [ -n "$merged" ]; then want_sha=$(sha "$target"); else want_sha=${recorded:-$(sha "$target")}; fi
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$layer" "$root" "$path" "$target" "$want_sha" "$final" "$stages" >> "$apply/targets.tsv"
   if [ -e "$target" ]; then diff -u "$target" "$final" >> "$apply/patches.diff"; else diff -u /dev/null "$final" >> "$apply/patches.diff"; fi
 done

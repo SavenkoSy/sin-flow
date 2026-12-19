@@ -655,6 +655,28 @@ expect_eq "wait with a space in the id rc" 2 "$rc"
 run wait demo 7 abc1234
 expect_eq "wait with three values rc" 2 "$rc"
 
+run wait demo 9 def4567 https://github.com/o/r/pull/9
+run hold demo 9
+expect_eq "first hold rc" 0 "$rc"
+expect_eq "first hold" "held: 9, blocked in 1 of 3 rounds" "$out"
+run waiting demo
+expect_eq "hold counts the round in a fifth column" "$(row 9 def4567 https://github.com/o/r/pull/9 "$(date +%F)" 1)" "$out"
+run hold demo 9
+expect_eq "second hold" "held: 9, blocked in 2 of 3 rounds" "$out"
+run hold demo 9
+expect_eq "third hold rc" 1 "$rc"
+expect_eq "third hold" "removed: 9, blocked in 3 rounds" "$out"
+run waiting demo
+expect_eq "the third hold removes the row" "" "$out"
+run hold demo 9
+expect_eq "hold of an id not in the list rc" 2 "$rc"
+run wait demo 9 def4567 https://github.com/o/r/pull/9
+run hold demo 9
+run wait demo 9 efa5678 https://github.com/o/r/pull/10
+run hold demo 9
+expect_eq "a new wait starts the count again" "held: 9, blocked in 1 of 3 rounds" "$out"
+run done demo 9
+
 run nope
 expect_eq "unknown mode rc" 2 "$rc"
 

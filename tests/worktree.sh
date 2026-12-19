@@ -107,4 +107,18 @@ out=$(PATH="$refuse:$PATH" sin-flow-worktree --remove "$wt") || rc=$?
 [ "$rc" = 1 ] && grep -q "^not removed: $wt · would stop the terminal running it$" <<<"$out" || fail "case 13: a refused orca removal says so: rc $rc, out: $out"
 [ -d "$wt" ] && git -C "$repo" show-ref --verify --quiet refs/heads/feat || fail "case 14: a refused removal keeps the worktree and the branch"
 
-echo "worktree: 14 cases ok"
+printf '#!/bin/sh\necho "worktree is busy"\necho "second line"\nexit 1\n' > "$refuse/orca"
+rc=0
+out=$(PATH="$refuse:$PATH" sin-flow-worktree --remove "$wt") || rc=$?
+[ "$rc" = 1 ] && grep -q "^not removed: $wt · worktree is busy$" <<<"$out" || fail "case 15: a plain-text refusal gives its first line as the reason: rc $rc, out: $out"
+
+accept="$scratch/accept"
+mkdir -p "$accept"
+printf '#!/bin/sh\ngit -C "$FAKE_MAIN" worktree remove "${4#path:}"\necho "{\\"ok\\": true}"\n' > "$accept/orca"
+chmod +x "$accept/orca"
+rc=0
+out=$(PATH="$accept:$PATH" FAKE_MAIN="$repo" sin-flow-worktree --remove "$wt") || rc=$?
+[ "$rc" = 0 ] && [ "$out" = "$(printf 'removed: %s\nbranch: feat' "$wt")" ] || fail "case 16: an orca removal that succeeds: rc $rc, out: $out"
+[ ! -d "$wt" ] && ! git -C "$repo" show-ref --verify --quiet refs/heads/feat || fail "case 17: a removal through orca deletes the worktree and the branch"
+
+echo "worktree: 17 cases ok"

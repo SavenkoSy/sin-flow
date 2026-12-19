@@ -20,6 +20,7 @@ usage: sin-flow-qa live <key> <merge sha> [<checkout>]
        sin-flow-qa wait <key> <id> <merge sha> <pr url>
        sin-flow-qa waiting <key>
        sin-flow-qa done <key> <id>
+       sin-flow-qa hold <key> <id>
 EOF
   exit 2
 }
@@ -503,6 +504,20 @@ cmd_waiting() {
 
 cmd_done() { drop_row "$(waiting_file "$1")" "$2"; }
 
+cmd_hold() {
+  local file id=$2 n
+  file=$(waiting_file "$1")
+  [ -f "$file" ] && n=$(awk -F'\t' -v id="$id" '$1 == id { print $5 + 1; exit }' "$file")
+  [ -n "${n:-}" ] || bad "not in the waiting list: $id"
+  if [ "$n" -ge 3 ]; then
+    drop_row "$file" "$id"
+    echo "removed: $id, blocked in $n rounds"
+    return 1
+  fi
+  awk -F'\t' -v OFS='\t' -v id="$id" -v n="$n" '$1 == id { $5 = n } 1' "$file" >"$file.tmp" && mv "$file.tmp" "$file"
+  echo "held: $id, blocked in $n of 3 rounds"
+}
+
 [ $# -ge 1 ] || usage
 mode=$1
 shift
@@ -517,5 +532,6 @@ case "$mode" in
   wait) [ $# -eq 4 ] || usage; cmd_wait "$@" ;;
   waiting) [ $# -eq 1 ] || usage; cmd_waiting "$1" ;;
   done) [ $# -eq 2 ] || usage; cmd_done "$@" ;;
+  hold) [ $# -eq 2 ] || usage; cmd_hold "$@" ;;
   *) usage ;;
 esac

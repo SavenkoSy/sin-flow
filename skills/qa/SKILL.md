@@ -1,6 +1,6 @@
 ---
 name: qa
-description: 'QA stage of the flow, for any repo whose flow profile sets `qa.check` to `on` or `manual`. Runs the QA check after the merge in its own session, when the user starts it or when exec hands it off after a merge with `qa.check: on`. With no argument or `all` it takes each merged plan in the waiting list that exec wrote with `sin-flow-qa wait`. With ids it takes those rows. With a PR url it takes that merged PR, also when no plan of the flow made it. For each item it runs the Order of the QA check of the exec skill — live check, scope, conditions, run, triage, verdict — with the six QA agents, one item after the other. An item that is not on the test environment stays in the list. A PASS or a PARTIAL removes the row. A FAIL opens a fix plan for exec and removes the row. Ends in a short report in plain words for each item. Must run inside the product repo. Use when invoked as "/sin-flow:qa [key] [<id>... | <PR url>... | all]", or when the user says "run the QA check", "check what waits for QA", "QA this PR".'
+description: 'QA stage of the flow, for any repo whose flow profile sets `qa.check` to `on` or `manual`. Runs the QA check after the merge in its own session, when the user starts it or when exec hands it off after a merge with `qa.check: on`. With no argument or `all` it takes each merged plan in the waiting list that exec wrote with `sin-flow-qa wait`. With ids it takes those rows. With a PR url it takes that merged PR, also when no plan of the flow made it. For each item it runs the Order of the QA check of the exec skill — live check, scope, conditions, run, triage, verdict — with the six QA agents, one item after the other. An item that is not on the test environment stays in the list. A PASS or a PARTIAL removes the row. A PARTIAL where a missing input or an environment fault blocks each row stays for at most three rounds. A FAIL opens a fix plan for exec and removes the row. Ends in a short report in plain words for each item. Must run inside the product repo. Use when invoked as "/sin-flow:qa [key] [<id>... | <PR url>... | all]", or when the user says "run the QA check", "check what waits for QA", "QA this PR".'
 argument-hint: "[key] [<id>... | <PR url>... | all]"
 ---
 
@@ -34,7 +34,7 @@ profile key `qa.check: on` or `qa.check: manual` turns on the QA check, and stop
 ## Items
 
 `sin-flow-qa waiting <KEY>` prints the waiting list. Each row has four columns: the id, the merge SHA, the PR url
-and the date.
+and the date. A fifth column, when present, is the count of blocked rounds that `sin-flow-qa hold` keeps.
 
 - **No argument, or `all`**: each row of the list. No row → say that no plan waits for the QA check, and stop.
 - **An id**: the row with that id. No such row → the final message names the id with `not in the waiting list`.
@@ -66,7 +66,7 @@ A `stop` in `CHECK` stops the item, not this session. Go to the next item.
 |---|---|
 | `NOT DEPLOYED` (step 1, exit 4) | keep the row |
 | a stop in step 3, or exit 2 of `sin-flow-qa` | keep the row |
-| `PARTIAL` where each row of `verdict.md` is `blocked` | keep the row |
+| `PARTIAL` where each row of `verdict.md` is `blocked` with a note that names a missing input or an environment fault | `sin-flow-qa hold <KEY> <id>`. Exit 1 means it removed the row after the third blocked round |
 | `PASS` or another `PARTIAL` | `sin-flow-qa done <KEY> <id>` |
 | `FAIL` in round 1 or 2 | step 10 of `CHECK` to its end, then `sin-flow-qa done <KEY> <id>` |
 | `FAIL` in round 3 | step 11 of `CHECK`, then `sin-flow-qa done <KEY> <id>` |
@@ -75,6 +75,10 @@ The fix plan of step 10 keeps `qa-of: <ROOT>` and `qa-round: <k>`. Exec merges t
 waiting list with `sin-flow-qa wait`. The next `/sin-flow:qa` takes that row as round `<k>` plus 1, thus the limit
 of two fix rounds holds. With `qa.check: manual`, the user starts that `/sin-flow:qa`. With `qa.check: on`, exec
 opens it in a new tab `qa-<id>` after the merge, as § Hand-off from exec of `CHECK` says.
+
+A note that names a missing input or an environment fault is `environment: <reason>`, `not run`, or a note of the
+executor that names an absent account, record or state, or a failed network call. Other notes, for example
+`no evidence` or `not reproduced`, do not change in a new round. Thus `sin-flow-qa done` removes such a row.
 
 For an item with no plan, step 10 has no header to copy. Write the header lines that
 `${CLAUDE_PLUGIN_ROOT}/skills/ingest/reference/exits.md` shows: `profile:`, `repo:` and `base:` from the profile,
@@ -90,4 +94,5 @@ One block for each item, in the order of the run. An item that got no verdict ge
 ```
 
 An item that got a verdict has no such line. It gets the lines that `CHECK` § The lines for the user defines, and
-nothing else. A `FAIL` item also names the tab of the fix plan.
+nothing else. A `FAIL` item also names the tab of the fix plan. An item that `sin-flow-qa hold` removed also gets the
+line `<id> · <PR url> · blocked in 3 rounds, removed from the waiting list`.
