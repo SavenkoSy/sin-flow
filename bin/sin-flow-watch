@@ -17,12 +17,13 @@ if key=$(sin-flow-profile key 2>/dev/null); then
 fi
 
 read_state() {
-  gh pr view "$url" --json author,baseRefName,mergeStateStatus,reviews,comments,state,headRefOid 2>/dev/null \
+  gh pr view "$url" --json author,baseRefName,mergeStateStatus,reviews,comments,state,headRefOid,statusCheckRollup 2>/dev/null \
     | jq -r --arg bots "$deploy_bots" --arg review "$review" '
         .author.login as $author
         | ($bots | split(" ") | map(select(. != "") | sub("\\[bot\\]$"; ""))) as $skip
         | ([(.reviews[], .comments[]) | .author.login | select(($review == "yes" or . != $author) and ((sub("\\[bot\\]$"; "") | IN($skip[])) | not))] | length) as $seen
-        | "\(.baseRefName) \(.mergeStateStatus) \($seen) \(.state) \(.headRefOid)"' 2>/dev/null
+        | ([.statusCheckRollup[]? | select((.conclusion // .state // "") | IN("FAILURE", "ERROR", "TIMED_OUT")) | (.name // .context)] | join(",")) as $red
+        | "\(.baseRefName) \(.mergeStateStatus) \($seen) \(.state) \(.headRefOid) \($red)"' 2>/dev/null
 }
 
 first=""
@@ -31,7 +32,7 @@ until [ -n "$first" ]; do
   first=$(read_state)
   [ -n "$first" ] || sleep "$INTERVAL"
 done
-read -r base0 _ seen0 _ head0 <<<"$first"
+read -r base0 _ seen0 _ head0 red0 <<<"$first"
 default=$(gh repo view --json defaultBranchRef -q .defaultBranchRef.name 2>/dev/null)
 
 while [ "$(date +%s)" -lt "$deadline" ]; do
@@ -39,10 +40,11 @@ while [ "$(date +%s)" -lt "$deadline" ]; do
   git fetch -q origin 2>/dev/null
   now=$(read_state)
   [ -n "$now" ] || continue
-  read -r base merge seen state head <<<"$now"
+  read -r base merge seen state head red <<<"$now"
   [ "$state" = MERGED ] && { echo "WAKE merged: $url"; exit 0; }
   [ "$base" = "$base0" ] || { echo "WAKE base: $base0 -> $base"; exit 0; }
   [ "$merge" = DIRTY ] && { echo "WAKE DIRTY"; exit 0; }
+  [ -n "$red" ] && [ "$red" != "${red0:-}" ] && { echo "WAKE checks red: $red"; exit 0; }
   [ "$seen" -gt "$seen0" ] && { echo "WAKE activity: $(( seen - seen0 )) new review or comment"; exit 0; }
   [ "$review" = yes ] && [ "$head" != "$head0" ] && { echo "WAKE head: ${head0:0:8} -> ${head:0:8}"; exit 0; }
   if [ -n "$default" ] && [ "$base" != "$default" ] && git rev-parse -q --verify "origin/$base" >/dev/null; then

@@ -76,6 +76,8 @@ Each proposal that the mode lets this run apply is a whole file before the chat 
 
 - a file of the plugin: `D/flow-<stage>/proposed/plugin/<path below the plugin root>`.
 - a profile file or the user's copy of a script: `D/flow-<stage>/proposed/user/<path below ~/.claude/sin-flow>`.
+- author mode only, a file of this user's own setup in `~/.claude` (a hook, the status line):
+  `D/flow-<stage>/proposed/home/<path below ~>`, with the root `home` in `base.tsv`.
 
 Copy the live file there with `cp -p`, then edit the copy. A new file is written there directly. In the same step,
 append one line `<root>\t<path>\t<sha256 of the live file, or absent>` to `D/flow-<stage>/proposed/base.tsv`. The root is

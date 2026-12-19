@@ -67,8 +67,8 @@ Whatever the depth, each changed surface gets all of these:
   while `lsof -nP -iTCP:<port> -sTCP:LISTEN` shows one. A change to app boot config needs a restart. Shut it down
   after the check — unless the user asked to look.
 - The port is held by a server whose cwd (`lsof -a -p <pid> -d cwd -Fn`) is another worktree → another session
-  runs its check. Never stop it. Run `lsof` again every 2 minutes for up to 30 minutes, then start yours. Still
-  held after 30 minutes → `VISUAL: blocked` with that worktree's name in the reason.
+  runs its check. Never stop it and never wait for it: start yours at once on the first free port of `<port>+10`,
+  `<port>+20`, … (`lsof` prints nothing), with the same env, and use that port in every URL of this check.
 - The script: `<workspace>/playwright/check.js`, outside the repo, never committed. Write it and run it in the work folder, never in a repo folder (this repo or another). `playwright` and the sign-in come from the harness folder. It only holds the checks:
 
   ```js

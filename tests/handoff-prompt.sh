@@ -293,4 +293,23 @@ grep -qF 'continue in this session' "$check" || fail "case 43: qa-check.md lost 
 grep -qF '§ Hand-off from exec' "$root/skills/exec/SKILL.md" || fail "case 44: exec does not read the QA hand-off section"
 grep -qF '§ Hand-off from exec' "$root/skills/qa/SKILL.md" || fail "case 45: the QA stage does not name the QA hand-off section"
 
-echo "ok: 45 cases"
+fresh_home print
+git -C "$FLOW_HOME" init -q
+mkdir -p "$FLOW_HOME/work/k/gh-1" "$FLOW_HOME/profiles/k"
+touch "$FLOW_HOME/work/k/gh-1/source.md"
+printf -- '---\nkey: k\nrepo.path: %s\n---\n' "$plain" > "$FLOW_HOME/profiles/k/profile.md"
+out=$(sin-flow-handoff --probe --name ingest-k sin-flow:ingest "$FLOW_HOME/work/k/gh-1/source.md" | sed -n 2p)
+case "$out" in "cd '$plain' && "*) ;; *) fail "case 46: got $out" ;; esac
+
+rc=0
+sin-flow-handoff --probe sin-flow:ingest "$FLOW_HOME/work/k/gh-1/missing.md" >/dev/null 2>&1 || rc=$?
+expect_eq "case 47 rc" 1 "$rc"
+
+saved_home=$HOME
+usage_homes 99 20
+jq -c --argjson r "$(( $(date -u +%s) + 300 ))" '. + {limit_7d_reset: $r}' "$state/caller.json" > "$state/caller.json.new" && mv "$state/caller.json.new" "$state/caller.json"
+out=$(sin-flow-handoff --probe --cwd "$plain" --prompt x | account_of)
+expect_eq "case 48 a reset within 20 minutes keeps the caller" "$CLAUDE_CONFIG_DIR $CLAUDE_CONFIG_DIR" "$out"
+HOME=$saved_home
+
+echo "ok: 48 cases"

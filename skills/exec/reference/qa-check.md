@@ -35,7 +35,8 @@ profile key and the paths that its step names.
 ## Names
 
 - `ROOT`: the `qa-of:` of the plan header, or the id of this plan when the header has none.
-- `QA`: the absolute path `~/.claude/sin-flow/work/<key>/<ROOT>/qa`. Each round uses this one folder.
+- `QA`: the absolute path `~/.claude/sin-flow/work/<key>/<ROOT>/qa`. Each round uses this one folder. When
+  `QA/scope.md` names another PR, move that folder to `<ROOT>/qa-pr<that PR number>` first.
 - `<k>`: the `qa-round:` of the plan header plus 1, or 1 when the header has none.
 - `CHECKOUT`: this checkout. When the merge removed it, the `repo.path` of the profile.
 - `PROFILE`: the line that `sin-flow-profile <key> dir` prints. `MAP`: the line of `sin-flow-map path <key>`, when it exits 0.
@@ -50,14 +51,17 @@ profile key and the paths that its step names.
    `gh pr diff <the PR: url of the ledger>`. `QA/files.txt` is the same command with `--name-only`. Dispatch
    `qa-scope` with `CHECKOUT`, `PROFILE` and `MAP`. Run `sin-flow-qa scope QA`. A `SCOPE` problem line → one more
    dispatch with the lines. Run `sin-flow-qa size QA <key>` and ledger its line.
-3. **Conditions, round 1 only.** Dispatch `qa-designer` with `MAP` and the path of `qa-risk.md`. Run
+3. **Conditions, round 1 only.** Copy each `## Decisions` section of the plan, verbatim, to `QA/decisions.md`.
+   Dispatch `qa-designer` with `MAP`, `QA/decisions.md` and the path of `qa-risk.md`: a locked decision wins over
+   the ticket text. Run
    `sin-flow-qa conditions QA`, with the `MAP` path as the second value when `MAP` exists. The script compares the
    `quote` of each row with its oracle. A failure → one more dispatch with the script lines. A second failure →
    ledger the lines, tell the user, stop.
 4. **Run.** `mkdir -p QA/r<k>`. Dispatch `qa-executor-api` and `qa-executor-ui` in one message, each only when its
    surface has a row with `run` `yes`. The API server is `qa.api_server`, then `ui.after_merge`, then `ui.server`.
    The UI server is `ui.after_merge`, then `ui.server`. The UI dispatch carries the path of `visual-check.md` and the
-   values of `ui.console_allow` and `qa.http_allow` when the profile has them.
+   values of `ui.env_file`, `ui.signin`, `ui.signin_ready`, `ui.roles`, `ui.console_allow` and `qa.http_allow` that
+   the profile has.
    Round 2 and round 3 run only a part of the rows. Save `gh pr diff <the PR: url of the ledger> --name-only` as
    `QA/r<k>/files.txt`, then run `sin-flow-qa rerun QA <k>`. Each `RERUN` line names a surface and the row ids of
    its dispatch: the rows that did not pass, and the rows whose `source` the fix changed. A surface with no line

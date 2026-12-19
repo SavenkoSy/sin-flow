@@ -26,8 +26,10 @@ One pattern is one defect shape in code. A checklist tag is not a pattern.
    printed repo it writes two files in `D/run/patterns/`. `<repo>.new.tsv` is the work list:
    `review_file k ticket kind file_line claim`. `<repo>.slugs.tsv` is the slug list of the repo:
    `slug check_kind description`.
-2. Dispatch ONE reader for each printed repo, on the grid row `learning-reader`. Never dispatch one reader for each
-   kind. The reader gets the two files of its repo. It also gets the path of the reviews folder.
+2. Dispatch ONE `general-purpose` agent for each printed repo, with the model and effort of the grid row
+   `learning-reader`. Never dispatch one for each kind. It gets the two files of its repo, the path of the reviews
+   folder and steps 3 and 4. It writes only `D/run/patterns/<repo>.reply.txt` and returns one line:
+   `<repo> rows <n> slugs <m>`.
 3. The reader gives each finding of the work list one slug. The slug is a slug of the slug list, a new slug, or `-`
    for a finding that fits no pattern. A new slug names the defect shape in lower case words with hyphens. It gets
    one check kind and one sentence of description:
@@ -35,17 +37,17 @@ One pattern is one defect shape in code. A checklist tag is not a pattern.
    - `script`: a script on the diff can find it.
    - `structure`: a change of an API or a type makes it impossible to write.
    - `judgement`: only a reader can find it.
-4. The reply of the reader holds one `SLUG` line for each new slug and one `ROW` line for each finding, in this form:
+4. The reply file holds one `SLUG` line for each new slug and one `ROW` line for each finding, in this form:
 
    ```
    SLUG | <slug> | <lint|script|structure|judgement> | <description>
    ROW | <review_file> | <k> | <slug or ->
    ```
 
-5. Save the reply to `D/run/patterns/<repo>.reply.txt`. Run
-   `$S/findings.sh ingest D/run <repo> D/run/patterns/<repo>.reply.txt`. It adds the rows to the memory. When it
-   cannot take a line, or a finding has no `ROW` line, it prints a message and exits 1. Send the message to the same
-   reader, and ingest the corrected reply. A row that the memory holds is not added again.
+5. When all agents returned, run `$S/findings.sh ingest D/run <repo> D/run/patterns/<repo>.reply.txt` for each repo
+   in one Bash call. It adds the rows to the memory. When it cannot take a line, or a finding has no `ROW` line, it
+   prints a message and exits 1. Send the message to the same agent, and ingest its corrected file. A row that the
+   memory holds is not added again.
 6. `$S/findings.sh patterns` prints `repo slug tickets rows check_kind description` for each pattern on
    `check_repeat` tickets or more. It prints no pattern with a date in `proposed`. It prints no pattern with a row in
    `checks.tsv` of the profile folder, where the rule id is `<slug>`, `script:<slug>` or `structure:<slug>`.

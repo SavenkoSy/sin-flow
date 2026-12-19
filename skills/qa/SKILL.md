@@ -16,9 +16,8 @@ Chat with the user in the `chat_language` option (`sin-flow-profile user chat_la
 selects the items and gives each item its values. It does not hold a second copy of the Order.
 
 A flaw of the flow (a tool, script, hook or rule of this plugin fails, or a different rule of the user conflicts
-with this skill) goes to one `open` row of `inbox.md` in the folder that
-`${CLAUDE_PLUGIN_ROOT}/skills/learning/scripts/learning-dir.sh` prints, in the same turn: the date, `qa`, the exact
-error or the two rules, and what you did. Then go on. Never offer a change to the plugin, a profile or memory in
+with this skill) goes to the inbox in the same turn: `sin-flow-inbox add qa "<exact error or the two rules>; <what
+you did>"`. Then go on. Never offer a change to the plugin, a profile or memory in
 this chat.
 
 ## Where it runs

@@ -2,14 +2,16 @@
 
 ## What `make-apply.sh` builds
 
-`scripts/make-apply.sh D` reads every `D/*/proposed/plugin/` and `D/*/proposed/user/` tree and writes `D/apply/`:
+`scripts/make-apply.sh D` reads every `D/*/proposed/plugin/`, `D/*/proposed/user/` and `D/*/proposed/home/` tree
+and writes `D/apply/`:
 
 - `targets.tsv` with the columns `layer root path target sha256 proposed stages`. `target` is the real path below
-  one root: the resolved `${CLAUDE_PLUGIN_ROOT}` or `~/.claude/sin-flow`. `sha256` is the live file that the proposed copy started from, read from
+  one root: the resolved `${CLAUDE_PLUGIN_ROOT}`, `~/.claude/sin-flow` or `~`. `sha256` is the live file that the proposed copy started from, read from
   `D/*/proposed/base.tsv` (`shasum -a 256`), or `absent` for a new file. A file with no record there gets the sha of
   the live file at build time. A copy equal to the live file gets no row.
 - `proposed/`, the final copy of each target, and `patches.diff`.
-- `apply-user.sh` for the `user` and `profile` layers, and `apply-plugin.sh` for the `plugin` layer.
+- `apply-user.sh` for the `user` and `profile` layers, `apply-plugin.sh` for the `plugin` layer, and
+  `apply-author.sh` for the `home` tree (layer `author`).
 
 When two stages propose to the same file, the script merges the two copies against the live file. When they change
 the same lines, it stops and names the file. Then the main thread writes the merged copy to

@@ -69,8 +69,8 @@ sin-flow-worktree --repo <repo> --name <id>-<slug> --branch <branch> --base orig
 ```
 
 It prints `mode:`, `path:`, `state:` (`new` or `resume`). When `mode: orca`, it also prints `shell:`, the handle of the
-plain shell Orca opens as the first terminal. Then, once the hand-off prints `opened:` for that path, run `orca terminal
-close --terminal <shell> --tab`, so the stage tab is the only one. A non-zero exit → report `hand-off: failed` with its stderr and
+plain shell Orca opens as the first terminal. Pass it to the hand-off as `--close-shell <shell>`: the hand-off closes it
+after the tab opens. A non-zero exit → report `hand-off: failed` with its stderr and
 append the inbox row SKILL.md § Hard boundaries names.
 
 For a unit with `after: <id>` in the same repo, pass `--base <branch of the first unit>`: the script does not fetch a
@@ -81,7 +81,8 @@ Opening a tab in that worktree is the hand-off's job (`sin-flow-handoff --cwd <w
 ## Seed (plan, epic)
 
 `<work>/plan.md`, outside every repo and worktree. English. First line `> Created: YYYY-MM-DD`, then
-the header lines the next stage reads verbatim:
+the header lines the next stage reads verbatim. Write them inside one `text` fence, each `key:` line at the start of
+its line. The STE gate does not check fenced lines.
 
 ```
 profile: <key>
@@ -149,7 +150,7 @@ code cited as a permalink at the base SHA, a local source or evidence file summa
 stage from the model grid, for `--cwd <wt>`. A `hotfix` adds `--level mid`, the level of its one unit.
 
 ```
-sin-flow-handoff --cwd <wt> --name <stage>-<id> <sin-flow:plan | sin-flow:exec> <work>/plan.md
+sin-flow-handoff --cwd <wt> --name <stage>-<id> [--close-shell <shell>] <sin-flow:plan | sin-flow:exec> <work>/plan.md
 ```
 
 `plan` and `epic` → `sin-flow:plan`; `hotfix` → `sin-flow:exec`. Open one tab for each unit, all in
@@ -223,7 +224,7 @@ the mechanism in one sentence, no identifier before the plain sentence that expl
 chat, two sentences for the user: what the reply tells the reporter, and why that helps them.
 
 - Slack thread: Slack-ready plain text — no headings, no tables, no blockquote — shown in chat as
-  plain paragraphs, also saved in `reply.md`.
+  plain paragraphs, also saved in `reply.md`. Post only on the user's word, and post that text unchanged.
 - Issue in our repo: post only on the user's word — `gh issue comment <N> --repo <slug> --body-file <work>/reply.md`.
 - Issue in another repo: show the exact text and wait for a "yes" for that comment — except upstream mode: `upstream.md` § Write policy.
 - If auto mode refuses the post, give the user that one command once, prefixed `!`, flush left in a code

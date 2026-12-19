@@ -26,7 +26,7 @@ options '{"handoff":"print","tab_plugins_off":"lsp-a@market lsp-b@market"}'
 out=$(sin-flow-handoff --probe --cwd "$plain" plan "$plain/plan.md" | sed -n 2p)
 case "$out" in *"--settings '{\"enabledPlugins\":{\"lsp-a@market\":false,\"lsp-b@market\":false}}'"*) ok ;; *) fail "plan tab: want both plugins off, got [$out]" ;; esac
 out=$(sin-flow-handoff --probe --cwd "$plain" exec "$plain/plan.md" | sed -n 2p)
-case "$out" in *--settings*) fail "exec tab: want no --settings, got [$out]" ;; *) ok ;; esac
+case "$out" in *"--settings '{\"enabledPlugins\":{\"lsp-a@market\":true,\"lsp-b@market\":true}}'"*) ok ;; *) fail "exec tab: want both plugins on, got [$out]" ;; esac
 out=$(sin-flow-handoff --probe --cwd "$plain" --name w --prompt "Wait" | sed -n 2p)
 case "$out" in *--settings*) fail "prompt tab: want no --settings, got [$out]" ;; *) ok ;; esac
 options '{"handoff":"print"}'

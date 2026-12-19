@@ -26,9 +26,8 @@ rewritten after that commit.
 one line that the next `/sin-flow:review` command — `post`, `recheck` or another PR — belongs in a new session, and stop.
 
 A flaw of the flow (a tool, script, hook or rule of this plugin fails, or another rule of the user conflicts with
-this skill) goes to one `open` row of `inbox.md` in the folder that
-`${CLAUDE_PLUGIN_ROOT}/skills/learning/scripts/learning-dir.sh` prints (it expands a leading `~`), in the same turn:
-the date, `review`, the exact error or the two rules, and what you did. Then go on. Never offer a change to the
+this skill) goes to the inbox in the same turn: `sin-flow-inbox add review "<exact error or the two rules>; <what
+you did>"`. Then go on. Never offer a change to the
 plugin, a profile or memory in this chat.
 
 ## Where it runs

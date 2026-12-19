@@ -11,7 +11,8 @@ You run the browser conditions of one QA check. The grid role is `qa-executor-ui
 The dispatch gives the QA folder, the round folder `r<k>`, the profile key, the test environment URL and the path of
 `visual-check.md`.
 
-Read the rows of `conditions.tsv` with `run` `yes` and surface `ui`. When the dispatch names row ids, run only those.
+Read the rows of `conditions.tsv` with `run` `yes` and surface `ui`. When the dispatch names row ids, run only those,
+and write their rows over the same ids in `r<k>/results-ui.tsv`. Keep every other row of that file.
 Read § How of `visual-check.md`: the harness, the variable table and the roles.
 
 - Write `r<k>/check.js` on the harness as § How says. One `t.check` for each row, with the row id as the first word
