@@ -29,7 +29,7 @@ const note = (line) => fs.appendFileSync(process.env.STUB_LOG, line + '\n');
 let flaked = false;
 let signinFlakes = Number(process.env.STUB_SIGNIN_FLAKE || 0);
 let emitted = 0;
-const newContext = async (options = {}) => {
+const newContext = async (options = {}, name = '') => {
   note(`context as=${'as' in options} state=${Boolean(options.storageState)}`);
   let url = 'about:blank';
   let closed = false;
@@ -49,6 +49,7 @@ const newContext = async (options = {}) => {
         emit('console', { type: () => 'error', text: () => text, location: () => ({ url: process.env.STUB_CONSOLE_SOURCE || 'https://cdn.test/x.jpg' }) });
       }
       if (process.env.STUB_PAGEERROR) emit('pageerror', new Error(process.env.STUB_PAGEERROR));
+      if (process.env.STUB_PAGEERROR_WEBKIT && name === 'webkit') emit('pageerror', new Error(process.env.STUB_PAGEERROR_WEBKIT));
       if (process.env.STUB_RESPONSE) emit('response', { status: () => Number(process.env.STUB_RESPONSE.split(' ')[0]), url: () => process.env.STUB_RESPONSE.split(' ')[1] });
       return { status: () => Number(process.env.STUB_STATUS || 200) };
     },
@@ -77,8 +78,8 @@ const newContext = async (options = {}) => {
   };
   return context;
 };
-const engine = { launch: async () => ({ newContext, close: async () => {} }) };
-module.exports = { chromium: engine, webkit: engine, devices: { 'iPhone 13': {} } };
+const engine = (name) => ({ launch: async () => ({ newContext: (options) => newContext(options, name), close: async () => {} }) });
+module.exports = { chromium: engine('chromium'), webkit: engine('webkit'), devices: { 'iPhone 13': {} } };
 JS
 
 check() {
@@ -100,6 +101,15 @@ out=$(check "run('one', async (t) => { t.check(true, 'fine'); });")
 expect_not "one check passes" "no checks" "$out"
 expect_has "one check passes without a crash" "PASS fine" "$out"
 expect_has "one check exit 0" "exit=0" "$out"
+
+page="run('cancel', async (t) => { const p = await t.newPage(); await p.goto('/a'); t.check(true, 'a'); });"
+out=$(check "$page" STUB_PAGEERROR_WEBKIT='Fetch API cannot load https://app.test/a?_rsc=1 due to access control checks.')
+expect_not "a WebKit fetch that a navigation cancelled does not fail" "FAIL" "$out"
+expect_has "a WebKit fetch that a navigation cancelled exit 0" "exit=0" "$out"
+out=$(check "$page" STUB_PAGEERROR_WEBKIT='TypeError: Load failed')
+expect_not "a WebKit Load failed page error does not fail" "FAIL" "$out"
+out=$(check "$page" STUB_PAGEERROR='Fetch API cannot load https://app.test/a due to access control checks.')
+expect_has "the same line on Chromium still fails" "chromium FAIL /a: pageerror Fetch API cannot load" "$out"
 
 out=$(check "run('console', async (t) => { const p = await t.newPage(); await p.goto('/a'); t.check(true, 'a'); });" STUB_CONSOLE='boom happened')
 expect_has "console error fails" "FAIL /a: console.error boom happened @ https://cdn.test/x.jpg" "$out"
@@ -305,5 +315,24 @@ cases=$((cases + 1))
 grep -q "LAUNCH" "$template" || fail "the probe template lost LAUNCH"
 cases=$((cases + 1))
 grep -q "mutating" "$template" || fail "the probe template lost its probes"
+
+mkdir -p "$scratch/profile-bin"
+cat > "$scratch/profile-bin/sin-flow-profile" <<'SH'
+#!/usr/bin/env bash
+case "$1 $2 $3" in
+  "demo get ui.server") echo https://app.test ;;
+  "demo get ui.sweep") echo '["/a -"]' ;;
+  "demo get ui.screenshots") echo "~/shots-demo" ;;
+  *) exit 1 ;;
+esac
+SH
+chmod +x "$scratch/profile-bin/sin-flow-profile"
+: > "$scratch/stub.log"
+out=$(cd "$scratch" && env -u FLOW_UI_SERVER -u FLOW_UI_SWEEP HOME="$scratch" PATH="$scratch/profile-bin:$PATH" STUB_LOG="$scratch/stub.log" FLOW_PROFILE=demo node harness.js sweep demo-sweep 2>&1; echo "exit=$?")
+expect_has "FLOW_PROFILE fills the sweep from the profile" "chromium PASS /a as -: opens" "$out"
+expect_has "FLOW_PROFILE fills the server from the profile" "goto https://app.test/a" "$(cat "$scratch/stub.log")"
+expect_has "FLOW_PROFILE expands ~ in a path" "SHOTS $scratch/shots-demo/demo-sweep" "$out"
+out=$(cd "$scratch" && env -u FLOW_UI_SWEEP PATH="$scratch/profile-bin:$PATH" STUB_LOG="$scratch/stub.log" FLOW_PROFILE=demo FLOW_UI_SERVER=https://own.test FLOW_UI_SHOTS="$scratch/shots" node harness.js sweep own 2>&1; echo "exit=$?")
+expect_has "a set variable wins over the profile" "goto https://own.test/a" "$(cat "$scratch/stub.log")"
 
 echo "harness: $cases cases passed"

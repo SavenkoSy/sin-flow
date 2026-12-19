@@ -143,6 +143,7 @@ cmd_scope() {
       }' "$ticket" "$scope"
   )
   grep -qE '^AC[0-9]+:' "$scope" || problems="${problems:+$problems$'\n'}SCOPE no AC line"
+  [ "$(head -c 1 "$ticket")" != "{" ] || problems="${problems:+$problems$'\n'}SCOPE ticket.md is JSON: save the title and the body as text"
   if [ -n "$problems" ]; then
     printf '%s\n' "$problems"
     return 1

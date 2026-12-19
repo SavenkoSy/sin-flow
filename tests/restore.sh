@@ -59,4 +59,10 @@ sin-flow-restore "$scratch/none" app.rb >/dev/null 2>&1 || got=$?
 [ "$got" = 2 ] || fail "case 13: no work folder: exit $got"
 [ "$(cat app.rb)" = $'code\nmine' ] || fail "case 14: the file stays without a work folder"
 
-echo "ok: 14 cases"
+got=0
+printf 'z\n' > app.rb
+sin-flow-restore "$repo" app.rb >/dev/null 2>&1 || got=$?
+[ "$got" = 2 ] || fail "case 15: the checkout as the work folder: exit $got"
+[ ! -e "$repo/restored" ] && [ "$(cat app.rb)" = z ] || fail "case 16: no restored folder and no change in the checkout"
+
+echo "ok: 16 cases"

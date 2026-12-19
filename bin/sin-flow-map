@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+set -f
 
 header='| feature | behaviour | roles | entry | globs | tickets | updated |'
 title='# Feature map'

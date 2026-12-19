@@ -138,6 +138,13 @@ run scope "$qa"
 expect_eq "scope with zero AC lines rc" 1 "$rc"
 expect_eq "scope with zero AC lines" "SCOPE no AC line" "$out"
 
+jq -n '{title: "Export", body: "- The list shows the paid orders only.\n- The export holds one row for each order."}' > "$qa/ticket.md"
+scope_file "The list shows the paid orders only."
+run scope "$qa"
+expect_eq "scope on a JSON ticket.md rc" 1 "$rc"
+expect_has "scope on a JSON ticket.md" "SCOPE ticket.md is JSON" "$out"
+printf 'Export\n\n- The list shows the paid orders only.\n- The export holds one row\n  for each order.\n' > "$qa/ticket.md"
+
 scope_file "The list shows the paid orders only."
 sed -i.bak '/^## Rulings$/d' "$qa/scope.md"
 run scope "$qa"

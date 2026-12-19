@@ -98,4 +98,13 @@ hook "ls -la"
 hook "gh pr create --title x --body y"
 [ "$(calls)" = "$((before + 1))" ] || fail "case 12: gh pr create sets the board status"
 
-echo "worktree: 12 cases ok"
+refuse="$scratch/refuse"
+mkdir -p "$refuse"
+printf '#!/bin/sh\necho %s\nexit 1\n' "'{\"ok\": false, \"error\": {\"code\": \"busy\", \"message\": \"would stop the terminal running it\"}}'" > "$refuse/orca"
+chmod +x "$refuse/orca"
+rc=0
+out=$(PATH="$refuse:$PATH" sin-flow-worktree --remove "$wt") || rc=$?
+[ "$rc" = 1 ] && grep -q "^not removed: $wt · would stop the terminal running it$" <<<"$out" || fail "case 13: a refused orca removal says so: rc $rc, out: $out"
+[ -d "$wt" ] && git -C "$repo" show-ref --verify --quiet refs/heads/feat || fail "case 14: a refused removal keeps the worktree and the branch"
+
+echo "worktree: 14 cases ok"

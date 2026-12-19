@@ -204,7 +204,7 @@ the branch is ahead of `<push-remote>` → skip steps 4–6, run the green check
    text follows without its own `[<ID>]`. `--assignee` fails → `gh pr edit <url> --add-assignee @me`. Then
    `sin-flow-rerequest <url>` in the checkout: it requests the profile's `review.request`. A failure there is a `NOTE`, never a block.
    `shots` given → § Screens step 2 adds its flags to `gh pr create`.
-6. Link check, when the profile sets `pr.relink_after_bot: on` and the body has `Ref #<N>`: after 60 s, `gh pr view <url> --json body,closingIssuesReferences`.
+6. Link check, when the profile sets `pr.relink_after_bot: on`: after 60 s, `gh pr view <url> --json body,closingIssuesReferences`.
    The body now has a `Closes #<N>` line that a bot added and the list is empty → write the body that this
    `gh pr view` returned to `<work_dir>/pr-body-relink.md` and save it with `gh pr edit <url> --body-file` on that file,
    with no `--attach`. Never save the body file of step 4 here: it can hold local image paths. Then read the list again. Still empty → a `NOTE`, never a block.

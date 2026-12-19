@@ -151,4 +151,66 @@ bash "$day6/apply/apply-author.sh" >/dev/null || fail "case 29: apply-author fai
 [ "$(cat "$scratch/home/.claude/hooks/guard.sh")" = "new hook" ] || fail "case 29: the home file is not applied"
 [ "$(cat "$scratch/learning/backups/2026-01-07/.claude/hooks/guard.sh")" = "old hook" ] || fail "case 29: the backup holds the old hook"
 
-echo "ok: 29 cases"
+day7="$scratch/learning/2026-01-08"
+mkdir -p "$day7"
+day="$day7"
+printf 'one\ntwo\nthree\nfour\nfive\nsix\nseven\n' > "$CLAUDE_PLUGIN_ROOT/skills/demo/c.md"
+cbase=$(shasum -a 256 "$CLAUDE_PLUGIN_ROOT/skills/demo/c.md" | cut -d' ' -f1)
+sed 's/^one$/ONE/' "$CLAUDE_PLUGIN_ROOT/skills/demo/c.md" | propose flow-exec/proposed/plugin/skills/demo/c.md
+sed 's/^seven$/SEVEN/' "$CLAUDE_PLUGIN_ROOT/skills/demo/c.md" | propose flow-plan/proposed/plugin/skills/demo/c.md
+printf 'plugin\tskills/demo/c.md\t%s\n' "$cbase" | propose flow-exec/proposed/base.tsv
+printf 'plugin\tskills/demo/c.md\t%s\n' "$cbase" | propose flow-plan/proposed/base.tsv
+"$make" "$day7" >/dev/null || fail "case 30: make-apply fails on two copies with a base record"
+bash "$day7/apply/apply-plugin.sh" >/dev/null || fail "case 30: apply-plugin fails"
+[ "$(sed -n '1p;7p' "$CLAUDE_PLUGIN_ROOT/skills/demo/c.md" | tr '\n' ' ')" = "ONE SEVEN " ] || fail "case 30: the merged copy is not applied"
+"$make" "$day7" >/dev/null || fail "case 31: a rebuild after the apply fails"
+[ -z "$(awk -F'\t' '$3 == "skills/demo/c.md"' "$day7/apply/targets.tsv")" ] || fail "case 31: a rebuild merges against the new live file and reverts it: $(cat "$day7/apply/patches.diff")"
+
+rm -rf "$day7/base"
+rc=0; out=$("$make" "$day7" 2>&1) || rc=$?
+[ "$rc" = 1 ] || fail "case 32: two copies, a live file that is not the recorded base and no base copy must stop, rc $rc"
+grep -q 'plugin/skills/demo/c.md' <<<"$out" || fail "case 32: the stop names the file: $out"
+
+day8="$scratch/learning/2026-01-09"
+mkdir -p "$day8"
+day="$day8"
+printf 'stage hook\n' | propose flow-plan/proposed/home/.claude/hooks/guard.sh
+printf 'merged hook\n' | propose merged/home/.claude/hooks/guard.sh
+printf 'notes\n' | propose merged/home/targets.tsv
+HOME="$scratch/home" "$make" "$day8" >/dev/null 2>&1 || fail "case 33: make-apply fails on a merged home copy"
+[ "$(cat "$day8/apply/proposed/home/.claude/hooks/guard.sh")" = "merged hook" ] || fail "case 33: the merged copy under merged/home does not win"
+[ -z "$(awk -F'\t' '$3 == "targets.tsv"' "$day8/apply/targets.tsv")" ] || fail "case 34: a merged file that no stage proposes becomes a target"
+
+day9="$scratch/learning/2026-01-10"
+mkdir -p "$day9" "$FLOW_HOME/work/acme/check-x"
+day="$day9"
+printf 'old seed\n' > "$FLOW_HOME/work/acme/check-x/seed.md"
+printf 'new seed\n' | propose flow-exec/proposed/user/work/acme/check-x/seed.md
+printf 'seed y\n' | propose flow-exec/proposed/user/work/acme/check-y/seed.md
+printf 'user\twork/acme/check-x/seed.md\tabsent\nuser\twork/acme/check-y/seed.md\tabsent\n' | propose flow-exec/proposed/base.tsv
+"$make" "$day9" >/dev/null || fail "case 35: make-apply fails on two new seeds"
+rc=0; out=$(bash "$day9/apply/apply-user.sh" 2>&1) || rc=$?
+[ "$rc" = 0 ] || fail "case 35: a new file that exists live stops only its own target, rc $rc: $out"
+[ "$(cat "$FLOW_HOME/work/acme/check-x/seed.md")" = "old seed" ] || fail "case 35: the existing file keeps its text"
+[ "$(cat "$FLOW_HOME/work/acme/check-y/seed.md")" = "seed y" ] || fail "case 36: the other target is applied"
+grep -q "not applied: $FLOW_HOME/work/acme/check-x/seed.md" <<<"$out" || fail "case 36: one line names the target: $out"
+
+day10="$scratch/learning/2026-01-11"
+mkdir -p "$day10" "$FLOW_HOME/work/acme/check-z"
+day="$day10"
+printf 'new seed\n' | propose flow-exec/proposed/user/work/acme/check-x/seed.md
+printf 'seed z\n' | propose flow-exec/proposed/user/work/acme/check-z/seed.md
+printf 'user\twork/acme/check-x/seed.md\tabsent\nuser\twork/acme/check-z/seed.md\tabsent\n' | propose flow-exec/proposed/base.tsv
+"$make" "$day10" >/dev/null || fail "case 37: make-apply fails on two new seeds"
+chmod a-w "$FLOW_HOME/work/acme/check-z"
+if touch "$FLOW_HOME/work/acme/check-z/probe" 2>/dev/null; then
+  rm -f "$FLOW_HOME/work/acme/check-z/probe"
+  echo "skip: case 37 needs a folder that the user cannot write"
+else
+  rc=0; bash "$day10/apply/apply-user.sh" >/dev/null 2>&1 || rc=$?
+  [ "$rc" = 4 ] || fail "case 37: a failed copy stops the apply, rc $rc"
+  [ "$(cat "$FLOW_HOME/work/acme/check-x/seed.md")" = "old seed" ] || fail "case 37: the restore removes a file that the apply did not write"
+fi
+chmod u+w "$FLOW_HOME/work/acme/check-z"
+
+echo "ok: 37 cases"

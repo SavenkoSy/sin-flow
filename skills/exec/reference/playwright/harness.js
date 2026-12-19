@@ -2,7 +2,28 @@ const pw = require('playwright');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { execFileSync } = require('child_process');
 const { signIn } = require('./signin.js');
+
+const PROFILE_VARS = {
+  'ui.server': 'FLOW_UI_SERVER',
+  'ui.device': 'FLOW_UI_DEVICE',
+  'ui.screenshots': 'FLOW_UI_SHOTS',
+  'ui.env_file': 'FLOW_ENV_FILE',
+  'ui.signin': 'FLOW_UI_SIGNIN',
+  'ui.signin_ready': 'FLOW_UI_SIGNIN_READY',
+  'ui.roles': 'FLOW_UI_ROLES',
+  'ui.error_text': 'FLOW_UI_ERROR_TEXT',
+  'ui.console_allow': 'FLOW_UI_CONSOLE_ALLOW',
+  'ui.sweep': 'FLOW_UI_SWEEP',
+};
+for (const [key, name] of Object.entries(process.env.FLOW_PROFILE ? PROFILE_VARS : {})) {
+  if (process.env[name]) continue;
+  try {
+    const value = execFileSync('sin-flow-profile', [process.env.FLOW_PROFILE, 'get', key], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    if (value) process.env[name] = value.replace(/^~(?=\/)/, os.homedir());
+  } catch {}
+}
 
 if (process.env.FLOW_ENV_FILE) process.loadEnvFile(process.env.FLOW_ENV_FILE.replace(/^~(?=\/)/, os.homedir()));
 
@@ -17,6 +38,7 @@ const ERROR_SCREEN = process.env.FLOW_UI_ERROR_TEXT ? new RegExp(process.env.FLO
 const HTTP_FAIL = process.env.FLOW_UI_HTTP_FAIL === '1';
 const HTTP_ALLOW = process.env.FLOW_UI_HTTP_ALLOW ? new RegExp(process.env.FLOW_UI_HTTP_ALLOW) : null;
 const REPORT_ONLY = /\[Report Only\]|report-only/i;
+const WEBKIT_CANCELLED = /^pageerror (.* due to access control checks\.|TypeError: Load failed)$/;
 
 const shape = (text) => text
   .replace(/https?:\/\/[^\s/'"]+/g, '<origin>')
@@ -65,6 +87,7 @@ async function run(label, checks, engines = Object.keys(HOSTS)) {
     const pageFault = (page, text) => {
       const full = text.split('\n')[0];
       if (REPORT_ONLY.test(full) || CONSOLE_ALLOW?.test(full)) return;
+      if (engine === 'webkit' && WEBKIT_CANCELLED.test(full)) return;
       const line = full.slice(0, 300);
       const where = new URL(page.url()).pathname;
       const key = shape(full).slice(0, 300);

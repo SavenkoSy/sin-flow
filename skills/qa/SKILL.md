@@ -50,7 +50,8 @@ Give the names of `CHECK` these values. Then run § Order of `CHECK` for the ite
 - **The plan** is `~/.claude/sin-flow/work/<KEY>/<id>/plan.md`. Read only the header lines `ticket:`, `source:`,
   `qa-of:` and `qa-round:`. Read no other part of the plan. No QA agent gets the plan path.
 - **An item with no plan** (a PR url that no row holds): `ROOT` is `pr-<number>` and the round is 1. The ticket is
-  the first issue of `closingIssuesReferences`, read from the tracker. When the PR closes no issue,
+  the first issue of `closingIssuesReferences`, else the first `Closes #<n>`, `Fixes #<n>` or `Resolves #<n>` of the
+  PR body (a workflow that reopens the issue empties that list), read from the tracker. When the PR names no issue,
   `QA/ticket.md` is the title and the body of the PR, word for word.
 - **`<sha>` and the PR url** are the values of the row. Step 2 reads the diff of this PR url.
 - **`CHECKOUT`** is this checkout.
@@ -65,7 +66,8 @@ A `stop` in `CHECK` stops the item, not this session. Go to the next item.
 |---|---|
 | `NOT DEPLOYED` (step 1, exit 4) | keep the row |
 | a stop in step 3, or exit 2 of `sin-flow-qa` | keep the row |
-| `PASS` or `PARTIAL` | `sin-flow-qa done <KEY> <id>` |
+| `PARTIAL` where each row of `verdict.md` is `blocked` | keep the row |
+| `PASS` or another `PARTIAL` | `sin-flow-qa done <KEY> <id>` |
 | `FAIL` in round 1 or 2 | step 10 of `CHECK` to its end, then `sin-flow-qa done <KEY> <id>` |
 | `FAIL` in round 3 | step 11 of `CHECK`, then `sin-flow-qa done <KEY> <id>` |
 

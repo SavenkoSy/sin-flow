@@ -11,6 +11,9 @@ work=$1
 shift
 [ -d "$work" ] || { echo "sin-flow-restore: no work folder: $work" >&2; exit 2; }
 top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "sin-flow-restore: not in a checkout" >&2; exit 2; }
+case "$(cd "$work" && pwd -P)/" in
+  "$(cd "$top" && pwd -P)/"*) echo "sin-flow-restore: the work folder is inside the checkout: $work. Pass the folder above briefs/ of the plan" >&2; exit 2 ;;
+esac
 cd "$top" || exit 2
 
 for path in "$@"; do

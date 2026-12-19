@@ -23,5 +23,8 @@ ok
 out=$(echo '{}' | bash "$root/hooks/scripts/handback-guard.sh")
 [ -z "$out" ] || fail "no tool_input: want no output, got [$out]"
 ok
+entry=$(jq -r '.hooks.PreToolUse[] | select(.hooks[].command | test("handback-guard\\.sh")) | .matcher' "$root/hooks/hooks.json")
+[ "$entry" = SubagentHandback ] || fail "hooks.json: want one PreToolUse entry with matcher SubagentHandback, got [$entry]"
+ok
 
 echo "handback-guard: $cases cases ok"
