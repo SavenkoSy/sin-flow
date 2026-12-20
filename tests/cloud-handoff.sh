@@ -189,6 +189,8 @@ rc=0
 out=$(FAKE_CLOUD=trust SIN_FLOW_CLOUD_START_TIMEOUT=2 run --name exec-12-3 exec "$plan") || rc=$?
 [ "$rc" -ne 0 ] || fail "time-out: want a failed start"
 has "time-out: the GitHub connection is the first probable cause" "$out" "Probable causes: GitHub is not connected for the organization of this repository"
+has "time-out: the connect page" "$out" "connect it at https://claude.ai/code and install the Claude GitHub App on it"
+has "time-out: the hand-off hint" "$out" "Then hand off again"
 has "time-out: the user step" "$out" "start claude one time in $product"
 has "time-out: the local line is printed" "$out" "paste into a new terminal tab"
 kill -0 "$(cat "$CALLS.pid")" 2>/dev/null && fail "time-out: the claude process still runs" || ok
@@ -196,6 +198,8 @@ kill -0 "$(cat "$CALLS.pid")" 2>/dev/null && fail "time-out: the claude process 
 ok
 rows=$(sin-flow-cloud check "$product")
 has "check cli: the notes URL is an owner step" "$rows" "?	project	cloud-notes-url	FLOW_NOTES_URL of the cloud environment is not readable here"
+has "check cli: no default environment is a warning" "$rows" "!	project	cloud-env	no default cloud environment is set	owner: run /remote-env in Claude Code and pick the environment of this repository"
+lacks "check cli: the environment fix no longer names the notes URL" "$(grep 'cloud-env' <<< "$rows")" "Set FLOW_NOTES_URL"
 has "check cli: the GitHub row names the organization" "$rows" "on the organization o, on this repository"
 mkdir -p "$FLOW_HOME/work/demo/x/cloud"
 : > "$FLOW_HOME/work/demo/x/cloud/bootstrap.report"
