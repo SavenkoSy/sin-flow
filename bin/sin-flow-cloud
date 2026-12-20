@@ -171,7 +171,7 @@ launch() {
       fi
       ;;
     cli)
-      local cli=(claude -n "$name") limit=${SIN_FLOW_CLOUD_START_TIMEOUT:-120}
+      local cli=(claude -n "$name" --permission-mode auto) limit=${SIN_FLOW_CLOUD_START_TIMEOUT:-120}
       [ -z "$account" ] || cli=(env CLAUDE_CONFIG_DIR="$account" "${cli[@]}")
       [ "$(pref cloud_model)" != flag ] || [ -z "$model" ] || cli+=(--model "$model")
       cli+=(--cloud "$(cat "$FLOW_HOME/$prompt")")
@@ -278,7 +278,7 @@ cmd_start() {
     if [ "$route" = trigger ]; then
       echo "request: curl -sS -X POST \"\$FLOW_FIRE_URL\" -H \"Authorization: Bearer \$FLOW_FIRE_TOKEN\" -H \"anthropic-beta: experimental-cc-routine-2026-04-01\" -H \"anthropic-version: 2023-06-01\" -H \"Content-Type: application/json\" -d '{\"text\":\"$prompt\"}'  (trigger file: $(trigger_env_of "$key" "$account"))"
     else
-      echo "request: cd $cwd && ${account:+CLAUDE_CONFIG_DIR=$account }claude -n $tab$([ "$(pref cloud_model)" != flag ] || printf ' --model %s' "${FLOW_MODEL:-}") --cloud \"\$(cat $FLOW_HOME/$prompt)\"  (in a pseudo-terminal, at most ${SIN_FLOW_CLOUD_START_TIMEOUT:-120} s)"
+      echo "request: cd $cwd && ${account:+CLAUDE_CONFIG_DIR=$account }claude -n $tab --permission-mode auto$([ "$(pref cloud_model)" != flag ] || printf ' --model %s' "${FLOW_MODEL:-}") --cloud \"\$(cat $FLOW_HOME/$prompt)\"  (in a pseudo-terminal, at most ${SIN_FLOW_CLOUD_START_TIMEOUT:-120} s)"
     fi
     echo "prompt:"
     printf '%s\n' "$text"

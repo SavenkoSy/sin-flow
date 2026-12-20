@@ -173,7 +173,7 @@ git -C "$product" checkout -q -- app.txt
 profile $'cloud.route: cli\n'
 : > "$CALLS"
 out=$(run --name exec-12-3 exec "$plan")
-has "the cli route starts claude --cloud" "$(cat "$CALLS")" "claude -n exec-12-3 --cloud This session runs one sin-flow task"
+has "the cli route starts claude --cloud" "$(cat "$CALLS")" "claude -n exec-12-3 --permission-mode auto --cloud This session runs one sin-flow task"
 lacks "the cli route passes no model by default" "$(cat "$CALLS")" "--model"
 has "the cli route asks for the notes clone" "$(cat "$CALLS")" 'git clone -q --depth 1 --filter=blob:none --sparse "$FLOW_NOTES_URL"'
 has "the cli route runs claude in a terminal" "$out" "started: cloud session session_01AbC https://claude.ai/code/session_01AbC for"
@@ -201,6 +201,7 @@ has "too large: the local line is printed" "$out" "paste into a new terminal tab
 options '{"handoff":"cloud","cloud_max_live":0,"cloud_model":"flag"}'
 : > "$CALLS"
 has "probe shows the terminal and the time limit" "$(run --probe --name exec-12-3 exec "$plan")" "(in a pseudo-terminal, at most 120 s)"
+has "probe request names the permission mode" "$(run --probe --name exec-12-3 exec "$plan")" "claude -n exec-12-3 --permission-mode auto"
 run --name exec-12-3 exec "$plan" >/dev/null
 has "cloud_model: flag passes the model" "$(cat "$CALLS")" "--model $(sin-flow-profile model exec "$product" | cut -d' ' -f1)"
 profile ""
