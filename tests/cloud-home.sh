@@ -142,4 +142,13 @@ is_file "bootstrap: the model grid of the user" "$scratch/vm/work/notes/models.t
 boot >/dev/null
 expect "bootstrap: a second run joins the rules once" 1 "$(grep -c '^# Rule A: tag each claim$' "$vm/CLAUDE.md")"
 
+printf '#!/bin/sh\nwhile read old new ref; do case "$ref" in *-boot) exit 1 ;; esac; done\n' > "$FLOW_HOME/.git/hooks/pre-receive"
+chmod +x "$FLOW_HOME/.git/hooks/pre-receive"
+git -C "$FLOW_HOME" config receive.denyCurrentBranch ignore
+echo changed >> "$scratch/vm/work/notes/work/demo/12-3/progress.md"
+git -C "$scratch/vm/work/notes" add -A
+out=$(boot)
+has "bootstrap: a refused boot mark push is said in the report" "$out" "notes: the boot mark was not pushed"
+rm "$FLOW_HOME/.git/hooks/pre-receive"
+
 echo "cloud-home: $cases cases ok"

@@ -147,6 +147,15 @@ expect "the notes main branch is not touched" "first" "$(git -C "$scratch/notes.
 echo "fix round after the final message" >> "$scratch/vmnotes/work/demo/1-1/progress.md"
 stop_hook
 has "after stop done the Stop hook pushes a fix round" "$(git -C "$scratch/notes.git" show cloud/demo/1-1/t1:work/demo/1-1/progress.md)" "fix round after the final message"
+git -C "$scratch/vmnotes" push -q origin HEAD:refs/heads/cloud/demo/1-1/t1-boot
+printf '#!/bin/sh\nwhile read old new ref; do case "$ref" in *-boot) ;; *) exit 1 ;; esac; done\n' > "$scratch/notes.git/hooks/pre-receive"
+chmod +x "$scratch/notes.git/hooks/pre-receive"
+echo "refused round" >> "$scratch/vmnotes/work/demo/1-1/progress.md"
+refused=$(env -u CLAUDE_CONFIG_DIR -u FLOW_HOME HOME="$vm" CLAUDE_CODE_REMOTE=true CLAUDE_CODE_REMOTE_SESSION_ID=session_1 "$plug/bin/sin-flow-cloud" stop done 2>&1 || true)
+rm "$scratch/notes.git/hooks/pre-receive"
+has "a refused push of the notes warns" "$refused" "the notes were not pushed"
+[ -n "$(git -C "$scratch/notes.git" branch --list cloud/demo/1-1/t1-boot)" ] && ok || fail "a refused push of the notes deletes the boot mark"
+git -C "$scratch/notes.git" branch -D cloud/demo/1-1/t1-boot >/dev/null
 jq -n '{pluginConfigs: {"sin-flow@sin-flow": {options: {handoff: "print"}}}}' > "$vm/.claude/settings.json"
 echo more >> "$scratch/vmnotes/work/demo/1-1/progress.md"
 stop_hook
@@ -311,13 +320,13 @@ has "an old row with no result becomes stale" "$out" "STALE demo 8-1"
 expect "the stale row" stale "$(state_of 8-1)"
 [ ! -e "$table.lock" ] && ok || fail "the table lock stays after a pass"
 
-old_row 9-1 "$(minutes_ago 30 1)" open session_9
+old_row 9-1 "$(minutes_ago 30 100)" open session_9
 out=$(watch_once)
 has "an old row with no notes branch and no mark is blocked" "$out" "BLOCKED demo 9-1"
 expect "the row of a session that ran no bootstrap" blocked "$(state_of 9-1)"
 has "the block says why in progress.md" "$(cat "$FLOW_HOME/work/demo/9-1/progress.md")" "Plan 9-1: blocked: the cloud session ran no bootstrap"
 
-old_row 9-2 "$(minutes_ago 30 2)" open session_9
+old_row 9-2 "$(minutes_ago 30 200)" open session_9
 push_mark 9-2
 out=$(watch_once)
 expect "an old row with a boot mark stays open" open "$(state_of 9-2)"
@@ -326,14 +335,30 @@ row 9-3 exec open
 out=$(watch_once)
 expect "a fresh row with no mark stays open" open "$(state_of 9-3)"
 
-old_row 9-4 "$(minutes_ago 30 4)" open session_9
+old_row 9-4 "$(minutes_ago 30 400)" open session_9
 git -C "$FLOW_HOME" remote set-url origin "$scratch/missing.git"
 out=$(watch_once)
 git -C "$FLOW_HOME" remote set-url origin "$scratch/notes.git"
 expect "an old row stays open when the notes remote is unreachable" open "$(state_of 9-4)"
 awk -F'\t' -v OFS='\t' 'NR > 1 && $13 == "open" { $13 = "closed" } { print }' "$table" > "$table.tmp" && mv "$table.tmp" "$table"
 
-queued_ts=$(minutes_ago 30 5)
+old_row 9-6 "$(minutes_ago 5 600)" open session_9
+out=$(SIN_FLOW_CLOUD_BOOT_MINUTES=1 watch_once)
+has "the boot limit follows the option" "$out" "BLOCKED demo 9-6"
+has "the block names the limit of the option" "$(cat "$FLOW_HOME/work/demo/9-6/progress.md")" "ran no bootstrap in 1 min"
+
+old_row 9-7 "$(minutes_ago 30 700)" open session_9
+out=$(SIN_FLOW_CLOUD_BOOT_MINUTES=45 watch_once)
+expect "a row younger than the option limit stays open" open "$(state_of 9-7)"
+
+touched() { echo x > "$1/notes.txt"; }
+in_cloud 9-8 touched
+old_row 9-8 "$(minutes_ago 30 800)" open session_9
+out=$(watch_once)
+expect "an old row that has a result and no mark stays open" open "$(state_of 9-8)"
+awk -F'\t' -v OFS='\t' 'NR > 1 && $13 == "open" { $13 = "closed" } { print }' "$table" > "$table.tmp" && mv "$table.tmp" "$table"
+
+queued_ts=$(minutes_ago 30 500)
 old_row 9-5 "$queued_ts" queued
 out=$(watch_once)
 has "an old queued row starts" "$out" "STARTED demo 9-5"
