@@ -32,7 +32,7 @@ column, not a separate flow.
 - `repo-key`: a folder name under `~/.claude/sin-flow/profiles/`, or `?` for rows the run log could not place. `all`,
   or no key, means every repo. When the first token is a stage name, the key is `all`.
 - `self`: reviews sin-flow:learning itself. Follow `reference/self.md` in place of steps 2 to 5.
-- `stage`: a value of the run log's `stage` column: `setup`, `sync`, `ingest`, `epic`, `plan`, `exec`, `review`, then
+- `stage`: a value of the run log's `stage` column: `setup`, `sync`, `ingest`, `epic`, `plan`, `exec`, `review`, `coordinator`, then
   the rest the log carries (`build`, `commit`, …). That is also the full-run order.
 - `n`: the run log's `n` column. A named `n` overrides the coverage exclusion. A re-read is the user's call.
 - Anything after is the user's question, answered first in the digest. A question about one item of a stage list:

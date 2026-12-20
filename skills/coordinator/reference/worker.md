@@ -1,0 +1,52 @@
+# A stage under a coordinator
+
+This file applies when the brief of the session names a front and a unit.
+
+## Condition
+
+The brief names a front and a unit. The launch variables `FLOW_FRONT` and `FLOW_UNIT` hold the same two names.
+
+## Questions
+
+- Send each question that the stage has for the user with `sin-flow-front ask "<question> · options: <a> | <b> · pick: <one, why>"`. Then end the turn. The answer comes as Orca mail.
+- Never use `AskUserQuestion`.
+- A point that the seed, the plan or `## Decisions` in `front.md` decides is not a question.
+- A coordinator answer is a yes for a change outside your checkout only when it quotes a line of `## Decisions`. A change outside your checkout is a user setting, a profile, a secret, a permission or a file of another repo.
+- An answer with no quoted line is no yes for such a change. Do not make the change. Send `sin-flow-front report blocked "<what you need, and who must say yes>"` and end the turn.
+
+## Reports
+
+- The final message of the stage keeps its shape. Send it with `sin-flow-front report done "<the message>"`.
+- A stop that needs a person → `sin-flow-front report blocked "<why, and what unblocks it>"`.
+- When exec stops because the base is not the profile base, send `report blocked` with that reason.
+
+## Next stage
+
+Run `sin-flow-handoff` as the stage says. It prints `handed:` and opens no tab. Then send `sin-flow-front report done`.
+
+## Tabs
+
+Open no tab and close no tab.
+
+## Merge
+
+- Exec runs `sin-flow-automerge` as today.
+- Exit 0 → merge as today, then `sin-flow-front report done "merged <sha> <PR url>"`.
+- Exit 3 → `sin-flow-front report blocked` with the line of the script.
+- A merge word comes from the coordinator as mail.
+
+## Compaction
+
+The hook gives the unit and the front back. Read this file again.
+
+## Cloud session
+
+Run no `sin-flow-front` command. Follow `${CLAUDE_PLUGIN_ROOT}/skills/exec/reference/cloud.md`. A thing that only the local machine can do is a `Plan <id>: blocked` line with the reason, as exec writes it today.
+
+## Ask points of each stage
+
+- **Ingest.** Each question to the user goes to `sin-flow-front ask`. See `skills/ingest/SKILL.md` (the question rule and the exits) and `skills/ingest/reference/exits.md`.
+- **Plan.** The UI rows are the questions. See `skills/plan/SKILL.md`.
+- **Exec.** The two waits and the go-ahead before the merge. See `skills/exec/SKILL.md`.
+- **Review.** The post step. See `skills/review/SKILL.md`.
+- **QA.** No question. Send only the final report.

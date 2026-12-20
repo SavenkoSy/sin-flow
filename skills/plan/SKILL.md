@@ -22,6 +22,8 @@ Chat with the user in the `chat_language` option (`sin-flow-profile user chat_la
 **Cloud session.** `CLAUDE_CODE_REMOTE` is `true` and the `handoff` option is `cloud` → read
 `${CLAUDE_PLUGIN_ROOT}/skills/exec/reference/cloud.md` first and follow it. In each other session, skip this line.
 
+**Under a coordinator.** The brief of this session names a front and a unit → read `${CLAUDE_PLUGIN_ROOT}/skills/coordinator/reference/worker.md` first and follow it. In each other session, skip this line.
+
 ## Arguments
 
 | Invocation | Meaning |
