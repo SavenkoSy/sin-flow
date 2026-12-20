@@ -338,12 +338,38 @@ runrun
 mk front-i
 addu front-i u1 -
 clear
-for i in 1 2 3 4 5; do FLOW_FRONT=front-i FLOW_UNIT=u1 sin-flow-front report note "row $i" >/dev/null & done
+c13="$scratch/c13"
+mkdir -p "$c13"
+c13_diag() {
+  local i out
+  out="$(bash --version | head -1) | front dir: $(ls -A "$FLOW_HOME/fronts/front-i" | tr '\n' ' ')"
+  for i in 1 2 3 4 5; do out+=" | writer $i rc=$(cat "$c13/rc.$i" 2>&1) stderr=[$(cat "$c13/err.$i" 2>&1)]"; done
+  printf '%s' "$out"
+}
+for i in 1 2 3 4 5; do
+  (
+    rc=0
+    FLOW_FRONT=front-i FLOW_UNIT=u1 sin-flow-front report note "row $i" >/dev/null 2>"$c13/err.$i" || rc=$?
+    echo "$rc" > "$c13/rc.$i"
+  ) &
+done
 wait
-eq "case 13: five rows" "$(awk -F'\t' 'NR > 1 && $4 == "note"' "$(mail front-i)" | wc -l | tr -d ' ')" 5
+c13_rows=$(awk -F'\t' 'NR > 1 && $4 == "note"' "$(mail front-i)" | wc -l | tr -d ' ')
+if [ "$c13_rows" != 5 ] || [ -d "$FLOW_HOME/fronts/front-i/.lock" ]; then
+  fail "case 13: rows $c13_rows (want 5), lock left: $([ -d "$FLOW_HOME/fronts/front-i/.lock" ] && echo yes || echo no) | $(c13_diag)"
+fi
 eq "case 13: five numbers" "$(awk -F'\t' 'NR > 1 { print $1 }' "$(mail front-i)" | sort -n | tr '\n' ' ')" "1 2 3 4 5 "
-[ ! -d "$FLOW_HOME/fronts/front-i/.lock" ] || fail "case 13: the lock is left"
 eq "case 13: a note calls no orca" "$(wc -c < "$CALLS" | tr -d ' ')" 0
+case_done
+
+mkdir "$FLOW_HOME/fronts/front-i/.lock"
+echo 999999 > "$FLOW_HOME/fronts/front-i/.lock/owner"
+run worker front-i u1 report note "blocked row"
+eq "case 13a: a held lock stops the write" "$rc" 1
+has "case 13a: the message" "$out" "is held, nothing written"
+eq "case 13a: no row is added" "$(awk -F'\t' 'NR > 1' "$(mail front-i)" | wc -l | tr -d ' ')" 5
+eq "case 13a: the foreign lock stays" "$(cat "$FLOW_HOME/fronts/front-i/.lock/owner")" 999999
+rm -rf "$FLOW_HOME/fronts/front-i/.lock"
 case_done
 
 reset
@@ -759,9 +785,15 @@ rm -rf "$FLOW_HOME/fronts/front-bw/briefs"
 : > "$FLOW_HOME/fronts/front-bw/briefs"
 run co open front-bw u1
 eq "case 41: an open whose brief write fails exits non-zero" "$rc" 1
-eq "case 41: the unit goes back to planned" "$(cellof front-bw u1 state)" planned
+eq "case 41: the unit keeps the tab it opened as tab-only" "$(cellof front-bw u1 state)" tab-only
+eq "case 41: the handle of the opened tab stays in the row" "$(cellof front-bw u1 handle)" term_new1
 rm -f "$FLOW_HOME/fronts/front-bw/briefs"
 mkdir "$FLOW_HOME/fronts/front-bw/briefs"
+clear
+run co open front-bw u1
+eq "case 41: a second open waits and opens no second tab" "$rc" 3
+eq "case 41: no second hand-off" "$(count 'handoff')" 0
+co set front-bw u1 state planned >/dev/null
 run co open front-bw u1
 eq "case 41: the next open starts it" "$(cellof front-bw u1 state)" live
 [ ! -d "$FLOW_HOME/fronts/front-bw/.lock" ] || fail "case 41: the lock stays"

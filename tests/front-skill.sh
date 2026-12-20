@@ -52,7 +52,8 @@ has_in "section 6 sets the state last" "$next_stage" 'Set the state last.'
 
 loop=$(section 4)
 wake=$(awk '/^On each wake:/ { f = 1 } f' <<<"$loop")
-has_in "the wake steps start the timer again" "$wake" 'Start one background Bash `sleep 1200`. End the turn again.'
+has_in "a timer wake starts the next timer" "$wake" 'If the end of your background `sleep 1200` caused this wake, start one new background Bash `sleep 1200`.'
+has_in "a mail wake starts no timer" "$wake" 'If Orca mail caused this wake, the timer still runs, so start no timer.'
 last_wake_step=$(grep -E '^[0-9]+\. ' <<<"$wake" | tail -1)
 case "$last_wake_step" in *'sleep 1200'*) ok ;; *) fail "the last wake step is not the timer: $last_wake_step" ;; esac
 

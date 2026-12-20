@@ -240,6 +240,7 @@ profile $'ui.after_merge: https://example.test\n'
 watch_once >/dev/null
 expect "the steps after the merge of a cloud unit of a front get the front variables" "front=front-a unit=u4" "$(cat "$SEEN/handoff.env")"
 expect "the unit of a front is local after the merge, so the coordinator opens its next step on the local machine" local "$(awk -F'\t' '$1 == "u4" { print $9 }' "$FLOW_HOME/fronts/front-a/units.tsv")"
+expect "the unit of a front reads merged in the ledger after the merge" merged "$(awk -F'\t' '$1 == "u4" { print $12 }' "$FLOW_HOME/fronts/front-a/units.tsv")"
 expect "a cloud unit that did not merge keeps the place cloud" cloud "$(awk -F'\t' '$1 == "u3" { print $9 }' "$FLOW_HOME/fronts/front-a/units.tsv")"
 printf 'u5\tdemo\t3-3\texec\t-\t-\t-\t-\tcloud\nu6\tdemo\t6-6\texec\t-\t-\t-\t-\tcloud\n' >> "$FLOW_HOME/fronts/front-a/units.tsv"
 in_cloud 3-3 shipped
