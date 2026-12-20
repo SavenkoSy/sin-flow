@@ -150,6 +150,9 @@ git -c core.quotePath=false diff --no-renames --name-only "$fork" HEAD >"$scratc
 } | lines_of >"$scratch/human"
 human_key=$(field merge.human_paths)
 if [ -n "$human_key" ]; then list_of "$human_key"; else class_of human; fi >>"$scratch/human"
+class_of template >"$scratch/template"
+hits "$scratch/template" "$scratch/paths" >"$scratch/template_paths"
+grep -vxFf "$scratch/template_paths" "$scratch/paths" >"$scratch/human_checked" || true
 
 ui_key=$(field merge.ui_paths)
 if [ -n "$ui_key" ]; then
@@ -168,7 +171,7 @@ if [ "$diffed" -ne 0 ] || [ ! -s "$scratch/paths" ] || [ -z "$head_tree" ] || [ 
   reasons+=(gate)
 fi
 { [ -n "$head_tree" ] && review_passes; } || reasons+=(review)
-! touched "$scratch/human" || reasons+=(human-path)
+[ -z "$(hits "$scratch/human" "$scratch/human_checked")" ] || reasons+=(human-path)
 { [ "$ui_flag" -eq 0 ] && ! touched "$scratch/ui"; } || reasons+=(ui)
 [ "$(jq -r '"\(.state) \(.isDraft) \(.baseRefName)"' <<<"$pr")" = "OPEN false $base" ] || reasons+=(state)
 
@@ -190,7 +193,7 @@ if [ "$decision" = human ]; then
     for pkg in "$work"/final-review*; do
       at_head "$pkg" && awk -F' [|] ' '/^K[0-9]+ [|] / { print "review\t" $4 }' "$pkg/verdict.md" 2>/dev/null
     done
-    hits "$scratch/human" "$scratch/paths" | sed 's/^/human-path	/'
+    hits "$scratch/human" "$scratch/human_checked" | sed 's/^/human-path	/'
     hits "$scratch/ui" "$scratch/paths" | sed 's/^/ui	/'
   } >"$work/look.tsv"
 fi

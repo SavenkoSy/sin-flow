@@ -233,6 +233,14 @@ for nested in backend/Dockerfile config/.env.local backend/db/migrate/1.rb "db/m
   one_reason "a default pattern at depth: $nested" human-path
 done
 
+for template in .env.example config/.env.sample .env.template; do
+  new_case on "$template"
+  expect "an env template does not wait for a human: $template" 0 "AUTOMERGE on · merge" "on	merge	-"
+done
+
+new_case on .env.example.local
+one_reason "a name that only starts like a template" human-path
+
 only_human() {
   printf 'merge.human_paths: %s\nmerge.ui_paths: ["web/*"]\n' "$1" >> "$CASE/profile"
 }
