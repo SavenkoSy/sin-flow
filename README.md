@@ -172,7 +172,9 @@ stage starts as `cloud_local` says (default `auto`). The profile key `cloud.stag
   `cloud_route: trigger` sends the API trigger of a scheduled task. Its URL and token are `FLOW_FIRE_URL` and
   `FLOW_FIRE_TOKEN` in `~/.config/sin-flow/cloud/<key>.env` (mode 600), or the file of the profile key
   `cloud.trigger_env`. `cloud_route: cli` runs `claude --cloud` in the checkout, and the cloud environment holds
-  `FLOW_NOTES_URL`.
+  `FLOW_NOTES_URL`. The cli route starts the session with `--permission-mode auto`.
+- The watcher blocks a session that sets no boot mark. It waits `SIN_FLOW_CLOUD_BOOT_MINUTES` minutes (default 20).
+  `sin-flow-front status` shows the cause.
 - The session runs `cloud/bootstrap.sh` first. The profile key `cloud.services` names the services that it starts.
   In the session `sin-flow-gh` uses REST for the `gh pr`, `gh issue` and `gh repo view` calls.
 - `sin-flow-cloud watch` runs on your machine. It reads the notes that the session pushed, adds the run row, and runs

@@ -188,12 +188,21 @@ rows_before=$(wc -l < "$FLOW_HOME/cloud-sessions.tsv")
 rc=0
 out=$(FAKE_CLOUD=trust SIN_FLOW_CLOUD_START_TIMEOUT=2 run --name exec-12-3 exec "$plan") || rc=$?
 [ "$rc" -ne 0 ] || fail "time-out: want a failed start"
-has "time-out: the trust dialog is the probable cause" "$out" 'did not finish in 2 s. The probable cause is the dialog "Trust this folder?"'
-has "time-out: the user step" "$out" "Start claude one time in $product"
+has "time-out: the GitHub connection is the first probable cause" "$out" "Probable causes: GitHub is not connected for the organization of this repository"
+has "time-out: the user step" "$out" "start claude one time in $product"
 has "time-out: the local line is printed" "$out" "paste into a new terminal tab"
 kill -0 "$(cat "$CALLS.pid")" 2>/dev/null && fail "time-out: the claude process still runs" || ok
 [ "$(wc -l < "$FLOW_HOME/cloud-sessions.tsv")" -eq "$rows_before" ] || fail "time-out: a row was added"
 ok
+rows=$(sin-flow-cloud check "$product")
+has "check cli: the notes URL is an owner step" "$rows" "?	project	cloud-notes-url	FLOW_NOTES_URL of the cloud environment is not readable here"
+has "check cli: the GitHub row names the organization" "$rows" "on the organization o, on this repository"
+mkdir -p "$FLOW_HOME/work/demo/x/cloud"
+: > "$FLOW_HOME/work/demo/x/cloud/bootstrap.report"
+rows=$(sin-flow-cloud check "$product")
+has "check cli: a report turns the notes URL row ok" "$rows" "✓	project	cloud-notes-url	a cloud session cloned the notes"
+has "check cli: a report turns the GitHub row ok" "$rows" "✓	project	cloud-github	a cloud session reached this repository and the notes"
+rm -r "$FLOW_HOME/work/demo/x"
 rc=0
 out=$(FAKE_CLOUD=large run --name exec-12-3 exec "$plan") || rc=$?
 [ "$rc" -ne 0 ] || fail "too large: want a failed start"
