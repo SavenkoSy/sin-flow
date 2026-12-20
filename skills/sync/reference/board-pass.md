@@ -65,8 +65,8 @@ improving on them is not.
   smells upstream goes to `UNSURE`.
 - **Never re-argue a deferral.** A ticket with a `def` object is listed by number and nothing else.
 - **Never open, retitle, close or comment on an issue.** Never run `git`. Never write code.
-- **Never move a ticket to any status except `In progress`, only in take mode, and only when
-  `status=on`.**
+- **Move a ticket only when `status=on`: to `In progress` in take mode, or back to the claim's `from` status in
+  release mode.** No other status move.
 - **Never edit another profile's files.** A pass on one key touches that key's `board/` only.
 - **Never touch the page's furniture** — title, favicon, eyebrow, `<h1>`, legend, `BATCH_META`,
   `BATCH_ORDER`, stat tiles, columns, selectors. You regenerate `DATA` and `#footer`. Nothing else.

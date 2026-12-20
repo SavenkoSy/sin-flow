@@ -1,8 +1,7 @@
 # Visual check — when the profile sets `ui.visual_check: playwright`
 
 Every change that renders something is checked in a real browser by an agent before it is handed over. The user
-does not walk a UI checklist. The first pass found a defect no
-spec could see — a load-more that reloaded the page under a rate-limit fuse. This file is the one source.
+does not walk a UI checklist. This file is the one source.
 
 ## When
 
@@ -17,7 +16,7 @@ The plan's `### UI checklist`, one check per item, each written as «URL → act
 is what a user of the device does — tap, type into, paste then close the keyboard, scroll to the end, open a sheet,
 edit a row that already exists — done in the page, not read off the DOM. With a phone device every changed surface
 also gets `t.phone(page, '<name>')`, and once more with each sheet open as `t.phone(page, '<name>', true)` — that adds
-the check that the page behind the sheet does not scroll (found by the user after two PRs). An item a browser
+the check that the page behind the sheet does not scroll. An item a browser
 cannot see (a crawler's behaviour, a production-only header, a CDN rule) is a `SKIP` with its reason, never a silent
 omission. Add the one or two places the implementer was least sure of even if the checklist missed them.
 
@@ -126,8 +125,7 @@ Whatever the depth, each changed surface gets all of these:
   stop the redirect. Route the app path, call `route.fetch({ maxRedirects: 0 })`, check its `Location` header and
   `route.fulfill` a local stub. The partner site gets no request.
 - Real iOS Safari: for an item the plan marks `iOS simulator: yes` and for every copy, paste or on-screen-keyboard
-  item — Playwright's WebKit skips exactly those (copy passed on Chromium with a mock, skipped on WebKit, dead on the
-  phone). Drive the simulator through the `mobile` MCP tools when the profile's `## Run` names them; screenshots go to
+  item — Playwright's WebKit skips exactly those, and a Chromium mock does not prove them. Drive the simulator through the `mobile` MCP tools when the profile's `## Run` names them; screenshots go to
   the same folder.
 - Who: one `sin-flow:implementer` (grid role `visual`) writes and runs the script and returns
   `VISUAL: green | red`, the `RESULT` lines, one `FAIL:` line per failure (console errors, page errors and `no checks` included) and the `SHOTS` path. Before it returns, it
@@ -178,7 +176,7 @@ sign-in URL that the measure doc names for that host, and when it names none, th
   one `SHOT:` line for each item with a `FAIL` and a screenshot (an item that fails `signs in`, or fails `opens` after two
   `goto` errors, has none). No `ui.sweep` → no sweep. Ledger `Sweep: <green | red | blocked>`.
 - Merge check: the merged diff changed a rendered surface, and the profile sets `ui.after_merge` or the ledger says
-  `blocked`, `red` or has a `SKIP`. The same check as before the merge, through the profile's sign-in route. With `qa.check: on` the QA check does this job when its conditions hold a `ui` row. Otherwise this bullet runs as before.
+  `blocked`, `red` or has a `SKIP`. The same check as before the merge, through the profile's sign-in route. With `qa.check: on` the QA check does this job when its conditions hold a `ui` row. Otherwise this bullet runs.
 
 A `FAIL` of either job → a fix PR at once, from a one-block plan that names each failing item, in this same workspace
 in a new tab: the § Hand-off command of the exec skill with `--cwd <this checkout>`. The new exec switches to the

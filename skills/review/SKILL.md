@@ -30,6 +30,9 @@ this skill) goes to the inbox in the same turn: `sin-flow-inbox add review "<exa
 you did>"`. Then go on. Never offer a change to the
 plugin, a profile or memory in this chat.
 
+**Cloud session.** `CLAUDE_CODE_REMOTE` is `true` and the `handoff` option is `cloud` → read
+`${CLAUDE_PLUGIN_ROOT}/skills/exec/reference/cloud.md` first and follow it. In each other session, skip this line.
+
 ## Where it runs
 
 Inside the product repo that owns the PR. `git rev-parse --show-toplevel` must succeed; if it does
@@ -42,7 +45,7 @@ review file headings are format: they stay English, in chat too.
 
 ## Review a PR
 
-1. `gh pr view <PR> --json url,headRefOid -q '[.url, .headRefOid] | @tsv'`. `SHA8` = the first 8
+1. `sin-flow-gh pr view <PR> --json url,headRefOid -q '[.url, .headRefOid] | @tsv'`. `SHA8` = the first 8
    characters of the `--at` value, else of `headRefOid`.
 2. `PKG=<scratchpad>/review/$KEY-<pr>-$SHA8`, where `<scratchpad>` is this session's scratchpad
    directory from your system prompt.
@@ -99,7 +102,7 @@ grep '^lens .* failed' "$REVIEW"
 2. `REVIEW` = the review file this session rendered; if none, the newest `$REVIEWS/$KEY-*.md` — name
    it in the relay. From its `REPO=… PR=… SHA=…` line take `REPO`, `PR`, `SHA`; from its last line
    take `PKG`. `PR=-` is an exec-mode review: nothing to post, say so and stop.
-3. `gh pr view "$PR" --repo "$REPO" --json headRefOid -q .headRefOid` differs from `SHA` → run Recheck,
+3. `sin-flow-gh pr view "$PR" --repo "$REPO" --json headRefOid -q .headRefOid` differs from `SHA` → run Recheck,
    below, in this invocation. Then post its selection, or for the user's `post <n,…>` the named rows that are
    still open at the new head. Name each named row that Recheck closed. Never hand the recheck to the user.
 4. Build `post.json` from the chosen rows (`WANT` = the numbers as `,1,3,`):
@@ -146,6 +149,6 @@ rows.
 "approve", "approve it", "… but approve", or Recheck step 3. `REVIEW`, `REPO`, `PR`, `SHA` as in Post 2.
 1. Head ≠ `SHA` → as Post 3.
 2. Numbers named in the same line → Post them first.
-3. `gh pr review "$PR" --repo "$REPO" --approve`, then
+3. `sin-flow-gh pr review "$PR" --repo "$REPO" --approve`, then
    `gh api "repos/$REPO/pulls/$PR/reviews" --jq 'map(select(.state=="APPROVED"))[-1].submitted_at'`.
    Say approved only with that time; empty → say it did not land.

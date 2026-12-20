@@ -1,0 +1,239 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+scratch=$(cd "$(mktemp -d)" && pwd -P)
+trap 'rm -rf "$scratch"' EXIT
+cases=0
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+ok() { cases=$((cases + 1)); }
+has() { case "$2" in *"$3"*) ok ;; *) fail "$1: want [$3] in [$2]" ;; esac; }
+lacks() { case "$2" in *"$3"*) fail "$1: [$3] must not be in [$2]" ;; *) ok ;; esac; }
+expect() { [ "$2" = "$3" ] && ok || fail "$1: want [$2], got [$3]"; }
+
+unset FLOW_CONFIG_DIR CLAUDE_CODE_REMOTE CLAUDE_CODE_ENTRYPOINT FLOW_CLOUD FLOW_RUNS_LOG XDG_CONFIG_HOME $(compgen -e | grep '^CLAUDE_PLUGIN_OPTION_' || true)
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+export HOME="$scratch/mac" SIN_FLOW_CLOUD_NO_WATCH=1 SIN_FLOW_CLOUD_LOCK_TRIES=2
+export CLAUDE_CONFIG_DIR="$HOME/.claude" FLOW_HOME="$HOME/.claude/sin-flow"
+export GH="$scratch/gh" SEEN="$scratch/seen"
+mkdir -p "$GH" "$SEEN" "$scratch/stub" "$FLOW_HOME/profiles/demo" "$FLOW_HOME/work/demo" "$FLOW_HOME/cloud/home" "$HOME/.config/sin-flow/cloud" "$HOME/reviews"
+
+plug="$scratch/plugin"
+mkdir -p "$plug"
+cp -R "$root/bin" "$root/examples" "$root/.claude-plugin" "$root/hooks" "$plug/"
+cat > "$plug/bin/sin-flow-automerge" <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >> "$SEEN/automerge"
+cat "$SEEN/automerge.line"
+exit "$(cat "$SEEN/automerge.rc")"
+EOF
+printf '#!/usr/bin/env bash\necho "$*" >> "$SEEN/board"\n' > "$plug/bin/sin-flow-worktree"
+printf '#!/usr/bin/env bash\necho "FLOW_CLOUD=${FLOW_CLOUD:-} $*" >> "$SEEN/handoff"\n' > "$plug/bin/sin-flow-handoff"
+cat > "$scratch/stub/gh" <<'EOF'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "pr checks") cat "$GH/pending" 2>/dev/null || echo 0 ;;
+  "api "*) case "$2" in *commits*) cat "$GH/commits" 2>/dev/null || true ;; esac ;;
+  *) echo "$*" >> "$GH/calls" ;;
+esac
+EOF
+cat > "$scratch/stub/curl" <<'EOF'
+#!/usr/bin/env bash
+cat >/dev/null
+echo "curl" >> "$SEEN/curl"
+echo '{"claude_code_session_id":"session_q1","claude_code_session_url":"https://claude.ai/code/session_q1"}'
+EOF
+chmod +x "$plug/bin/"* "$scratch/stub/"*
+export PATH="$scratch/stub:$PATH"
+cloud="$plug/bin/sin-flow-cloud"
+
+jq -n --arg r "$HOME/reviews" '{pluginConfigs: {"sin-flow@test": {options: {handoff: "cloud", reviews_dir: $r}}}}' > "$CLAUDE_CONFIG_DIR/settings.json"
+profile() { printf -- '---\nkey: demo\nrepo.slug: o/demo\n%s---\n' "$1" > "$FLOW_HOME/profiles/demo/profile.md"; }
+profile ""
+printf '/*\n!/.gitignore\n!/work/\n!/profiles/\n!/cloud/\ngate-*.log\n*.png\n' > "$FLOW_HOME/.gitignore"
+echo '{"attribution":{"commit":"","pr":"","sessionUrl":false}}' > "$FLOW_HOME/cloud/home/settings.json"
+echo boot > "$FLOW_HOME/cloud/bootstrap.sh"
+printf '#!/usr/bin/env bash\necho "$*" >> "$SEEN/merge"\necho abc1234\n' > "$FLOW_HOME/merge.sh"
+chmod +x "$FLOW_HOME/merge.sh"
+git init -q --bare -b main "$scratch/notes.git"
+git -C "$FLOW_HOME" init -q -b main
+git -C "$FLOW_HOME" remote add origin "$scratch/notes.git"
+git -C "$FLOW_HOME" add -A
+git -C "$FLOW_HOME" commit -q -m first
+git -C "$FLOW_HOME" push -q origin main
+
+git init -q --bare -b main "$scratch/product.git"
+product="$scratch/product"
+git init -q -b feat "$product"
+echo code > "$product/app.txt"
+git -C "$product" add -A
+git -C "$product" commit -q -m first
+git -C "$product" remote add origin "$scratch/product.git"
+git -C "$product" push -q origin feat
+git clone -q -b feat "$scratch/product.git" "$scratch/vmproduct"
+git clone -q "$scratch/notes.git" "$scratch/vmnotes"
+
+table="$FLOW_HOME/cloud-sessions.tsv"
+row() {
+  [ -f "$table" ] || printf 'ts\tkey\tid\tstage\tsession\turl\taccount\troute\tbranch\tnotes_branch\tcwd\tprompt\tstate\n' > "$table"
+  printf '%s\tdemo\t%s\t%s\t%s\thttps://claude.ai/code/s\t-\ttrigger\tfeat\tcloud/demo/%s/t1\t%s\tcloud/prompts/p.txt\t%s\n' \
+    "$(date -u +%Y%m%dT%H%M%SZ)$1" "$1" "$2" "${4:-session_1}" "$1" "$product" "$3" >> "$table"
+}
+state_of() { awk -F'\t' -v id="$1" '$3 == id { s = $13 } END { print s }' "$table"; }
+in_cloud() {
+  local id=$1
+  shift
+  (
+    cd "$scratch/vmnotes"
+    git checkout -q -B "cloud/demo/$id/t1" origin/main
+    mkdir -p "work/demo/$id/cloud"
+    "$@" "work/demo/$id"
+    git add -A
+    git commit -q -m cloud
+    git push -q origin HEAD
+  )
+}
+shipped() { echo "Plan ${1##*/}: shipped https://github.com/o/demo/pull/5" > "$1/progress.md"; }
+verdict() { echo "$2" > "$SEEN/automerge.line"; echo "$1" > "$SEEN/automerge.rc"; }
+watch_once() { "$cloud" watch --once 2>&1; }
+
+vm="$scratch/vm"
+mkdir -p "$vm/.claude" "$scratch/vmnotes/work/demo/1-1/screens"
+ln -s "$scratch/vmnotes" "$vm/.claude/sin-flow"
+jq -n '{pluginConfigs: {"sin-flow@sin-flow": {options: {handoff: "cloud"}}}}' > "$vm/.claude/settings.json"
+printf 'FLOW_CLOUD_KEY=demo\nFLOW_CLOUD_ID=1-1\nFLOW_CLOUD_STAGE=exec\nFLOW_CLOUD_WORK=%s\nFLOW_CLOUD_NOTES=%s\nFLOW_CLOUD_NOTES_BRANCH=cloud/demo/1-1/t1\n' \
+  "$vm/.claude/sin-flow/work/demo/1-1" "$scratch/vmnotes" > "$vm/.claude/sin-flow-cloud.env"
+shipped "$scratch/vmnotes/work/demo/1-1"
+echo "tree x" > "$scratch/vmnotes/work/demo/1-1/gate-1.green"
+echo log > "$scratch/vmnotes/work/demo/1-1/gate-1.log"
+echo png > "$scratch/vmnotes/work/demo/1-1/screens/a.png"
+mkdir -p "$scratch/vmnotes/work/demo/1-1/cloud"
+printf '%s\n%s\n' '{"argv":["pr","ready","https://github.com/o/demo/pull/5"]}' '{"argv":["pr","merge","5","--squash"]}' > "$scratch/vmnotes/work/demo/1-1/cloud/deferred.jsonl"
+printf '%s\n' '{"type":"assistant","cwd":"/x","timestamp":"2026-01-01T00:00:00Z","message":{"model":"m-1","usage":{"input_tokens":1000}}}' > "$scratch/transcript.jsonl"
+hook_input=$(jq -cn --arg t "$scratch/transcript.jsonl" '{session_id: "sid-cloud-1", transcript_path: $t}')
+stop_hook() {
+  env -u CLAUDE_CONFIG_DIR -u FLOW_HOME HOME="$vm" CLAUDE_CODE_REMOTE=true CLAUDE_CODE_REMOTE_SESSION_ID=session_1 CLAUDE_PLUGIN_ROOT="$plug" \
+    bash "$plug/hooks/scripts/work-commit.sh" <<<"$hook_input"
+}
+stop_hook
+[ -z "$(git -C "$scratch/notes.git" ls-tree -r --name-only cloud/demo/1-1/t1 2>/dev/null || true)" ] && ok || fail "the Stop hook pushed the notes"
+env -u CLAUDE_CONFIG_DIR -u FLOW_HOME HOME="$vm" CLAUDE_CODE_REMOTE=true CLAUDE_CODE_REMOTE_SESSION_ID=session_1 "$plug/bin/sin-flow-cloud" stop done
+branch_files=$(git -C "$scratch/notes.git" ls-tree -r --name-only cloud/demo/1-1/t1 2>/dev/null || true)
+has "stop done pushes the notes to the notes branch" "$branch_files" "work/demo/1-1/progress.md"
+has "stop done pushes the screenshots" "$branch_files" "work/demo/1-1/screens/a.png"
+has "stop done pushes the transcript that the Stop hook kept" "$branch_files" "work/demo/1-1/cloud/sid-cloud-1.jsonl.gz"
+expect "one push makes one commit on the notes branch" 2 "$(git -C "$scratch/notes.git" rev-list --count cloud/demo/1-1/t1)"
+has "the Stop hook writes the run row" "$(git -C "$scratch/notes.git" show cloud/demo/1-1/t1:work/demo/1-1/cloud/run-row.tsv)" "	exec	1-1	sid-cloud-1	"
+lacks "a gate log stays out of the notes" "$branch_files" "gate-1.log"
+expect "the notes main branch is not touched" "first" "$(git -C "$scratch/notes.git" log -1 --format=%s main)"
+echo "fix round after the final message" >> "$scratch/vmnotes/work/demo/1-1/progress.md"
+stop_hook
+has "after stop done the Stop hook pushes a fix round" "$(git -C "$scratch/notes.git" show cloud/demo/1-1/t1:work/demo/1-1/progress.md)" "fix round after the final message"
+jq -n '{pluginConfigs: {"sin-flow@sin-flow": {options: {handoff: "print"}}}}' > "$vm/.claude/settings.json"
+echo more >> "$scratch/vmnotes/work/demo/1-1/progress.md"
+stop_hook
+expect "without the cloud option the Stop hook commits as before" "autosave $(date +%F)" "$(git -C "$scratch/vmnotes" log -1 --format=%s)"
+git -C "$scratch/vmnotes" reset -q --hard origin/cloud/demo/1-1/t1 2>/dev/null || git -C "$scratch/vmnotes" reset -q --hard HEAD~1
+
+echo "next commit" >> "$scratch/vmproduct/app.txt"
+git -C "$scratch/vmproduct" commit -q -am "cloud work"
+git -C "$scratch/vmproduct" push -q origin feat
+
+row 1-1 exec open
+verdict 3 "AUTOMERGE on · human · ui"
+out=$(watch_once)
+has "the notes of the cloud run are on the local machine" "$(cat "$FLOW_HOME/work/demo/1-1/progress.md")" "Plan 1-1: shipped https://github.com/o/demo/pull/5"
+has "the run row is in the run log" "$(cat "$FLOW_HOME/runs.tsv")" "	1-1	sid-cloud-1	cloud	m-1	"
+[ -f "$HOME/.claude/projects/$(printf '%s' "$product" | sed 's#[/.]#-#g')/sid-cloud-1.jsonl" ] && ok || fail "the transcript is not in the projects folder"
+expect "a recorded call runs with gh, and only a recorded kind" "pr ready https://github.com/o/demo/pull/5" "$(cat "$GH/calls")"
+expect "the checkout has the commits of the cloud run" "$(git -C "$scratch/vmproduct" rev-parse HEAD)" "$(git -C "$product" rev-parse HEAD)"
+has "the merge decision runs on the local machine" "$(cat "$SEEN/automerge")" "https://github.com/o/demo/pull/5 $FLOW_HOME/work/demo/1-1"
+has "the board card step runs" "$(cat "$SEEN/board")" "--board $product"
+[ ! -f "$SEEN/merge" ] && ok || fail "a human verdict must not merge"
+has "a UI verdict waits for the user" "$out" "AUTOMERGE on · human · ui · the user decides the merge"
+has "the ledger gets the verdict line" "$(cat "$FLOW_HOME/work/demo/1-1/progress.md")" "AUTOMERGE on · human · ui"
+expect "the row waits for the user" review "$(state_of 1-1)"
+watch_once >/dev/null
+expect "a recorded call runs one time" 1 "$(wc -l < "$GH/calls" | tr -d ' ')"
+
+in_cloud 2-1 shipped
+row 2-1 exec open
+echo 2 > "$GH/pending"
+watch_once >/dev/null
+expect "pending checks: no decision yet" "open 1" "$(state_of 2-1) $(wc -l < "$SEEN/automerge" | tr -d ' ')"
+rm "$GH/pending"
+verdict 0 "AUTOMERGE on · merge"
+out=$(watch_once)
+has "a merge verdict runs merge.sh with the method of the user" "$(cat "$SEEN/merge")" "https://github.com/o/demo/pull/5 squash"
+has "the ledger gets the merged line" "$(cat "$FLOW_HOME/work/demo/2-1/progress.md")" "Plan 2-1: merged abc1234"
+expect "the row is merged" merged "$(state_of 2-1)"
+[ ! -f "$SEEN/handoff" ] && ok || fail "no step after the merge: no local session"
+
+in_cloud 3-1 shipped
+mkdir -p "$FLOW_HOME/work/demo/3-1"
+echo plan > "$FLOW_HOME/work/demo/3-1/plan.md"
+row 3-1 exec open
+profile $'ui.after_merge: https://example.test\n'
+watch_once >/dev/null
+has "the steps after the merge go to a local session" "$(cat "$SEEN/handoff")" "FLOW_CLOUD=off --cwd $product --name exec-3-1 sin-flow:exec $FLOW_HOME/work/demo/3-1/plan.md continue: the cloud run shipped"
+profile ""
+
+in_cloud 4-1 shipped
+row 4-1 exec open
+printf 'Story 4-1\n\nClaude-Session: https://claude.ai/code/s\n' > "$GH/commits"
+before=$(wc -l < "$SEEN/automerge" | tr -d ' ')
+out=$(watch_once)
+has "an attribution trailer stops the merge decision" "$out" 'ATTRIBUTION "Claude-Session:"'
+expect "no decision ran for it" "$before review" "$(wc -l < "$SEEN/automerge" | tr -d ' ') $(state_of 4-1)"
+rm "$GH/commits"
+
+blocked() { echo "Plan 5-1: blocked: the gate needs a local file" > "$1/progress.md"; }
+in_cloud 5-1 blocked
+row 5-1 exec open
+out=$(watch_once)
+has "a blocked run is reported" "$out" "BLOCKED demo 5-1: Plan 5-1: blocked: the gate needs a local file"
+expect "the row is blocked" blocked "$(state_of 5-1)"
+
+reviewed() { date > "$1/cloud/done"; mkdir -p work/demo/reviews; echo review > work/demo/reviews/demo-5-abcdef12.md; }
+in_cloud review-5 reviewed
+row review-5 review open
+out=$(watch_once)
+has "a finished review is reported" "$out" "DONE demo review-5 (review)"
+[ -f "$HOME/reviews/demo-5-abcdef12.md" ] && ok || fail "the review file is not in the reviews folder"
+expect "the row is closed" closed "$(state_of review-5)"
+printf '%s\tdemo\treview-5\treview\tsession_2\thttps://claude.ai/code/s2\t-\ttrigger\tfeat\tcloud/demo/review-5/t2\t%s\tcloud/prompts/p.txt\topen\n' \
+  "$(date -u +%Y%m%dT%H%M%SZ)r2" "$product" >> "$table"
+out=$(watch_once)
+lacks "a second run is not closed from the done marker of the first run" "$out" "DONE demo review-5"
+expect "the second run stays open until its notes branch is pushed" open "$(awk -F'\t' '$5 == "session_2" { print $13 }' "$table")"
+
+again() { printf 'sin-flow:exec\t%s\tcontinue: wave 3\thard\n' "/plans/6-1/plan.md" > "$1/cloud/next"; }
+in_cloud 6-1 again
+row 6-1 exec open
+: > "$SEEN/handoff"
+watch_once >/dev/null
+has "a recorded next session starts through the hand-off" "$(cat "$SEEN/handoff")" "--cwd $product --name exec-6-1 --level hard sin-flow:exec /plans/6-1/plan.md continue: wave 3"
+expect "the old row is closed" closed "$(state_of 6-1)"
+
+printf 'FLOW_FIRE_URL=https://fire.test/x\nFLOW_FIRE_TOKEN=t\n' > "$HOME/.config/sin-flow/cloud/demo.env"
+row 7-1 exec queued -
+out=$(watch_once)
+has "a queued start runs when a slot is free" "$out" "STARTED demo 7-1: session_q1"
+expect "the queued row is open with its session" "open session_q1" "$(state_of 7-1) $(awk -F'\t' '$3 == "7-1" { print $5 }' "$table")"
+
+printf '20200101T000000Z\tdemo\t8-1\texec\tsession_8\thttps://claude.ai/code/s8\t-\ttrigger\tfeat\tcloud/demo/8-1/t1\t%s\tcloud/prompts/p.txt\topen\n' "$product" >> "$table"
+mkdir "$table.lock"
+out=$(watch_once || true)
+has "a held table lock stops the rewrite of the table" "$out" "the session table is busy"
+expect "the row is not changed while the table is locked" open "$(state_of 8-1)"
+rmdir "$table.lock"
+out=$(watch_once)
+has "an old row with no result becomes stale" "$out" "STALE demo 8-1"
+expect "the stale row" stale "$(state_of 8-1)"
+[ ! -e "$table.lock" ] && ok || fail "the table lock stays after a pass"
+awk -F'\t' -v OFS='\t' 'NR > 1 && $13 ~ /^(open|queued)$/ { $13 = "closed" } { print }' "$table" > "$table.tmp" && mv "$table.tmp" "$table"
+"$cloud" watch
+[ ! -e "$FLOW_HOME/cloud-watch.lock" ] && ok || fail "the watcher keeps its lock after it ends"
+
+echo "cloud-watch: $cases cases ok"

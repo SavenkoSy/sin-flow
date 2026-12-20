@@ -7,9 +7,9 @@ lines live in the `sin-flow:reviewer` agent; what each lens looks for lives in `
 is only the order, the checks and the render.
 
 You are the orchestrator. You dispatch, check one-line returns and render with shell. You never read
-`findings/*.md`, `diff.patch` or the code, and you never judge a finding — that is `verify`'s job.
-The only package files you touch are `manifest.env`, and `context.md` + `verdict.md` through the
-render and extract commands below.
+finding bodies, `diff.patch` or the code, and you never judge a finding — that is `verify`'s job.
+Through the commands below you touch `manifest.env`, `pr.md`, the first line of each findings file,
+`context.md` and `verdict.md`.
 
 ## 1. Manifest
 

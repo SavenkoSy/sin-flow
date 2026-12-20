@@ -22,9 +22,9 @@ Set `PR`, `JSON`, `EVENT` (default `COMMENT`) and `WORK=$(dirname "$JSON")` from
 
 ```bash
 REPO=$(printf '%s' "$PR" | sed -nE 's#^https://github\.com/([^/]+/[^/]+)/pull/.*$#\1#p')
-[ -n "$REPO" ] || REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)
+[ -n "$REPO" ] || REPO=$(sin-flow-gh repo view --json nameWithOwner -q .nameWithOwner)
 N=$(printf '%s' "$PR" | sed -E 's#^.*/pull/##; s#[^0-9].*$##')
-HEAD=$(gh pr view "$N" --repo "$REPO" --json headRefOid -q .headRefOid)
+HEAD=$(sin-flow-gh pr view "$N" --repo "$REPO" --json headRefOid -q .headRefOid)
 
 gh api --paginate "repos/$REPO/pulls/$N/files" > "$WORK/pr-files.json"
 jq -r '.[] | .filename as $f | (.patch // "") | split("\n")

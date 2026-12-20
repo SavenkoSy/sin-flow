@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+gh() { if command -v sin-flow-gh >/dev/null 2>&1; then sin-flow-gh "$@"; else command gh "$@"; fi; }
 
 die() {
   printf '%s\n' "$*" >&2
@@ -8,8 +9,10 @@ die() {
 
 usage() {
   die "usage: build-package.sh pr <PR number|url> <out-dir> [--at <sha>] [--base <sha>] [--depth quick|thorough]
-       build-package.sh exec <base-ref> <out-dir> --intent <plan-path> [--notes <ledger-path>] [--depth quick|thorough]"
+       build-package.sh exec <base-ref> <out-dir> --intent <plan-path> [--notes <ledger-path>] [--depth quick|thorough] [--round <k>]"
 }
+
+ROUND_CAP=3
 
 [ $# -ge 3 ] || usage
 MODE=$1
@@ -29,11 +32,20 @@ while [ $# -gt 0 ]; do
     --depth) DEPTH_ARG=${2:?--depth needs quick or thorough}; shift 2 ;;
     --intent) INTENT=${2:?--intent needs a path}; shift 2 ;;
     --notes) NOTES=${2:?--notes needs a path}; shift 2 ;;
+    --round) ROUND=${2:?--round needs a number}; shift 2 ;;
     *) usage ;;
   esac
 done
 case "$DEPTH_ARG" in "" | quick | thorough) ;; *) usage ;; esac
 case "$MODE" in pr | exec) ;; *) usage ;; esac
+if [ -n "${ROUND:-}" ]; then
+  [ "$MODE" = exec ] || usage
+  case "$ROUND" in '' | *[!0-9]*) usage ;; esac
+  if [ "$ROUND" -gt "$ROUND_CAP" ]; then
+    printf 'round cap: round %s refused, at most %s\n' "$ROUND" "$ROUND_CAP"
+    exit 3
+  fi
+fi
 
 git rev-parse --show-toplevel >/dev/null 2>&1 || die "not inside a git repo: $PWD"
 KEY=$(sin-flow-profile key) || die "no flow profile for this repo: run /sin-flow:setup"
@@ -94,7 +106,7 @@ write_team() {
 }
 
 body_as_of() {
-  if [ -z "$AT" ]; then
+  if [ -z "$AT" ] || [ "$(sin-flow-gh --mode 2>/dev/null)" = rest ]; then
     jq -r '.body // ""' "$3"
     return
   fi

@@ -1,0 +1,226 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+cases=0
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+ok() { cases=$((cases + 1)); }
+has() { case "$2" in *"$3"*) ok ;; *) fail "$1: want [$3] in [$2]" ;; esac; }
+lacks() { case "$2" in *"$3"*) fail "$1: [$3] must not be in [$2]" ;; *) ok ;; esac; }
+
+unset FLOW_CONFIG_DIR CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_REMOTE FLOW_CLOUD TMUX CMUX_WORKSPACE_ID ORCA_TERMINAL_HANDLE XDG_CONFIG_HOME $(compgen -e | grep '^CLAUDE_PLUGIN_OPTION_' || true)
+export __CFBundleIdentifier=none TERM_PROGRAM=none
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+export HOME="$scratch/home" SIN_FLOW_CLOUD_NO_WATCH=1 SIN_FLOW_CLOUD_LOCK_TRIES=2
+export CLAUDE_CONFIG_DIR="$HOME/.claude" FLOW_HOME="$HOME/.claude/sin-flow" FLOW_CONFIG_DIR="$HOME/.claude"
+mkdir -p "$scratch/stub" "$FLOW_HOME/profiles/demo" "$FLOW_HOME/work/demo/12-3" "$FLOW_HOME/cloud/home" "$HOME/.config/sin-flow/cloud"
+export CALLS="$scratch/calls"
+: > "$CALLS"
+
+cat > "$scratch/stub/curl" <<'EOF'
+#!/usr/bin/env bash
+{ printf 'curl %s\n' "$*"; printf 'stdin %s\n' "$(cat)"; } >> "$CALLS"
+n=$(grep -c '^curl ' "$CALLS")
+printf '{"claude_code_session_id":"session_%s","claude_code_session_url":"https://claude.ai/code/session_%s"}\n' "$n" "$n"
+EOF
+cat > "$scratch/stub/claude" <<'EOF'
+#!/usr/bin/env bash
+printf 'claude %s\n' "$*" >> "$CALLS"
+[ "$1" != --help ] || { echo "  --cloud [description]"; exit 0; }
+case " $* " in *" --cloud "*) ;; *) exit 1 ;; esac
+[ -t 0 ] && [ -t 1 ] || { echo "Error: --cloud requires an interactive terminal"; exit 1; }
+echo $$ > "$CALLS.pid"
+case "${FAKE_CLOUD:-ok}" in
+  trust) printf '\033[1mTrust this folder?\033[0m\n'; exec sleep 30 ;;
+  large) printf 'This repository is too large to upload (176.8 MB, limit 100 MB). Connect it on the web at https://claude.ai/connect-github\n'; exit 1 ;;
+esac
+printf '\033[32mCreated cloud session: Demo task\033[0m\nView: https://claude.ai/code/session_01AbC?from=cli&m=0\nResume with: claude --teleport session_01AbC\n'
+[ "${FAKE_CLOUD:-ok}" != linger ] || exec sleep 30
+EOF
+printf '#!/usr/bin/env bash\nexit 1\n' > "$scratch/stub/memory_pressure"
+chmod +x "$scratch/stub/"*
+export PATH="$scratch/stub:$root/bin:$PATH"
+
+options() { jq -n --argjson o "$1" '{pluginConfigs: {"sin-flow@test": {options: $o}}}' > "$CLAUDE_CONFIG_DIR/settings.json"; }
+profile() { printf -- '---\nkey: demo\nrepo.slug: o/demo\n%s---\n' "$1" > "$FLOW_HOME/profiles/demo/profile.md"; }
+
+git init -q --bare "$scratch/notes.git"
+git init -q --bare "$scratch/product.git"
+printf '/*\n!/.gitignore\n!/work/\n!/profiles/\n!/cloud/\n' > "$FLOW_HOME/.gitignore"
+profile ""
+echo plan > "$FLOW_HOME/work/demo/12-3/plan.md"
+echo boot > "$FLOW_HOME/cloud/bootstrap.sh"
+echo '{}' > "$FLOW_HOME/cloud/home/settings.json"
+git -C "$FLOW_HOME" init -q -b main
+git -C "$FLOW_HOME" remote add origin "$scratch/notes.git"
+git -C "$FLOW_HOME" add -A
+git -C "$FLOW_HOME" commit -q -m first
+
+product="$scratch/product"
+git init -q -b main "$product"
+mkdir -p "$product/.claude"
+printf -- '---\nkey: demo\n---\n' > "$product/.claude/flow.md"
+echo code > "$product/app.txt"
+git -C "$product" add app.txt
+git -C "$product" commit -q -m first
+git -C "$product" remote add origin "$scratch/product.git"
+git -C "$product" push -q origin main
+git -C "$product" checkout -q -b feat/12-3
+echo more >> "$product/app.txt"
+git -C "$product" commit -q -am second
+product=$(cd "$product" && pwd -P)
+plan="$FLOW_HOME/work/demo/12-3/plan.md"
+printf 'FLOW_FIRE_URL=https://fire.test/v1/fire\nFLOW_FIRE_TOKEN=tok-secret-1\n' > "$HOME/.config/sin-flow/cloud/demo.env"
+chmod 600 "$HOME/.config/sin-flow/cloud/demo.env"
+run() { sin-flow-handoff --cwd "$product" "$@" 2>&1; }
+
+options '{"handoff":"print"}'
+out=$(run --name exec-12-3 exec "$plan")
+has "no cloud option: the line is printed as before" "$out" "paste into a new terminal tab"
+[ ! -s "$CALLS" ] && [ ! -f "$FLOW_HOME/cloud-sessions.tsv" ] || fail "no cloud option: nothing may start"
+ok
+
+options '{"handoff":"cloud"}'
+out=$(run --name plan-12-3 plan "$plan")
+has "a stage outside cloud_stages stays local" "$out" "paste into a new terminal tab"
+[ ! -s "$CALLS" ] || fail "a local stage called a start command"
+ok
+
+out=$(run --probe --name exec-12-3 exec "$plan")
+has "probe names the route" "$out" "route: trigger"
+has "probe shows the request" "$out" '-d '"'"'{"text":"cloud/prompts/demo-12-3-exec-'
+has "probe shows the stage line" "$out" "Invoke the skill sin-flow:exec with the Skill tool, argument: $plan"
+has "probe shows the stage file for a session without the plugin" "$out" 'read skills/exec/SKILL.md in the plugin folder that the bootstrap prints'
+
+has "probe shows the bootstrap line" "$out" "bash cloud/bootstrap.sh --key demo --id 12-3 --stage exec --notes-branch cloud/demo/12-3/"
+lacks "probe never prints the token" "$out" "tok-secret-1"
+[ ! -s "$CALLS" ] && [ ! -f "$FLOW_HOME/cloud-sessions.tsv" ] && [ ! -d "$FLOW_HOME/cloud/prompts" ] || fail "probe started or wrote something"
+ok
+
+mkdir -p "$FLOW_HOME/work/demo/12-3/cloud"
+date > "$FLOW_HOME/work/demo/12-3/cloud/done"
+printf 'sin-flow:exec\t%s\tcontinue: old\t\n' "$plan" > "$FLOW_HOME/work/demo/12-3/cloud/next"
+out=$(run --name exec-12-3 --goal 'progress.md has "shipped"' exec "$plan")
+has "the start line" "$out" "started: cloud session session_1 https://claude.ai/code/session_1"
+[ ! -e "$FLOW_HOME/work/demo/12-3/cloud/done" ] && [ ! -e "$FLOW_HOME/work/demo/12-3/cloud/next" ] && ok || fail "a start keeps the done or next marker of an earlier session"
+lacks "no local tab line after a cloud start" "$out" "opened:"
+row=$(tail -1 "$FLOW_HOME/cloud-sessions.tsv")
+has "the session id is in the run table" "$row" "	demo	12-3	exec	session_1	https://claude.ai/code/session_1	"
+has "the row is open" "$row" "	open"
+prompt=$(cut -f12 <<<"$row")
+has "the request carries only the prompt path" "$(grep '^curl ' "$CALLS")" "{\"text\":\"$prompt\"}"
+lacks "the token is not an argument" "$(grep '^curl ' "$CALLS")" "tok-secret-1"
+has "the token goes through stdin" "$(grep '^stdin ' "$CALLS")" 'header = "Authorization: Bearer tok-secret-1"'
+has "the notes repository holds the prompt" "$(git -C "$scratch/notes.git" show "main:$prompt")" 'Work until this condition holds: progress.md has "shipped"'
+has "the notes repository holds the plan" "$(git -C "$scratch/notes.git" show main:work/demo/12-3/plan.md)" plan
+[ "$(git -C "$scratch/product.git" rev-parse feat/12-3)" = "$(git -C "$product" rev-parse HEAD)" ] || fail "the work branch was not pushed"
+ok
+
+options '{"handoff":"cloud","cloud_max_live":1}'
+: > "$CALLS"
+out=$(run --name exec-12-3 exec "$plan")
+has "the cap queues the start" "$out" "queued: 1 cloud sessions are live, the cap is 1"
+[ ! -s "$CALLS" ] || fail "a queued start called the trigger"
+has "the queued row" "$(tail -1 "$FLOW_HOME/cloud-sessions.tsv")" "	queued"
+
+options '{"handoff":"cloud","cloud_max_live":0}'
+profile $'cloud.stages: none\n'
+out=$(run --name exec-12-3 exec "$plan")
+has "cloud.stages: none keeps the repo local" "$out" "paste into a new terminal tab"
+profile ""
+out=$(FLOW_CLOUD=off run --name exec-12-3 exec "$plan")
+has "FLOW_CLOUD=off keeps one hand-off local" "$out" "paste into a new terminal tab"
+[ ! -s "$CALLS" ] || fail "a local hand-off called the trigger"
+ok
+
+options '{"handoff":"print"}'
+[ -z "$(sin-flow-cloud check "$product")" ] && ok || fail "check: no cloud option, no cloud row"
+options '{"handoff":"cloud","cloud_max_live":0}'
+rows=$(sin-flow-cloud check "$product")
+has "check: the trigger file is ok" "$rows" "✓	project	cloud-trigger	trigger file ok"
+has "check: the notes remote is ok" "$rows" "✓	user	cloud-notes"
+has "check: the account plugin is an owner step" "$rows" "?	user	cloud-plugin	no cloud session reported the plugin yet	owner: at claude.ai/customize/plugins"
+has "check: the GitHub access is an owner step" "$rows" "?	project	cloud-github	no cloud session ran for demo yet	owner: at claude.ai/code connect GitHub"
+has "setup check prints the cloud rows" "$(sin-flow-check "$product" 2>&1 || true)" "✓ project cloud-trigger  trigger file ok"
+: > "$CALLS"
+out=$(sin-flow-cloud probe "$product")
+has "the probe prompt asks for the report" "$out" "probe-report.md"
+has "the probe prompt runs the bootstrap" "$out" "bash cloud/bootstrap.sh --key demo --id cloud-probe"
+[ ! -s "$CALLS" ] || fail "a probe print started a session"
+ok
+git init -q "$scratch/vmclone"
+git -C "$scratch/vmclone" remote add origin "http://proxy@127.0.0.1:9/git/o/demo"
+[ "$(CLAUDE_CODE_REMOTE=true sin-flow-profile key "$scratch/vmclone")" = demo ] && ok || fail "the profile key resolves from a proxy remote in the cloud"
+
+mv "$HOME/.config/sin-flow/cloud/demo.env" "$scratch/demo.env"
+has "check: a missing trigger file is an owner step" "$(sin-flow-cloud check "$product")" "✗	project	cloud-trigger	no trigger file for demo	owner: at claude.ai/code make a scheduled task"
+rc=0
+out=$(run --name exec-12-3 exec "$plan") || rc=$?
+[ "$rc" -ne 0 ] || fail "no trigger file: want a failed start"
+has "no trigger file: the owner step" "$out" "owner: make a scheduled task with an API trigger"
+has "no trigger file: the local line is printed" "$out" "paste into a new terminal tab"
+mv "$scratch/demo.env" "$HOME/.config/sin-flow/cloud/demo.env"
+
+echo dirty >> "$product/app.txt"
+rc=0
+out=$(run --name exec-12-3 exec "$plan") || rc=$?
+has "uncommitted changes stop the cloud start" "$out" "has changes that are not committed"
+git -C "$product" checkout -q -- app.txt
+
+profile $'cloud.route: cli\n'
+: > "$CALLS"
+out=$(run --name exec-12-3 exec "$plan")
+has "the cli route starts claude --cloud" "$(cat "$CALLS")" "claude -n exec-12-3 --cloud This session runs one sin-flow task"
+lacks "the cli route passes no model by default" "$(cat "$CALLS")" "--model"
+has "the cli route asks for the notes clone" "$(cat "$CALLS")" 'git clone -q --depth 1 --filter=blob:none --sparse "$FLOW_NOTES_URL"'
+has "the cli route runs claude in a terminal" "$out" "started: cloud session session_01AbC https://claude.ai/code/session_01AbC for"
+row=$(tail -1 "$FLOW_HOME/cloud-sessions.tsv")
+has "the cli session id and the URL without its query" "$row" "	session_01AbC	https://claude.ai/code/session_01AbC	"
+lacks "no carriage return in the row" "$row" $'\r'
+out=$(FAKE_CLOUD=linger SIN_FLOW_CLOUD_START_TIMEOUT=2 run --name exec-12-3 exec "$plan")
+has "a claude that stays open after the session line still starts" "$out" "started: cloud session session_01AbC"
+kill -0 "$(cat "$CALLS.pid")" 2>/dev/null && fail "the lingering claude still runs" || ok
+rows_before=$(wc -l < "$FLOW_HOME/cloud-sessions.tsv")
+rc=0
+out=$(FAKE_CLOUD=trust SIN_FLOW_CLOUD_START_TIMEOUT=2 run --name exec-12-3 exec "$plan") || rc=$?
+[ "$rc" -ne 0 ] || fail "time-out: want a failed start"
+has "time-out: the trust dialog is the probable cause" "$out" 'did not finish in 2 s. The probable cause is the dialog "Trust this folder?"'
+has "time-out: the user step" "$out" "Start claude one time in $product"
+has "time-out: the local line is printed" "$out" "paste into a new terminal tab"
+kill -0 "$(cat "$CALLS.pid")" 2>/dev/null && fail "time-out: the claude process still runs" || ok
+[ "$(wc -l < "$FLOW_HOME/cloud-sessions.tsv")" -eq "$rows_before" ] || fail "time-out: a row was added"
+ok
+rc=0
+out=$(FAKE_CLOUD=large run --name exec-12-3 exec "$plan") || rc=$?
+[ "$rc" -ne 0 ] || fail "too large: want a failed start"
+has "too large: the error names the GitHub connect page" "$out" "too large to upload and GitHub is not connected to this account. Connect it at https://claude.ai/connect-github"
+has "too large: the local line is printed" "$out" "paste into a new terminal tab"
+options '{"handoff":"cloud","cloud_max_live":0,"cloud_model":"flag"}'
+: > "$CALLS"
+has "probe shows the terminal and the time limit" "$(run --probe --name exec-12-3 exec "$plan")" "(in a pseudo-terminal, at most 120 s)"
+run --name exec-12-3 exec "$plan" >/dev/null
+has "cloud_model: flag passes the model" "$(cat "$CALLS")" "--model $(sin-flow-profile model exec "$product" | cut -d' ' -f1)"
+profile ""
+
+options '{"handoff":"cloud","cloud_stages":"exec qa","cloud_max_live":0}'
+: > "$CALLS"
+out=$(run --name qa-12-3 --prompt "/sin-flow:qa demo 12-3")
+has "a prompt hand-off of a cloud stage starts in the cloud" "$out" "started: cloud session"
+has "its prompt names the skill" "$(git -C "$scratch/notes.git" show "main:$(tail -1 "$FLOW_HOME/cloud-sessions.tsv" | cut -f12)")" "Invoke the skill sin-flow:qa with the Skill tool, argument: demo 12-3"
+
+options '{"handoff":"cloud"}'
+: > "$CALLS"
+out=$(CLAUDE_CODE_REMOTE=true run --name exec-12-3 exec "$plan")
+has "inside a cloud session the hand-off continues in the session" "$out" "continue in this session: /sin-flow:exec $plan"
+out=$(CLAUDE_CODE_REMOTE=true run --name exec-12-3 --level hard exec "$plan" "continue: wave 3 PR: none")
+has "a continue hand-off is recorded" "$out" "recorded: the local machine starts the next cloud session"
+expect=$(printf 'sin-flow:exec\t%s\tcontinue: wave 3 PR: none\thard' "$plan")
+[ "$(cat "$FLOW_HOME/work/demo/12-3/cloud/next")" = "$expect" ] || fail "the next file: $(cat "$FLOW_HOME/work/demo/12-3/cloud/next")"
+ok
+[ ! -s "$CALLS" ] || fail "a cloud session started a cloud session"
+ok
+
+echo "cloud-handoff: $cases cases ok"

@@ -22,10 +22,10 @@ Someone else's repo → onboard it in this session first, then it goes on like e
 
 ## Tracker unit
 
-- **Upstream mode:** reuse the issue the user names; otherwise title and body per `upstream.md` § Issue body — no source link, no evidence, no local path; `gh issue create --repo <slug> --title … --body-file <work>/issue-body.md`, no `--assignee`, no `--milestone`; `upstream.first_issue` absent → § Write policy (the first public write); a reused issue opens nothing, so the PR is the first public write.
-- **Issues on the remote:** reuse the issue the user names; otherwise `gh issue create --repo <slug>
+- **Upstream mode:** reuse the issue the user names; otherwise title and body per `upstream.md` § Issue body — no source link, no evidence, no local path; `sin-flow-gh issue create --repo <slug> --title … --body-file <work>/issue-body.md`, no `--assignee`, no `--milestone`; `upstream.first_issue` absent → § Write policy (the first public write); a reused issue opens nothing, so the PR is the first public write.
+- **Issues on the remote:** reuse the issue the user names; otherwise `sin-flow-gh issue create --repo <slug>
   --assignee @me --title "<title>" --body-file <work>/issue-body.md`. `tracker.board` set → add `--milestone "<m>"`:
-  the milestone of the closest open or closed issue on the same area (`gh issue list --repo <slug> --state all
+  the milestone of the closest open or closed issue on the same area (`sin-flow-gh issue list --repo <slug> --state all
   --search "<area terms>" --json number,title,milestone`); none fits → drop it and say so in the report's
   `ticket:` line. English. The body names the
   source, states the problem and the measured cause in a paragraph each, carries the evidence inline;
@@ -39,14 +39,14 @@ Someone else's repo → onboard it in this session first, then it goes on like e
 
 ## Worktree
 
-Every writing exit gets its own worktree before anything else (inbox #36: a branch cut in the shared
-checkout moved with another session's checkout and took the uncommitted diff along).
+Every writing exit gets its own worktree before anything else: a branch cut in the shared checkout moves
+with another session's checkout and takes the uncommitted diff along.
 
 Branch: the profile's `git.branch` deviation, else `<prefix>/<type>/<id>/<slug>` — `prefix` is the
 user option `branch_prefix` (`sin-flow-profile user branch_prefix`; empty → no segment), `type` bug | task |
 story. `<slug>` kebab-case from the intent.
 
-Where the session started decides, in every repo (inbox #36, #38, #43, #44). Primary checkout: `git
+Where the session started decides, in every repo. Primary checkout: `git
 rev-parse --git-dir` equals `git rev-parse --git-common-dir`; otherwise the cwd is a linked worktree.
 
 **A linked worktree is reused** only when the cwd's main checkout is `<repo>`. With the `workspace` option `orca` any linked worktree is the workspace the
@@ -56,7 +56,7 @@ and, in the cwd:
 - `git rev-list --count origin/<base>..HEAD` is 0: `git merge --ff-only origin/<base>`, `git branch -m <branch>`.
 - the count is not 0, but the PR of the current branch is merged: `git switch -c <branch> origin/<base>`, and the old
   branch stays. A squash merge leaves the old commits outside `<base>`, so the count alone does not show it. The check:
-  `gh pr list --head "$(git branch --show-current)" --state merged --limit 1 --json number --jq length` prints 1.
+  `sin-flow-gh pr list --head "$(git branch --show-current)" --state merged --limit 1 --json number --jq length` prints 1.
 - otherwise: ask the user, never create a second one.
 
 Only the first unit takes it; every other unit gets a new one as below.
@@ -139,9 +139,9 @@ code cited as a permalink at the base SHA, a local source or evidence file summa
   the same first line (`gh api -X PATCH repos/<slug>/issues/comments/<id> -F body=@mirror.md`).
 - Over 60 000 bytes: `sin-flow-mirror --comment plan.md <dir>` writes `<dir>/plan-mirror-<n>.md`. Part 1 is the
   plan comment, and each next part is one more comment.
-- Each evidence file: one `gh issue comment --body-file` (not in upstream mode), from its own
+- Each evidence file: one `sin-flow-gh issue comment --body-file` (not in upstream mode), from its own
   `sin-flow-mirror <file>` copy without `--comment`. Write each copy to its own path, never over the plan copy.
-- `gh issue comment` fails with a `GraphQL:` error → post the same file once through REST:
+- `sin-flow-gh issue comment` fails with a `GraphQL:` error → post the same file once through REST:
   `gh api repos/<slug>/issues/<N>/comments -F body=@<file>`.
 
 ## Hand-off (plan, epic, hotfix)
@@ -169,9 +169,9 @@ kill a started stage without the user's explicit yes.
 **Board status.** `tracker.board` set and `tracker.write.status: on`: when the next stage is confirmed running
 (`opened:` with a new transcript), move each launched unit to `In progress` — the move of `sin-flow:sync` take
 mode (`skills/sync/reference/board-pass.md` § 12). `tracker.adapter` → `<adapter> write status <key> <n> "In
-progress"`. Otherwise the ids come from `profiles/<key>/board/rules.md` § Status field, else from `gh project view
-<n> --owner <o> --format json` and `gh project field-list <n> --owner <o> --format json`; the item id from `gh project
-item-add <n> --owner <o> --url <issue> --format json`; then `gh project item-edit --id <item> --project-id <project>
+progress"`. Otherwise the ids come from `profiles/<key>/board/rules.md` § Status field, else from `sin-flow-gh project view
+<n> --owner <o> --format json` and `sin-flow-gh project field-list <n> --owner <o> --format json`; the item id from `sin-flow-gh project
+item-add <n> --owner <o> --url <issue> --format json`; then `sin-flow-gh project item-edit --id <item> --project-id <project>
 --field-id <Status> --single-select-option-id <In progress>`. Upstream mode moves nothing.
 
 Put the `opened:` or printed line and the status move in the report, then stop.
@@ -225,7 +225,7 @@ chat, two sentences for the user: what the reply tells the reporter, and why tha
 
 - Slack thread: Slack-ready plain text — no headings, no tables, no blockquote — shown in chat as
   plain paragraphs, also saved in `reply.md`. Post only on the user's word, and post that text unchanged.
-- Issue in our repo: post only on the user's word — `gh issue comment <N> --repo <slug> --body-file <work>/reply.md`.
+- Issue in our repo: post only on the user's word — `sin-flow-gh issue comment <N> --repo <slug> --body-file <work>/reply.md`.
 - Issue in another repo: show the exact text and wait for a "yes" for that comment — except upstream mode: `upstream.md` § Write policy.
 - If auto mode refuses the post, give the user that one command once, prefixed `!`, flush left in a code
   block, and nothing else in that message.

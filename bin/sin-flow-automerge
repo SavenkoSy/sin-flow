@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
+gh_bin="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/sin-flow-gh"
+gh() { "$gh_bin" "$@"; }
 
 FLOW_HOME="${FLOW_HOME:-$HOME/.claude/sin-flow}"
 DEFAULTS="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/examples/human-paths.tsv"

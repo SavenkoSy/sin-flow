@@ -46,10 +46,10 @@ profile key and the paths that its step names.
 1. **Live.** `mkdir -p QA`, then `sin-flow-qa live <key> <sha> CHECKOUT > QA/live.txt`. Exit 4 → ledger `QA r<k>: not deployed`, one
    line to the user with the `NOT DEPLOYED` reason, stop. No test runs.
 2. **Scope, round 1 only.** Save three files. `QA/ticket.md` is the text of the unit in the header `ticket:`, read
-   from the tracker as text (a GitHub issue → `gh issue view <n> --json title,body --jq '.title + "\n\n" + .body'`), never
+   from the tracker as text (a GitHub issue → `sin-flow-gh issue view <n> --json title,body --jq '.title + "\n\n" + .body'`), never
    from the plan text. When it holds no criterion for this PR (a parent feature), append the `What` lines of the PR body. With
    `ticket: none` it is the request that the header `source:` lines name, word for word. `QA/diff.patch` is
-   `gh pr diff <the PR: url of the ledger>`. `QA/files.txt` is the same command with `--name-only`. Dispatch
+   `sin-flow-gh pr diff <the PR: url of the ledger>`. `QA/files.txt` is the same command with `--name-only`. Dispatch
    `qa-scope` with `CHECKOUT`, `PROFILE` and `MAP`. Run `sin-flow-qa scope QA`. A `SCOPE` problem line → one more
    dispatch with the lines. Run `sin-flow-qa size QA <key>` and ledger its line.
 3. **Conditions, round 1 only.** Copy each `## Decisions` section of the plan, verbatim, to `QA/decisions.md`.
@@ -63,7 +63,7 @@ profile key and the paths that its step names.
    The UI server is `ui.after_merge`, then `ui.server`. The UI dispatch carries the path of `visual-check.md` and the
    values of `ui.env_file`, `ui.signin`, `ui.signin_ready`, `ui.roles`, `ui.console_allow` and `qa.http_allow` that
    the profile has.
-   Round 2 and round 3 run only a part of the rows. Save `gh pr diff <the PR: url of the ledger> --name-only` as
+   Round 2 and round 3 run only a part of the rows. Save `sin-flow-gh pr diff <the PR: url of the ledger> --name-only` as
    `QA/r<k>/files.txt`, then run `sin-flow-qa rerun QA <k>`. Each `RERUN` line names a surface and the row ids of
    its dispatch: the rows that did not pass, and the rows whose `source` the fix changed. A surface with no line
    gets no dispatch. The verdict keeps each `pass` and each `ruled` row of the round before.

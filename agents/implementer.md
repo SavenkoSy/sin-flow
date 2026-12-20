@@ -53,9 +53,8 @@ Rules that hold on every dispatch:
 
   Everything else — what you decided, what you found, what you half-did — goes in the report file.
   The dispatcher reads this block and never re-reads your report, so a fact that is not in the
-  block and not in the file does not exist. Prose in this block is what makes an orchestrator
-  overflow: measured on one batch, the dispatching thread carried a 326k median context and cost
-  $46.44 while the twenty-four subagent returns it actually needed were 27k characters in total.
+  block and not in the file does not exist. The dispatcher keeps every return block of the run in
+  its context, so prose here fills it.
 
   A `RULING_NEEDED` line is the only way to raise a question, and it never ends your turn as a
   question — write the line, finish the block, stop.

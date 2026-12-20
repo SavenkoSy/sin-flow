@@ -6,7 +6,7 @@ Read by ingest, plan, exec and `sin-flow:shipper` whenever the profile is in ups
 - Upstream mode ⇔ `sin-flow-profile <key> get repo.fork` prints a slug.
 - `repo.slug` is the upstream repo; remote `origin` points at it. Remote `fork` is the user's fork (`repo.fork`).
   `origin/<base>` is therefore upstream's base; every `--repo <repo.slug>` lands upstream.
-- Someone else's repo: `gh repo view <slug> --json viewerPermission` is `READ`, `TRIAGE` or empty.
+- Someone else's repo: `sin-flow-gh repo view <slug> --json viewerPermission` is `READ`, `TRIAGE` or empty.
 - `<fork-owner>` = `repo.fork` up to the `/`.
 
 ## Rules to read

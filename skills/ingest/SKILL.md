@@ -20,6 +20,9 @@ sources, integrations, consumers, sensitive paths, deviations — comes from the
 
 Chat with the user in the `chat_language` option (`sin-flow-profile user chat_language`), or in the language the user writes in when it is absent, whatever language the source is in. Headings and fixed phrases defined here are rendered in that language. Files, commits, PRs and issues are always English.
 
+**Cloud session.** `CLAUDE_CODE_REMOTE` is `true` and the `handoff` option is `cloud` → read
+`${CLAUDE_PLUGIN_ROOT}/skills/exec/reference/cloud.md` first and follow it. In each other session, skip this line.
+
 ## Hard boundaries
 
 - **Never write application code, never commit, never push.** Code is written by `sin-flow:exec` (and
@@ -76,7 +79,7 @@ Repeat form: `/sin-flow:ingest [key] <source> [<source> …]`. Sources can be in
 
 `key` is optional: without it the profile is resolved from `git remote get-url origin` of the main
 checkout (the parent of `git rev-parse --path-format=absolute --git-common-dir`), so any worktree
-maps to its repo. A GitHub issue or repo URL (or `owner/repo`) in the source decides the key — the profile whose `repo.slug` is that slug (`grep -lE "^repo\.slug:[[:space:]]*\"?<slug>\"?([[:space:]]|$)" ~/.claude/sin-flow/profiles/*/profile.md`, the match of `agents/shipper.md:30`); none → setup's onboard with that URL (§ Onboard step 0) — only when the cwd's
+maps to its repo. A GitHub issue or repo URL (or `owner/repo`) in the source decides the key — the profile whose `repo.slug` is that slug (`grep -lE "^repo\.slug:[[:space:]]*\"?<slug>\"?([[:space:]]|$)" ~/.claude/sin-flow/profiles/*/profile.md`, the same match `agents/shipper.md` uses for the profile key); none → setup's onboard with that URL (§ Onboard step 0) — only when the cwd's
 repo has no profile, or the slug is neither its `repo.slug` nor in that profile's `consumers`; a consumer slug keeps the cwd's key. With several sources, the first source decides the key. A source in another repo with a profile becomes a unit of that repo (`exits.md` § Ticket map). When the cwd is in no repo with a profile and no key or URL was given, ask in one line which repo —
 never guess. Read the profile once. Use `sin-flow-profile <key> fields` for the keys and
 `sin-flow-profile <key> section <heading>` for the prose. Hand an agent only the section it needs.
@@ -152,7 +155,7 @@ reading, not a fact, until step 3 measures it or you read the lines yourself. Ev
 forward is tagged **measured**, **read at `file:line`** or **inferred**. A "no" in chat is a claim
 too ("nothing to move", "the code is not the cause"): say what you read and what you did not read.
 
-History and owners, before the first answer: `gh pr list --repo <slug> --state all --search "<n> OR <keyword>"`,
+History and owners, before the first answer: `sin-flow-gh pr list --repo <slug> --state all --search "<n> OR <keyword>"`,
 `git log -S '<condition>' --oneline -- <file>` and `git ls-remote --heads origin | grep -iE '(^|/)<id>([/-]|$)'`, with
 the ticket's own `<id>` from § Ids, never `batch-<M>`. A merged PR means the work is done, unless a newer comment
 reopens it. A bug fixed once before is a regression or a release gap. Another person's open PR or branch means the

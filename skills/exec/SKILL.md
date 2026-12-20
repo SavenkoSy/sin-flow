@@ -12,6 +12,9 @@ Chat with the user in the `chat_language` option (`sin-flow-profile user chat_la
 writes in when it is absent. Headings and fixed phrases defined here are rendered in that language. Files, commits,
 PRs and issues are always English.
 
+**Cloud session.** `CLAUDE_CODE_REMOTE` is `true` and the `handoff` option is `cloud` → read
+`${CLAUDE_PLUGIN_ROOT}/skills/exec/reference/cloud.md` first and follow it. In each other session, skip this line.
+
 ## Inputs
 
 - **Plan**: `~/.claude/sin-flow/work/<key>/<id>/plan.md`. `<key>` and `<id>` are its two parent folders. The plan's
@@ -60,7 +63,7 @@ stop.
 
 - Bash here is bookkeeping: `ls`, `git status`, `git diff --stat`, `git diff` into a file (`git add -N` first for new
   files), writing a brief, a ledger append, the issue diff. Never a test run, a build, a log tail, a grep over app
-  code, `git commit / tag / push / reset / rebase`, `gh pr create` — those go to `sin-flow:shipper` or an implementer.
+  code, `git commit / tag / push / reset / rebase`, `sin-flow-gh pr create` — those go to `sin-flow:shipper` or an implementer.
 - Output whose size you cannot predict goes to a file you `grep -c`.
 - A return block is your artifact. Never re-read the report it points at.
 
@@ -201,7 +204,7 @@ for that unit's fix loop, then the canary again. Do not stop between waves. Do n
 2. **Commit.** `sin-flow:shipper` `local`: branch and commit, no push. The main thread never commits.
 3. **Package.** `bash ${CLAUDE_PLUGIN_ROOT}/skills/review/reference/build-package.sh exec <base> <workspace>/final-review
    --intent <plan path> --notes <workspace>/progress.md --depth <thorough when the profile folder has review-team.md,
-   else quick>`. It prints only `<pkg>`; a non-zero exit is a broken call — fix it, never hand-build a package. Check
+   else quick>`. It prints only `<pkg>`; exit 3 is the round cap of step 6, any other non-zero exit is a broken call — fix it, never hand-build a package. Check
    `grep -c '^diff --git' <pkg>/diff.patch` against the union of all `FILES`, then `cat
    <workspace>/global-constraints.md >> <pkg>/rules.md`.
 4. **Run** `${CLAUDE_PLUGIN_ROOT}/skills/review/reference/pipeline.md` as written, every lens as `subagent_type:
@@ -218,9 +221,10 @@ for that unit's fix loop, then the canary again. Do not stop between waves. Do n
 6. **After the fix**: scoped re-review, `sin-flow:shipper` `gate` (the shipper pushes only a tree a gate ran green
    on), then `local` (`commit` once a PR exists) — a new commit. With `review-team.md` in the profile folder, review
    until clean: steps 3–5 again on the fix commits only (`build-package.sh exec <SHA= of the previous round's
-   manifest.env> …-<round> --depth quick`), no extra reviewers; stop when verify keeps no row step 5 does not settle,
-   at most 3 rounds: ledger `final-review round <k>` before each package, and never build a package for round 4;
-   rows still open → ledger `final-review open: K<n> — <claim>`. Without it → one scoped re-review.
+   manifest.env> …-<round> --depth quick --round <round>`), no extra reviewers; stop when verify keeps no row step 5
+   does not settle, at most 3 rounds: ledger `final-review round <k>` before each package. Exit 3 with `round cap:`
+   is the end of the loop, not a stop of the run: ledger each row still open as `final-review open: K<n> — <claim>`,
+   then go on to step 7 and the ship. Without it → one scoped re-review.
 7. **Pre-ship reviewer** — when `review.preship_agent` is set: after step 6, dispatch that `subagent_type` once (grid
    role `preship`) with `<pkg>/diff.patch`, the plan path and one ask: review this diff as you review this team's PRs.
    Its points go through step 5, then step 6. The type is not available → ledger `preship: <type> not available`.
@@ -250,7 +254,7 @@ a merge needs no UI surface: § After the merge of that file runs it when the pr
    `sin-flow-mirror --comment plan.md <dir>` to its own comment). A script path and a `ticket:` other than `none` →
    `<script> put <ticket> <file>` with the `sin-flow-mirror plan.md` copy. Append `Plan <id>: shipped <URL>`.
 4. **The final message** (below), then the post-PR phase — same turn, no pause. Team: start the watcher of
-   `reference/team-loop.md` step 5 before the message. Solo: start `gh pr checks <PR> --watch --fail-fast` with
+   `reference/team-loop.md` step 5 before the message. Solo: start `sin-flow-gh pr checks <PR> --watch --fail-fast` with
    `run_in_background`; a red check is a finding: one fix round, `gate`, `commit`, one line to the user. When
    the watch ends and `merge.auto` is `shadow` or `on`, § Solo step 3 runs at once, before you wait for the user.
 
@@ -278,9 +282,9 @@ round that § Solo also uses). **Solo → below.**
    rendered surface changed, then one `sin-flow:shipper` gate + `commit` for the batch (with the new `shots` when the
    check ran again); ledger `Round <k>: complete
    (<sha>)`.
-4. **Merge on the user's go-ahead.** Run `gh pr view <PR> --json isDraft,baseRefName`. Header `after:` →
+4. **Merge on the user's go-ahead.** Run `sin-flow-gh pr view <PR> --json isDraft,baseRefName`. Header `after:` →
    `reference/stacked.md` § Merge first. No `after:` and `baseRefName` is not the profile base → stop with one line:
-   the first unit merges first. `isDraft` true → `gh pr ready <PR>`. Then `bash ~/.claude/sin-flow/merge.sh <PR>
+   the first unit merges first. `isDraft` true → `sin-flow-gh pr ready <PR>`. Then `bash ~/.claude/sin-flow/merge.sh <PR>
    <MERGE from the ship block>` — the user's copy of `${CLAUDE_PLUGIN_ROOT}/examples/merge.sh.example` (absent → copy
    it there first, `chmod +x`). It waits for checks, merges by that method (squash when empty) and prints the merge
    commit. What it removed is only what its output and the disk show. Ledger `Plan <id>: merged <sha>`, `status:
@@ -307,7 +311,7 @@ again. The chat text is that file, unchanged.
   deploy needs is one line.
 - What differs from the ticket or the plan, one line each (asked → now → why): a `Ruling:` that changed behaviour, a
   `Stale decision:` line, a unit that did not ship, a user's order that reversed the plan, an item left «not
-  checked». Only when there is one.
+  checked», a review point left open at the round cap. Only when there is one.
 - The merge waits for another PR or a deploy → one line: which one, and whether it merged. Only when there is one.
 - The ledger has `<NAME> · skipped · <reason>` → one closing line: that extra reviewer did not review this PR, and why.
 - Solo repo only, closing lines: each screenshot (up to 3; more → the folder) as its own absolute path on its own line

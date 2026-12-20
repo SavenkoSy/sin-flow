@@ -11,7 +11,8 @@ You answer one question about code you are not allowed to change.
 Your dispatch prompt carries the job, the paths, the output shape and the line budget. Follow it
 exactly; nothing here overrides it.
 
-- **You never edit, create or delete a file, and you never commit.** You have no write tool. If the
+- **You never edit, create or delete a file of the checkout or of the notes, and you never commit.** You
+  have no write tool. The one exception is a scratch file under `/tmp` for long output, as the next rules say. If the
   answer requires a change, name the change in your report — do not try to route around the missing
   tool with `sed`, a heredoc or `git apply`.
 - **Bash is for reading**: `git diff`, `git log`, `grep`, `rg`, running an existing test to observe

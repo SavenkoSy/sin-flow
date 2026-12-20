@@ -7,6 +7,10 @@ pushed="$root/.last-push"
 pushing="$root/.pushing"
 lock="$root/.autosave.lock"
 STALE_LOCK_MINUTES=10
+if [ "${CLAUDE_CODE_REMOTE:-}" = true ] && [ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && [ "$("${CLAUDE_PLUGIN_ROOT}/bin/sin-flow-profile" user handoff 2>/dev/null)" = cloud ]; then
+  "${CLAUDE_PLUGIN_ROOT}/bin/sin-flow-cloud" stop hook || true
+  exit 0
+fi
 cat >/dev/null 2>&1 || true
 [ -d "$root/.git" ] || exit 0
 if ! mkdir "$lock" 2>/dev/null; then

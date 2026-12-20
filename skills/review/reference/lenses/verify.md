@@ -12,8 +12,8 @@ reproduces. Budget: ~5 tool calls per finding, ~80 in total (160 with `TEAM=yes`
 - **reproduces** — a named input and a path from an entry point to the line, every hop quoted.
 - **possible** — the path is quoted, but nothing in TREE or `pr.md` shows the input occurs → `settle`.
   Always a K row, shown whatever its impact; never an R row.
-- **invented** — only when no path reaches the line, the quoted code is not in the file, or the
-  claimed behaviour does not happen → an R row. A refutation that the value is already guaranteed
+- **invented** — no path reaches the line, the quoted code is not in the file, the claimed behaviour
+  does not happen, or the risk rests on a hypothetical actor, volume or state (the rules below) → an R row. A refutation that the value is already guaranteed
   (non-nil, validated, cast) by its only writer or an upstream guard is `needless-validation`, never
   `invented`; a finding restating another R or K is `duplicate`.
 

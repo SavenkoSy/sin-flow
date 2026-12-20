@@ -13,7 +13,7 @@
     "handoff": {
       "type": "string",
       "title": "Hand-off",
-      "description": "How a stage starts the next one: auto, same-session, print, tmux, cmux, iterm, ghostty, warp, orca, or a path to your own script.",
+      "description": "How a stage starts the next one: auto, same-session, print, tmux, cmux, iterm, ghostty, warp, orca, cloud, or a path to your own script. cloud: a stage that cloud_stages names starts in a Claude Code cloud session, and each other stage starts as cloud_local says.",
       "default": "auto"
     },
     "learning_dir": {
@@ -258,6 +258,85 @@
       "description": "How many tickets of one repo with the same defect pattern in confirmed review findings make a check proposal. 0: never.",
       "default": 0,
       "min": 0
+    },
+    "cloud_stages": {
+      "type": "string",
+      "title": "Cloud stages",
+      "description": "Space-separated stages that start in a cloud session when the hand-off is cloud. The profile key cloud.stages replaces the list for one repo, and none keeps that repo local.",
+      "default": "exec review"
+    },
+    "cloud_local": {
+      "type": "string",
+      "title": "Hand-off of the local stages",
+      "description": "With the cloud hand-off, how a stage that stays local starts: any other value of the hand-off option.",
+      "default": "auto"
+    },
+    "cloud_route": {
+      "type": "string",
+      "title": "Cloud start route",
+      "description": "trigger: the API trigger of a scheduled task that has the product repository and the notes repository. cli: claude --cloud from the checkout, one repository. The profile key cloud.route replaces it for one repo.",
+      "options": [
+        "trigger",
+        "cli"
+      ],
+      "default": "trigger"
+    },
+    "cloud_max_live": {
+      "type": "number",
+      "title": "Cloud sessions at a time",
+      "description": "How many cloud sessions run at a time for one account. A later start waits in a queue. 0: no cap.",
+      "default": 3,
+      "min": 0,
+      "max": 50
+    },
+    "cloud_tab": {
+      "type": "string",
+      "title": "Terminal tab of a cloud session",
+      "description": "on: after a cloud start, the hand-off opens a terminal tab that shows the commits, the PR and the checks of the session, and sends what you type to the session. off: it only prints the command of that tab.",
+      "options": [
+        "on",
+        "off"
+      ],
+      "default": "on"
+    },
+    "cloud_tab_interval": {
+      "type": "number",
+      "title": "Pass interval of the cloud tab",
+      "description": "Seconds between two passes of the terminal tab of a cloud session.",
+      "default": 30,
+      "min": 1,
+      "max": 3600
+    },
+    "cloud_model": {
+      "type": "string",
+      "title": "Model of a cloud start",
+      "description": "flag: the cli route passes --model with the model of the grid. off: the cloud session uses the model of the account.",
+      "options": [
+        "off",
+        "flag"
+      ],
+      "default": "off"
+    },
+    "cloud_plugin": {
+      "type": "string",
+      "title": "Plugin in a cloud session",
+      "description": "account: the cloud session uses the plugin of your claude.ai account. If the session does not have it, the bootstrap clones the plugin repository. clone: the bootstrap clones the plugin repository. clone-hooks: it also puts the hooks of the plugin in the generated settings.",
+      "options": [
+        "account",
+        "clone",
+        "clone-hooks"
+      ],
+      "default": "account"
+    },
+    "cloud_rules": {
+      "type": "string",
+      "title": "Rules in a cloud session",
+      "description": "files: the bootstrap copies your rule files and prints them. claude-md: it also joins them into the CLAUDE.md of the session home.",
+      "options": [
+        "files",
+        "claude-md"
+      ],
+      "default": "files"
     }
   }
 }

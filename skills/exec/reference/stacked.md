@@ -15,8 +15,8 @@ base is still absent after the loop, do not ship. Write one line to the user. Th
 
 ## Merge (§ Solo step 4)
 
-Run `gh pr list -R <first repo> --head <first branch> --state merged --json url -q '.[0].url'`. Find the first repo
+Run `sin-flow-gh pr list -R <first repo> --head <first branch> --state merged --json url -q '.[0].url'`. Find the first repo
 and branch as in `sin-flow:plan` Step 1. If the output is empty, stop and write one line: the first unit merges
 first. If the first PR is merged, the repo is the same, and `baseRefName` is still the first branch, run
-`gh pr edit <PR> --base <profile base>`, then the rebase round (`reference/team-loop.md` step 1). Then go on with
+`sin-flow-gh pr edit <PR> --base <profile base>`, then the rebase round (`reference/team-loop.md` step 1). Then go on with
 § Solo step 4.

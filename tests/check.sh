@@ -103,7 +103,7 @@ fresh_home
 option handoff bogus
 run
 code "case 5" 1
-has "case 5" "✗ user    handoff        handoff 'bogus' is not auto, same-session, print, tmux, cmux, iterm, ghostty, warp, orca or an executable path"
+has "case 5" "✗ user    handoff        handoff 'bogus' is not auto, same-session, print, tmux, cmux, iterm, ghostty, warp, orca, cloud or an executable path"
 touch "$HOME/handoff.sh"
 option handoff "~/handoff.sh"
 run

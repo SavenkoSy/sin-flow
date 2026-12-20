@@ -67,7 +67,7 @@ half-way, and say what the data looks like afterwards.
 - **Parsed values against the column.** A value parsed from external input — a date, a number, an id
   from a crawler, a file or a payload — written without a check against the column's type and range:
   year `300000` parses as a date and still overflows the column; a bulk write then raises for the
-  whole batch and the message is redelivered until the DLQ (PR #2135).
+  whole batch and the message is redelivered until the DLQ.
 - **Implicit branches.** The change handles some members of a fixed set — a status enum,
   `found` / `not_found` / `error`, a flag's on and off. Trace the members it does not name. An
   eligibility or exclusion check keyed to one row while the state it guards is held per group

@@ -28,6 +28,7 @@ slug_of() {
   url=$(git -C "$1" remote get-url origin 2>/dev/null) || return 1
   url=${url%.git}
   url=${url#*github.com[:/]}
+  [ "${CLAUDE_CODE_REMOTE:-}" != true ] || url=$(printf '%s' "${url%/}" | sed -E 's#^.*[/:]([^/:]+/[^/]+)$#\1#')
   printf '%s\n' "$url"
 }
 
