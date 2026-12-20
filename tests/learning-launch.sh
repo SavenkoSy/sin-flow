@@ -14,10 +14,10 @@ ln -s "$root/skills" "$plugin/skills"
 ln -s "$root/.claude-plugin" "$plugin/.claude-plugin"
 for f in "$root"/bin/*; do ln -s "$f" "$plugin/bin/$(basename "$f")"; done
 rm "$plugin/bin/sin-flow-handoff"
-printf '#!/usr/bin/env bash\nsleep 2\necho "$*" >> "%s/opened"\necho "opened: stub tab"\n' "$scratch" > "$plugin/bin/sin-flow-handoff"
+printf '#!/usr/bin/env bash\nsleep 2\necho "$*" >> "%s/opened"\necho "${FLOW_FRONT:-unset} ${FLOW_UNIT:-unset} ${FLOW_FRONT_STAGE:-unset}" >> "%s/front-seen"\necho "opened: stub tab"\n' "$scratch" "$scratch" > "$plugin/bin/sin-flow-handoff"
 chmod +x "$plugin/bin/sin-flow-handoff"
 
-unset $(compgen -e | grep '^CLAUDE_PLUGIN_OPTION_' || true)
+unset FLOW_FRONT FLOW_UNIT FLOW_FRONT_STAGE FLOW_FRONT_OPEN $(compgen -e | grep '^CLAUDE_PLUGIN_OPTION_' || true)
 export CLAUDE_PLUGIN_ROOT="$plugin" HOME="$scratch/home" FLOW_HOME="$scratch/flow" FLOW_LEARNING_DIR="$scratch/learning"
 export CLAUDE_CONFIG_DIR="$HOME/.claude" FLOW_RUNS_LOG="$scratch/runs.tsv"
 export CLAUDE_PLUGIN_OPTION_LEARNING_RUNS=2
@@ -74,4 +74,11 @@ hook bbbbbbbb-2
 for _ in $(seq 1 20); do [ -e "$scratch/opened" ] && break; sleep 0.5; done
 [ -e "$scratch/opened" ] || fail "case 9: a launch marker older than a day is dropped"
 
-echo "ok: 9 cases"
+reset
+rm -f "$scratch/front-seen"
+FLOW_FRONT=front-a FLOW_UNIT=u1 FLOW_FRONT_STAGE=exec hook bbbbbbbb-2
+for _ in $(seq 1 20); do [ -e "$scratch/front-seen" ] && break; sleep 0.5; done
+[ -e "$scratch/opened" ] || fail "case 10: a learning tab under a front variable reaches the launcher"
+[ "$(cat "$scratch/front-seen")" = "unset unset unset" ] || fail "case 10: the launcher sees the front variables: $(cat "$scratch/front-seen")"
+
+echo "ok: 10 cases"

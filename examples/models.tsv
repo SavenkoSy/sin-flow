@@ -5,6 +5,8 @@ ingest	*	strong	-
 plan	*	strong	-
 exec	*	strong	-
 review	*	strong	-
+coordinator	*	strong	-
+qa	*	strong	-
 learning	*	strong	-
 implementer	cheap	cheap	medium
 implementer	mid	mid	medium

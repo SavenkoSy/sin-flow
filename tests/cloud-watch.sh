@@ -3,16 +3,29 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 scratch=$(cd "$(mktemp -d)" && pwd -P)
-trap 'rm -rf "$scratch"' EXIT
 cases=0
+failed=""
+last_check="none"
+last_err="none"
 
-fail() { echo "FAIL: $*" >&2; exit 1; }
+env_line() { printf '%s | %s' "$(bash --version | head -1 || true)" "$({ awk --version 2>/dev/null || awk -W version 2>&1; } | head -1 || true)"; }
+finish() {
+  local rc=$?
+  [ "$rc" -eq 0 ] || [ -n "$failed" ] || echo "DIED: exit $rc after $cases cases ok, last check [$last_check], last failing command [$last_err] | sin-flow-front stderr: [$(front_err)] | $(env_line)" >&2
+  rm -rf "$scratch"
+}
+front_err() { tr '\n' ' ' 2>/dev/null < "${SEEN:-/nonexistent}/front.err" || true; }
+set -E
+trap 'last_err="$BASH_COMMAND (exit $?, line $LINENO)"' ERR
+trap finish EXIT
+
+fail() { failed=1; echo "FAIL: $* | sin-flow-front stderr: [$(front_err)] | $(env_line)" >&2; exit 1; }
 ok() { cases=$((cases + 1)); }
-has() { case "$2" in *"$3"*) ok ;; *) fail "$1: want [$3] in [$2]" ;; esac; }
-lacks() { case "$2" in *"$3"*) fail "$1: [$3] must not be in [$2]" ;; *) ok ;; esac; }
-expect() { [ "$2" = "$3" ] && ok || fail "$1: want [$2], got [$3]"; }
+has() { last_check=$1; case "$2" in *"$3"*) ok ;; *) fail "$1: want [$3] in [$2]" ;; esac; }
+lacks() { last_check=$1; case "$2" in *"$3"*) fail "$1: [$3] must not be in [$2]" ;; *) ok ;; esac; }
+expect() { last_check=$1; [ "$2" = "$3" ] && ok || fail "$1: want [$2], got [$3]"; }
 
-unset FLOW_CONFIG_DIR CLAUDE_CODE_REMOTE CLAUDE_CODE_ENTRYPOINT FLOW_CLOUD FLOW_RUNS_LOG XDG_CONFIG_HOME $(compgen -e | grep '^CLAUDE_PLUGIN_OPTION_' || true)
+unset FLOW_FRONT FLOW_UNIT FLOW_FRONT_STAGE FLOW_FRONT_OPEN FLOW_CONFIG_DIR CLAUDE_CODE_REMOTE CLAUDE_CODE_ENTRYPOINT FLOW_CLOUD FLOW_RUNS_LOG XDG_CONFIG_HOME $(compgen -e | grep '^CLAUDE_PLUGIN_OPTION_' || true)
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 export HOME="$scratch/mac" SIN_FLOW_CLOUD_NO_WATCH=1 SIN_FLOW_CLOUD_LOCK_TRIES=2
 export CLAUDE_CONFIG_DIR="$HOME/.claude" FLOW_HOME="$HOME/.claude/sin-flow"
@@ -29,7 +42,7 @@ cat "$SEEN/automerge.line"
 exit "$(cat "$SEEN/automerge.rc")"
 EOF
 printf '#!/usr/bin/env bash\necho "$*" >> "$SEEN/board"\n' > "$plug/bin/sin-flow-worktree"
-printf '#!/usr/bin/env bash\necho "FLOW_CLOUD=${FLOW_CLOUD:-} $*" >> "$SEEN/handoff"\n' > "$plug/bin/sin-flow-handoff"
+printf '#!/usr/bin/env bash\necho "FLOW_CLOUD=${FLOW_CLOUD:-} $*" >> "$SEEN/handoff"\necho "front=${FLOW_FRONT:-} unit=${FLOW_UNIT:-}" >> "$SEEN/handoff.env"\n' > "$plug/bin/sin-flow-handoff"
 cat > "$scratch/stub/gh" <<'EOF'
 #!/usr/bin/env bash
 case "$1 $2" in
@@ -44,6 +57,8 @@ cat >/dev/null
 echo "curl" >> "$SEEN/curl"
 echo '{"claude_code_session_id":"session_q1","claude_code_session_url":"https://claude.ai/code/session_q1"}'
 EOF
+mv "$plug/bin/sin-flow-front" "$plug/bin/sin-flow-front.real"
+printf '#!/usr/bin/env bash\nexec "$(dirname "${BASH_SOURCE[0]}")/sin-flow-front.real" "$@" 2>>"$SEEN/front.err"\n' > "$plug/bin/sin-flow-front"
 chmod +x "$plug/bin/"* "$scratch/stub/"*
 export PATH="$scratch/stub:$PATH"
 cloud="$plug/bin/sin-flow-cloud"
@@ -215,6 +230,56 @@ row 6-1 exec open
 watch_once >/dev/null
 has "a recorded next session starts through the hand-off" "$(cat "$SEEN/handoff")" "--cwd $product --name exec-6-1 --level hard sin-flow:exec /plans/6-1/plan.md continue: wave 3"
 expect "the old row is closed" closed "$(state_of 6-1)"
+
+front_option() { jq -n --arg r "$HOME/reviews" --arg c "$1" '{pluginConfigs: {"sin-flow@test": {options: ({handoff: "cloud", reviews_dir: $r} + (if $c == "" then {} else {coordinator: $c} end))}}}' > "$CLAUDE_CONFIG_DIR/settings.json"; }
+mkdir -p "$FLOW_HOME/fronts/front-a"
+printf 'unit\tkey\tid\tstage\ttarget\textra\tlevel\tcwd\tplace\tafter\tfiles\tstate\thandle\tdispatch\ttask\tsession\taccount\tpr\ttitle\tts\nu2\tdemo\t6-2\texec\t-\t-\t-\t-\tcloud\nu3\tdemo\t6-3\texec\t-\t-\t-\t-\tcloud\n' > "$FLOW_HOME/fronts/front-a/units.tsv"
+in_cloud 6-2 again
+row 6-2 exec open
+front_option ""
+: > "$SEEN/handoff.env"
+watch_once >/dev/null
+has "a cloud unit of a front with the option off starts the next stage as before" "$(grep -c . "$SEEN/handoff.env") $(sort -u "$SEEN/handoff.env")" "1 front= unit="
+front_option on
+for id in 6-3 6-4; do in_cloud "$id" again; row "$id" exec open; done
+: > "$SEEN/handoff.env"
+watch_once >/dev/null
+expect "with the option on a cloud unit of a front gets the front variables" "front= unit= front=front-a unit=u3" "$(sort "$SEEN/handoff.env" | tr '\n' ' ' | sed 's/ $//')"
+printf 'u4\tdemo\t3-2\texec\t-\t-\t-\t-\tcloud\n' >> "$FLOW_HOME/fronts/front-a/units.tsv"
+in_cloud 3-2 shipped
+mkdir -p "$FLOW_HOME/work/demo/3-2"
+echo plan > "$FLOW_HOME/work/demo/3-2/plan.md"
+row 3-2 exec open
+profile $'ui.after_merge: https://example.test\n'
+: > "$SEEN/handoff.env"
+watch_once >/dev/null
+expect "the steps after the merge of a cloud unit of a front get the front variables" "front=front-a unit=u4" "$(cat "$SEEN/handoff.env")"
+expect "the unit of a front is local after the merge, so the coordinator opens its next step on the local machine" local "$(awk -F'\t' '$1 == "u4" { print $9 }' "$FLOW_HOME/fronts/front-a/units.tsv")"
+expect "the unit of a front reads merged in the ledger after the merge" merged "$(awk -F'\t' '$1 == "u4" { print $12 }' "$FLOW_HOME/fronts/front-a/units.tsv")"
+expect "a cloud unit that did not merge keeps the place cloud" cloud "$(awk -F'\t' '$1 == "u3" { print $9 }' "$FLOW_HOME/fronts/front-a/units.tsv")"
+printf 'u5\tdemo\t3-3\texec\t-\t-\t-\t-\tcloud\nu6\tdemo\t6-6\texec\t-\t-\t-\t-\tcloud\n' >> "$FLOW_HOME/fronts/front-a/units.tsv"
+in_cloud 3-3 shipped
+mkdir -p "$FLOW_HOME/work/demo/3-3"
+echo plan > "$FLOW_HOME/work/demo/3-3/plan.md"
+row 3-3 exec open
+front_option ""
+: > "$SEEN/handoff.env"
+watch_once >/dev/null
+expect "with the option off the steps after the merge of a cloud unit of a front get no front variables" "front= unit=" "$(cat "$SEEN/handoff.env")"
+front_option on
+in_cloud 3-4 shipped
+mkdir -p "$FLOW_HOME/work/demo/3-4"
+echo plan > "$FLOW_HOME/work/demo/3-4/plan.md"
+row 3-4 exec open
+in_cloud 6-5 again
+row 6-5 exec open
+in_cloud 6-6 again
+row 6-6 exec open
+: > "$SEEN/handoff.env"
+FLOW_FRONT=front-b FLOW_UNIT=u9 FLOW_FRONT_STAGE=exec FLOW_FRONT_OPEN=1 watch_once >/dev/null
+expect "an inherited front variable reaches no cloud unit that is in no front, and a unit of a front gets its own" "front= unit= front= unit= front=front-a unit=u6" "$(sort "$SEEN/handoff.env" | tr '\n' ' ' | sed 's/ $//')"
+profile ""
+front_option ""
 
 printf 'FLOW_FIRE_URL=https://fire.test/x\nFLOW_FIRE_TOKEN=t\n' > "$HOME/.config/sin-flow/cloud/demo.env"
 row 7-1 exec queued -

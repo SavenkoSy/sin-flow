@@ -6,7 +6,7 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 mkdir -p "$scratch/stub"
 export PATH="$scratch/stub:$root/bin:$PATH"
-unset FLOW_CONFIG_DIR CLAUDE_CODE_ENTRYPOINT $(compgen -e | grep '^CLAUDE_PLUGIN_OPTION_' || true)
+unset FLOW_FRONT FLOW_UNIT FLOW_FRONT_STAGE FLOW_FRONT_OPEN FLOW_CONFIG_DIR CLAUDE_CODE_ENTRYPOINT $(compgen -e | grep '^CLAUDE_PLUGIN_OPTION_' || true)
 export FLOW_HOME="$scratch/home" CLAUDE_CONFIG_DIR="$scratch/home" FLOW_QUEUE_POLL=1 FLOW_QUEUE_SETTLE=0
 mkdir -p "$FLOW_HOME"
 cases=0

@@ -21,7 +21,7 @@ run_guard() {
   mkdir -p "$HOME/.claude/sin-flow"
   [ -z "$options" ] || jq -n --argjson o "$options" '{pluginConfigs: {"sin-flow@test": {options: $o}}}' > "$HOME/.claude/settings.json"
   transcript="$HOME/transcript.jsonl"
-  jq -cn --arg c "<command-name>/sin-flow:$stage</command-name><command-args>GH-1</command-args>" '{type:"user",message:{content:$c}}' > "$transcript"
+  jq -cn --arg c "<command-name>/sin-flow:$stage</command-name><command-args>${cargs:-GH-1}</command-args>" '{type:"user",message:{content:$c}}' > "$transcript"
   jq -cn --argjson t "$tokens" '{type:"assistant",message:{usage:{input_tokens:$t}}}' >> "$transcript"
   if [ -n "${used_pct:-}" ] || [ -n "${limit_5h:-}" ]; then
     mkdir -p "$HOME/.claude/state/sessions"
@@ -90,4 +90,22 @@ case "$out" in *"resets in 0 min"*"do not hand off"*) ;; *) fail "case 17: a res
 out=$(limit_5h=95 reset_s=7200 run_guard plan 10000 "" | jq -r '.hookSpecificOutput.additionalContext')
 case "$out" in *"resets in 120 min"*"This is a sin-flow:plan session"*|*"resets in 119 min"*"This is a sin-flow:plan session"*) ;; *) fail "case 18: a far reset keeps the old rule: got [$out]" ;; esac
 
-echo "ok: 18 cases"
+out=$(cargs=front-a run_guard coordinator 450000 '{"coordinator": "on"}' | jq -r '.hookSpecificOutput.additionalContext')
+case "$out" in *"sin-flow-front successor"*) ;; *) fail "case 19: coordinator rule: got [$out]" ;; esac
+
+out=$(cargs=front-a run_guard coordinator 450000 "")
+expect_eq "case 19b option off" "" "$out"
+
+source "$root/hooks/scripts/stage.sh"
+HOME=$(mktemp -d "$scratch/home.XXXXXX")
+mkdir -p "$HOME/.claude"
+jq -n '{pluginConfigs: {"sin-flow@test": {options: {coordinator: "on"}}}}' > "$HOME/.claude/settings.json"
+jq -cn '{type:"user",message:{content:"<command-name>/sin-flow:coordinator</command-name><command-args>front-a</command-args>"}}' > "$HOME/transcript.jsonl"
+out=$(flow_stage case-20-stage "$HOME/transcript.jsonl")
+expect_eq "case 20" "coordinator front-a sin-flow:coordinator" "$out"
+
+rm "$HOME/.claude/settings.json"
+out=$(flow_stage case-20b-stage "$HOME/transcript.jsonl")
+expect_eq "case 20b option off" "" "$out"
+
+echo "ok: 22 cases"
