@@ -66,6 +66,22 @@ eq "case 1: one want call with six values" "$(cat "$FRONT_CALLS")" "want|sin-flo
 eq "case 1: no launcher call" "$(cat "$CALLS")" ""
 
 reset
+FLOW_FRONT=front-a run "$H" --cwd "$PLAIN" --name qa-gh-1 --prompt "/sin-flow:qa demo gh-1"
+eq "case 1: a --prompt hand-off sends the stage of the prompt, its first word as the target and the rest as extra" "$(cat "$FRONT_CALLS")" "want|sin-flow:qa|demo|gh-1|-|$PLAIN|qa-gh-1|"
+reset
+FLOW_FRONT=front-a run "$H" --cwd "$PLAIN" --name qa-bare --prompt "/sin-flow:qa"
+eq "case 1: a --prompt with a stage and no arguments sends six values with an empty target and extra" "$(cat "$FRONT_CALLS")" "want|sin-flow:qa|||-|$PLAIN|qa-bare|"
+reset
+options '{"coordinator":"on","handoff":"orca","memory_floor":0}'
+CLAUDE_CODE_ENTRYPOINT=claude-desktop run "$H" --front front-a --unit u1 --place local --cwd "$PLAIN" --name front-a-plan-u1 sin-flow:plan
+has "case 1: inside a front the next stage is named front, exec, unit" "$out" "name front-a-exec-u1,"
+CLAUDE_CODE_ENTRYPOINT=claude-desktop run "$H" --cwd "$PLAIN" --name plan-7 sin-flow:plan "$PLAIN/x.md"
+has "case 1: outside a front the next stage is named as before" "$out" "name exec-7,"
+reset
+FLOW_FRONT=front-a run "$H" --cwd "$PLAIN" --name launch-posts --prompt "Continue the posts"
+eq "case 1: a --prompt with no stage keeps the stage - and the text as the target" "$(cat "$FRONT_CALLS")" "want|-|Continue the posts||-|$PLAIN|launch-posts|"
+
+reset
 options '{"handoff":"print"}'
 run "$H" --probe --cwd "$PLAIN" --name launch-posts --prompt "Continue the posts"
 plain_out=$out

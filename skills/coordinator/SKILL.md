@@ -25,8 +25,8 @@ The grid role of this session is `coordinator`. A unit that runs `qa` reads the 
 ## 1. Start
 
 - The option `coordinator` is not `on`, or `ORCA_TERMINAL_HANDLE` is empty → say in one line what to fix (the option `coordinator` set to `on`, or a start inside an Orca tab), and stop.
-- `continue:` in the arguments → run `sin-flow-front start <front> --takeover`, read `front.md`, go to step 4.
-- The front exists and `continue:` is absent → read `front.md`, go to step 4.
+- `continue:` in the arguments → run `sin-flow-front start <front> --takeover`, read `front.md`, go to the wake steps of section 4.
+- The front exists and `continue:` is absent → read `front.md`, go to the wake steps of section 4.
 - Otherwise run `sin-flow-front start <front>`.
 
 ## 2. Phase 1: intake and split
@@ -61,7 +61,8 @@ On each wake:
 1. Run `orca orchestration check`.
 2. Run `sin-flow-front inbox <front>`.
 3. Run `sin-flow-front status <front>`.
-4. Handle each row with the steps below. Open each unit that can start now. End the turn again.
+4. Handle each row with the steps below. Open each unit that can start now.
+5. Start one background Bash `sleep 1200`. End the turn again.
 
 The brief of a worker holds decided points as statements. It holds no question.
 
@@ -82,9 +83,9 @@ Send the owner all open questions as one list. After his answer, write the decis
 
 For each `next` row, take its six values: stage, target, extra, level, cwd and name.
 
-1. Set `stage`, `target`, `extra`, `level`, `cwd` and the state `planned` with `sin-flow-front set <front> <unit> <column> <value>`.
-2. Run `sin-flow-front seen <front> <n>`.
-3. Close the tab of the stage that ended: `sin-flow-front close <front> <unit>`.
+1. Answer the worker: `sin-flow-front answer <front> <n> ledger "<stage> starts in a new tab"`. Then run `sin-flow-front seen <front> <n>`.
+2. Close the tab of the stage that ended: `sin-flow-front close <front> <unit> --stop`.
+3. Set `stage`, `target`, `extra`, `level`, `cwd` and the state `planned` with `sin-flow-front set <front> <unit> <column> <value>`. Set the state last.
 4. Run `sin-flow-front open <front> <unit>`.
 
 ## 7. Merge
@@ -92,11 +93,16 @@ For each `next` row, take its six values: stage, target, extra, level, cwd and n
 The exec worker runs `sin-flow-automerge` as today. The coordinator runs no merge command.
 
 - A `done` report with `merged <sha>` → set the state `merged` and run `sin-flow-front seen`. Write one line to the owner: the unit, the PR and what changed.
+- A `done` report with no `merged <sha>` and no `next` row for the unit → set the state `done` and run `sin-flow-front seen`.
 - A `blocked` report that names a reason of `sin-flow-automerge` (`gate`, `review`, `human-path`, `ui`, `state`) → set the state `pr`. Show the owner the PR, the reasons and the paths of `look.tsv`. For the reason `ui`, show the screen paths. Send the word of the owner to the worker with `orca orchestration send --to dispatch:<dispatch>`.
 
 ## 8. Close
 
 A unit in the state `merged` or `done` with no later stage → run `sin-flow-front close <front> <unit>`.
+
+A unit in the state `tab-only` has an idle tab and no worker. Run `sin-flow-front close <front> <unit>`. Then set the state `planned` with `sin-flow-front set`. Then run `sin-flow-front open <front> <unit>`.
+
+A unit that stays in the state `starting` with no tab means that an `open` died. Run `sin-flow-front set <front> <unit> state planned`. Then run `sin-flow-front open <front> <unit>`.
 
 ## 9. Local request
 

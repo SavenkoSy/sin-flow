@@ -218,7 +218,7 @@ expect "the old row is closed" closed "$(state_of 6-1)"
 
 front_option() { jq -n --arg r "$HOME/reviews" --arg c "$1" '{pluginConfigs: {"sin-flow@test": {options: ({handoff: "cloud", reviews_dir: $r} + (if $c == "" then {} else {coordinator: $c} end))}}}' > "$CLAUDE_CONFIG_DIR/settings.json"; }
 mkdir -p "$FLOW_HOME/fronts/front-a"
-printf 'unit\tkey\tid\tstage\ttarget\textra\tlevel\tcwd\tplace\nu2\tdemo\t6-2\texec\t-\t-\t-\t-\tcloud\nu3\tdemo\t6-3\texec\t-\t-\t-\t-\tcloud\n' > "$FLOW_HOME/fronts/front-a/units.tsv"
+printf 'unit\tkey\tid\tstage\ttarget\textra\tlevel\tcwd\tplace\tafter\tfiles\tstate\thandle\tdispatch\ttask\tsession\taccount\tpr\ttitle\tts\nu2\tdemo\t6-2\texec\t-\t-\t-\t-\tcloud\nu3\tdemo\t6-3\texec\t-\t-\t-\t-\tcloud\n' > "$FLOW_HOME/fronts/front-a/units.tsv"
 in_cloud 6-2 again
 row 6-2 exec open
 front_option ""
@@ -239,6 +239,8 @@ profile $'ui.after_merge: https://example.test\n'
 : > "$SEEN/handoff.env"
 watch_once >/dev/null
 expect "the steps after the merge of a cloud unit of a front get the front variables" "front=front-a unit=u4" "$(cat "$SEEN/handoff.env")"
+expect "the unit of a front is local after the merge, so the coordinator opens its next step on the local machine" local "$(awk -F'\t' '$1 == "u4" { print $9 }' "$FLOW_HOME/fronts/front-a/units.tsv")"
+expect "a cloud unit that did not merge keeps the place cloud" cloud "$(awk -F'\t' '$1 == "u3" { print $9 }' "$FLOW_HOME/fronts/front-a/units.tsv")"
 printf 'u5\tdemo\t3-3\texec\t-\t-\t-\t-\tcloud\nu6\tdemo\t6-6\texec\t-\t-\t-\t-\tcloud\n' >> "$FLOW_HOME/fronts/front-a/units.tsv"
 in_cloud 3-3 shipped
 mkdir -p "$FLOW_HOME/work/demo/3-3"

@@ -162,7 +162,15 @@ if [ -n "${FLOW_FRONT:-}" ] && [ -z "$front" ] && [ "$("$prof" user coordinator 
     echo "front $FLOW_FRONT: the coordinator starts $FLOW_NAME"
     exit 0
   fi
-  "$(dirname "$adapters")/sin-flow-front" want "${stage:--}" "${target:-$prompt}" "${extra# }" "${level:--}" "$FLOW_CWD" "$FLOW_NAME"
+  want_stage=${stage:--}
+  want_target=${target:-$prompt}
+  want_extra=${extra# }
+  if [ -z "$stage" ] && [[ $prompt =~ ^/sin-flow:([a-z-]+)[[:space:]]*([^[:space:]]*)[[:space:]]*(.*)$ ]]; then
+    want_stage="sin-flow:${BASH_REMATCH[1]}"
+    want_target=${BASH_REMATCH[2]}
+    want_extra=${BASH_REMATCH[3]}
+  fi
+  "$(dirname "$adapters")/sin-flow-front" want "$want_stage" "$want_target" "$want_extra" "${level:--}" "$FLOW_CWD" "$FLOW_NAME"
   echo "handed: the coordinator of the front $FLOW_FRONT starts $FLOW_NAME. Stop here."
   exit 0
 fi
@@ -265,7 +273,12 @@ if [ "${CLAUDE_CODE_ENTRYPOINT:-}" = claude-desktop ]; then
   if [ "$stage" = sin-flow:exec ]; then
     echo "A linked session named $FLOW_NAME exists and is not this one: SendMessage to its local_ id from the \"Linked sessions now\" list (a name does not resolve), message \"Invoke the skill $stage with the Skill tool, argument: $target$extra\" and stop here."
   else
-    echo "Exec waits in its own session: $start, cwd $FLOW_CWD, name exec-${FLOW_NAME#plan-}, model $("$(dirname "$adapters")/sin-flow-profile" model exec "$FLOW_CWD" | cut -d' ' -f1), prompt \"Wait: $FLOW_NAME sends you the exec command.\""
+    in_front=${front:-${FLOW_FRONT:-}}
+    case "$FLOW_NAME" in
+      "${in_front:-/}-plan-"*) exec_name="$in_front-exec-${FLOW_NAME#"$in_front"-plan-}" ;;
+      *) exec_name="exec-${FLOW_NAME#plan-}" ;;
+    esac
+    echo "Exec waits in its own session: $start, cwd $FLOW_CWD, name $exec_name, model $("$(dirname "$adapters")/sin-flow-profile" model exec "$FLOW_CWD" | cut -d' ' -f1), prompt \"Wait: $FLOW_NAME sends you the exec command.\""
   fi
   echo "On a turn the user typed: $start, cwd $FLOW_CWD, name $FLOW_NAME, model $FLOW_MODEL, prompt \"$next\"."
   if [ -f "$due" ]; then IFS=$'\t' read -r lcwd lnext < "$due"; rm -f "$due"; echo "Also: $start, cwd $lcwd, name learning, prompt \"$lnext\"."; fi

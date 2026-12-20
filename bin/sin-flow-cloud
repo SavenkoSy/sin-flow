@@ -444,6 +444,7 @@ after_ship() {
   [ "$qa" = on ] || [ "$qa" = manual ] || [ -n "$(field "$key" ui.after_merge)" ] || [ "$(field "$key" ci.after_merge)" = on ] || return 0
   [ -f "$work/plan.md" ] && [ -d "$main" ] || return 0
   hit=$("$bin/sin-flow-front" whois "$key" "$id" 2>/dev/null || true)
+  [ -z "$hit" ] || "$bin/sin-flow-front" set "${hit%% *}" "${hit##* }" place local >/dev/null 2>&1 || true
   env -u FLOW_FRONT -u FLOW_UNIT -u FLOW_FRONT_STAGE -u FLOW_FRONT_OPEN ${hit:+FLOW_FRONT=${hit%% *} FLOW_UNIT=${hit##* }} FLOW_CLOUD=off "$bin/sin-flow-handoff" --cwd "$main" --name "exec-$id" sin-flow:exec "$work/plan.md" \
     "continue: the cloud run shipped $url and the watcher merged it as $sha. Run only the steps after the merge." || true
 }

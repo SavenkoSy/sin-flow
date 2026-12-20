@@ -11,6 +11,7 @@ units_header=$'unit\tkey\tid\tstage\ttarget\textra\tlevel\tcwd\tplace\tafter\tfi
 mail_header=$'n\tts\tunit\tkind\ttext\torca\tanswer\tanswered_by\tstate'
 log_header=$'ts\tactor\ttext'
 held=""
+depth=0
 errf=""
 raw=""
 w_front=""
@@ -45,15 +46,31 @@ valid() { [[ $1 =~ $name_re ]] || die 2 "bad name '$1': use lower case letters, 
 
 lock() {
   local i d="$fronts/$1/.lock"
+  if [ "$held" = "$d" ]; then depth=$((depth + 1)); return 0; fi
   for i in $(seq 1 50); do
-    mkdir "$d" 2>/dev/null && { held=$d; return 0; }
+    mkdir "$d" 2>/dev/null && { held=$d; depth=1; return 0; }
     sleep 0.1
   done
   die 1 "$d is held, nothing written"
 }
-unlock() { [ -z "$held" ] || rmdir "$held" 2>/dev/null || true; held=""; }
-cleanup() { unlock; [ -z "$errf" ] || rm -f "$errf"; }
+unlock() {
+  [ -n "$held" ] || return 0
+  depth=$((depth - 1))
+  [ "$depth" -le 0 ] || return 0
+  rmdir "$held" 2>/dev/null || true
+  held=""
+}
+claimed=""
+cleanup() {
+  local f=${claimed%% *} u=${claimed##* }
+  depth=0
+  unlock
+  claimed=""
+  [ -z "$f" ] || [ "$(uget "$f" "$u" state)" != starting ] || uset "$f" "$u" state planned
+  [ -z "$errf" ] || rm -f "$errf"
+}
 trap cleanup EXIT
+trap 'exit 143' TERM INT HUP
 
 need_front() { valid "$1"; [ -d "$fronts/$1" ] || die 1 "no front $1"; }
 need_unit() { [ -n "$(tget "$1" units.tsv "$2" unit)" ] || die 1 "no unit $2 in the front $1"; }
@@ -131,23 +148,23 @@ await_agent() {
 
 orca_call() {
   local args=("$@") rid code sent tries=0
-  run_orca "${args[@]}" && return 0
-  rid=$(orca_field .error.data.orchestrationRequestId)
-  if [ -n "$rid" ]; then
-    run_orca "${args[@]}" --retry-request "$rid" && return 0
-    return 1
-  fi
-  code=$(orca_field .error.code)
-  sent=$(jq -r '.error.data.requestSent' <<<"$raw" 2>/dev/null || true)
-  case "$code:$sent" in
-    runtime_unavailable:* | runtime_timeout:false)
-      while [ "$tries" -lt 3 ]; do
-        tries=$((tries + 1))
-        sleep "${FLOW_FRONT_RETRY_SLEEP:-20}"
-        run_orca "${args[@]}" && return 0
-      done ;;
-  esac
-  return 1
+  while :; do
+    run_orca "${args[@]}" && return 0
+    rid=$(orca_field .error.data.orchestrationRequestId)
+    if [ -n "$rid" ]; then
+      run_orca "${args[@]}" --retry-request "$rid" && return 0
+      return 1
+    fi
+    code=$(orca_field .error.code)
+    sent=$(jq -r '.error.data.requestSent' <<<"$raw" 2>/dev/null || true)
+    case "$code:$sent" in
+      runtime_unavailable:* | runtime_timeout:false) ;;
+      *) return 1 ;;
+    esac
+    [ "$tries" -lt 3 ] || return 1
+    tries=$((tries + 1))
+    sleep "${FLOW_FRONT_RETRY_SLEEP:-20}"
+  done
 }
 
 resolve_worker() {
@@ -251,6 +268,7 @@ cmd_open() {
   only_coord "$front"
   need_unit "$front" "$unit"
   d="$fronts/$front"
+  lock "$front"
   state=$(uget "$front" "$unit" state)
   [ "$state" = planned ] || waits "$unit is $state, not planned"
   after=$(uget "$front" "$unit" after)
@@ -258,13 +276,13 @@ cmd_open() {
     astate=$(uget "$front" "$after" state)
     case "$astate" in merged | done | closed) ;; *) waits "after $after: ${astate:-no such unit}" ;; esac
   fi
-  live=$(awk -F'\t' 'NR > 1 && $12 == "live" { n++ } END { print n + 0 }' "$d/units.tsv")
+  live=$(awk -F'\t' 'NR > 1 && ($12 == "live" || $12 == "starting") { n++ } END { print n + 0 }' "$d/units.tsv")
   cap=$(pref front_max_live)
   if [ "${cap:-0}" -gt 0 ] && [ "$live" -ge "$cap" ]; then waits "$live units live, the cap is $cap"; fi
   files=$(uget "$front" "$unit" files)
   hit=$(awk -F'\t' -v mine="$files" '
     BEGIN { m = split(mine, a, ",") }
-    NR > 1 && $12 == "live" && $11 != "-" && mine != "-" {
+    NR > 1 && ($12 == "live" || $12 == "starting") && $11 != "-" && mine != "-" {
       k = split($11, b, ",")
       for (i = 1; i <= m; i++) for (j = 1; j <= k; j++) {
         x = a[i]; y = b[j]; sub(/\/+$/, "", x); sub(/\/+$/, "", y)
@@ -272,6 +290,9 @@ cmd_open() {
       }
     }' "$d/units.tsv")
   [ -z "$hit" ] || waits "$hit"
+  uset "$front" "$unit" state starting
+  claimed="$front $unit"
+  unlock
 
   stage=$(uget "$front" "$unit" stage); stage=${stage#sin-flow:}
   cwd=$(uget "$front" "$unit" cwd)
@@ -280,11 +301,12 @@ cmd_open() {
   level=$(uget "$front" "$unit" level)
   place=$(uget "$front" "$unit" place)
   run=$(cut -f1 "$d/coordinator")
-  name="$stage-$unit"
+  name="$front-$stage-$unit"
   local hargs=(--front "$front" --unit "$unit" --place "$place" --cwd "$cwd" --name "$name") w
   [ "$level" = - ] || hargs+=(--level "$level")
   hargs+=("sin-flow:$stage")
-  while IFS= read -r w; do hargs+=("$w"); done < <(words "$target"; words "$extra")
+  [ "$target" = - ] || hargs+=("$target")
+  while IFS= read -r w; do hargs+=("$w"); done < <(words "$extra")
 
   if [ "$place" = cloud ]; then
     out=$(sin-flow-handoff "${hargs[@]}" 2>&1) || rc=$?
@@ -371,7 +393,7 @@ cmd_log() {
 
 load_terms() {
   [ -z "$terms_state" ] || return 0
-  if run_orca terminal list && terms=$(jq -r '.result.terminals[] | [.handle, .title] | @tsv' <<<"$raw" 2>/dev/null); then
+  if run_orca terminal list --limit 500 && terms=$(jq -r '.result.terminals[] | [.handle, .title] | @tsv' <<<"$raw" 2>/dev/null); then
     terms_state=ok
   else
     terms_state=down
@@ -389,7 +411,7 @@ status_front() {
       if [ -n "$crow" ]; then
         cstate=$(cut -f13 <<<"$crow")
         sess=$(cut -f5 <<<"$crow")
-        [ "$session" != - ] || [ -z "$sess" ] || uset "$front" "$unit" session "$sess"
+        [ -z "$sess" ] || [ "$sess" = "$session" ] || uset "$front" "$unit" session "$sess"
         state=$cstate
       fi
     elif [ "$handle" != - ]; then
@@ -599,7 +621,8 @@ mail_route() {
   unit_dispatch=$(uget "$front" "$unit" dispatch)
   local args=()
   case "$kind" in
-    ask | next | local) args=(orchestration ask --question "$unit $mail_n: $text") ;;
+    ask) args=(orchestration ask --question "$unit $mail_n: $text") ;;
+    next | local) args=(orchestration send --type escalation --subject "$unit $kind" --body "$mail_n: $text") ;;
     done) args=(orchestration send --type worker_done --outcome succeeded --subject "$unit done" --body "$text") ;;
     blocked) args=(orchestration send --type escalation --subject "$unit blocked" --body "$text") ;;
     note) return 0 ;;
@@ -610,7 +633,7 @@ mail_route() {
       [ "$unit_dispatch" = - ] || args+=(--dispatch-id "$unit_dispatch") ;;
   esac
   if orca_call "${args[@]}"; then
-    tsv_set "$front" mail.tsv "$mail_n" orca "$(orca_field .result.messageId)"
+    case "$kind" in next | local) ;; *) tsv_set "$front" mail.tsv "$mail_n" orca "$(orca_field .result.messageId)" ;; esac
   else
     echo "recorded in the ledger of $front: the coordinator reads it at its next wake"
   fi
@@ -635,7 +658,7 @@ cmd_want() {
   [ $# -eq 6 ] || usage
   need_worker
   local text
-  text=$(printf '%s\t%s\t%s\t%s\t%s\t%s' "$@")
+  text=$(printf '%s\t%s\t%s\t%s\t%s\t%s' "${1:--}" "${2:--}" "${3:--}" "${4:--}" "${5:--}" "${6:--}")
   mail_route next "$text"
 }
 

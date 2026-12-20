@@ -37,6 +37,41 @@ has "$skill" 'quote that line in the answer'
 has "$worker" 'only when it quotes a line of `## Decisions`'
 has "$worker" 'An answer with no quoted line is no yes for such a change.'
 
+section() { awk -v h="## $1." 'index($0, h) == 1 { f = 1; next } /^## / { f = 0 } f' "$skill"; }
+at() { grep -nF -- "$2" <<<"$1" | head -1 | cut -d: -f1 || true; }
+
+next_stage=$(section 6)
+close_at=$(at "$next_stage" 'sin-flow-front close <front> <unit> --stop')
+set_at=$(at "$next_stage" 'sin-flow-front set <front> <unit> <column> <value>')
+open_at=$(at "$next_stage" 'sin-flow-front open <front> <unit>')
+answer_at=$(at "$next_stage" 'sin-flow-front answer <front> <n> ledger')
+[ -n "$close_at" ] && [ -n "$set_at" ] && [ -n "$open_at" ] && [ -n "$answer_at" ] && ok || fail "section 6 misses the answer, the close, the set or the open"
+[ "$answer_at" -lt "$close_at" ] && [ "$close_at" -lt "$set_at" ] && [ "$set_at" -lt "$open_at" ] && ok || fail "section 6 must answer, close, set planned, then open"
+has_in() { case "$2" in *"$3"*) ok ;; *) fail "$1 misses [$3]" ;; esac; }
+has_in "section 6 sets the state last" "$next_stage" 'Set the state last.'
+
+loop=$(section 4)
+wake=$(awk '/^On each wake:/ { f = 1 } f' <<<"$loop")
+has_in "the wake steps start the timer again" "$wake" 'Start one background Bash `sleep 1200`. End the turn again.'
+last_wake_step=$(grep -E '^[0-9]+\. ' <<<"$wake" | tail -1)
+case "$last_wake_step" in *'sleep 1200'*) ok ;; *) fail "the last wake step is not the timer: $last_wake_step" ;; esac
+
+merge_rules=$(section 7)
+has_in "a done report with no merge" "$merge_rules" 'A `done` report with no `merged <sha>` and no `next` row for the unit → set the state `done`'
+
+start=$(section 1)
+for entry in '`continue:` in the arguments' 'The front exists and `continue:` is absent'; do
+  entry_line=$(grep -F -- "$entry" <<<"$start")
+  has_in "the resume path goes to the wake steps" "$entry_line" 'go to the wake steps of section 4'
+done
+
+close_rules=$(section 8)
+has_in "section 8 names tab-only" "$close_rules" 'A unit in the state `tab-only`'
+tab_close=$(at "$close_rules" 'Run `sin-flow-front close <front> <unit>`. Then set the state `planned`')
+tab_open=$(at "$close_rules" 'Then run `sin-flow-front open <front> <unit>`.')
+[ -n "$tab_close" ] && [ "$tab_close" = "$tab_open" ] && ok || fail "the tab-only rule must close, set planned, then open"
+has_in "section 8 names starting" "$close_rules" 'A unit that stays in the state `starting` with no tab means that an `open` died. Run `sin-flow-front set <front> <unit> state planned`. Then run `sin-flow-front open <front> <unit>`.'
+
 front="$root/bin/sin-flow-front"
 coord_subs=" start add open adopt set seen log status inbox answer steer close successor codex take whois "
 worker_subs=" ask report want whoami "

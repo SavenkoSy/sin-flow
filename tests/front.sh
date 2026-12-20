@@ -37,6 +37,8 @@ EOF
 cat > "$scratch/stub/sin-flow-handoff" <<'EOF'
 #!/usr/bin/env bash
 printf 'handoff %s\n' "$*" >> "$CALLS"
+printf '%s\n' "$#" >> "$FAKE/handoff.argc"
+[ ! -f "$FAKE/handoff.hook" ] || bash "$FAKE/handoff.hook"
 if [ -f "$FAKE/handoff.out" ]; then cat "$FAKE/handoff.out"; else printf 'handle: term_new1\naccount: /acct/second\ncwd: /work/app\n'; fi
 exit "$(cat "$FAKE/handoff.rc" 2>/dev/null || echo 0)"
 EOF
@@ -189,7 +191,7 @@ workerok
 mk front-f
 addu front-f u1 -
 co open front-f u1 >/dev/null
-handoff_line=$(line_of "handoff --front front-f --unit u1 --place local --cwd /work/app --name exec-u1 sin-flow:exec target x")
+handoff_line=$(line_of "handoff --front front-f --unit u1 --place local --cwd /work/app --name front-f-exec-u1 sin-flow:exec target x")
 wait_line=$(line_of "orca terminal wait --terminal term_new1 --for tui-idle --timeout-ms 60000 --json")
 start_line=$(line_of "orca orchestration worker-start --environment local --run run_fake1 --spec-file $FLOW_HOME/fronts/front-f/briefs/u1-exec.txt --task-title u1 exec --terminal term_new1 --json")
 [ -n "$handoff_line" ] && [ -n "$wait_line" ] && [ -n "$start_line" ] || fail "case 8: a call is missing: $(cat "$CALLS")"
@@ -198,7 +200,7 @@ eq "case 8: handle" "$(cellof front-f u1 handle)" term_new1
 eq "case 8: dispatch" "$(cellof front-f u1 dispatch)" ctx_d1
 eq "case 8: task" "$(cellof front-f u1 task)" task_t1
 eq "case 8: account" "$(cellof front-f u1 account)" /acct/second
-eq "case 8: title" "$(cellof front-f u1 title)" exec-u1
+eq "case 8: title" "$(cellof front-f u1 title)" front-f-exec-u1
 has "case 8: the brief" "$(cat "$FLOW_HOME/fronts/front-f/briefs/u1-exec.txt")" 'Start the skill `sin-flow:exec` with the Skill tool. Arguments: `target x`.'
 has "case 8: the brief reads worker.md" "$(cat "$FLOW_HOME/fronts/front-f/briefs/u1-exec.txt")" "/skills/coordinator/reference/worker.md"
 case_done
@@ -267,7 +269,7 @@ rm -f "$FAKE"/handoff.*
 workerok
 co set front-g2 u1 level mid
 run co open front-g2 u1
-eq "case 3: the level reaches the handoff" "$(count 'handoff --front front-g2 --unit u1 --place local --cwd /work/app --name exec-u1 --level mid sin-flow:exec target x')" 1
+eq "case 3: the level reaches the handoff" "$(count 'handoff --front front-g2 --unit u1 --place local --cwd /work/app --name front-g2-exec-u1 --level mid sin-flow:exec target x')" 1
 
 reset
 runrun
@@ -288,7 +290,7 @@ mk front-g4
 addu front-g4 uc - - cloud
 run co open front-g4 uc
 eq "case 4: a cloud unit opens" "$rc" 0
-eq "case 4: the handoff call with the cloud place" "$(count 'handoff --front front-g4 --unit uc --place cloud --cwd /work/app --name exec-uc sin-flow:exec target x')" 1
+eq "case 4: the handoff call with the cloud place" "$(count 'handoff --front front-g4 --unit uc --place cloud --cwd /work/app --name front-g4-exec-uc sin-flow:exec target x')" 1
 eq "case 4: live" "$(cellof front-g4 uc state)" live
 eq "case 4: no terminal wait" "$(count 'terminal wait')" 0
 eq "case 4: no worker-start" "$(count 'orchestration worker-start')" 0
@@ -393,9 +395,11 @@ mk front-k
 addu front-k u1 -
 co set front-k u1 state live
 co set front-k u1 handle term_old
-co set front-k u1 title exec-u1
-printf '{"ok":true,"result":{"terminals":[{"handle":"term_new","title":"exec-u1"},{"handle":"term_x","title":"other"}]}}' > "$FAKE/terminal-list.json"
+co set front-k u1 title front-k-exec-u1
+printf '{"ok":true,"result":{"terminals":[{"handle":"term_new","title":"front-k-exec-u1"},{"handle":"term_x","title":"other"}]}}' > "$FAKE/terminal-list.json"
+clear
 run co status front-k
+eq "case 16: the tab list is read with the page limit of open" "$(count 'orca terminal list --limit 500 --json')" 1
 has "case 16: the tab is live" "$out" "$(printf 'u1\tdemo\texec\tlocal\t-\tlive\t-\tlive\t0')"
 eq "case 16: the new handle is written" "$(cellof front-k u1 handle)" term_new
 printf '{"ok":true,"result":{"terminals":[{"handle":"term_x","title":"other"}]}}' > "$FAKE/terminal-list.json"
@@ -594,7 +598,9 @@ worker front-w u1 report blocked "no key" >/dev/null
 has "case 28: blocked" "$(grep 'orchestration send' "$CALLS")" "orchestration send --type escalation --subject u1 blocked --body no key --task-id task_t9 --dispatch-id ctx_u9 --json"
 clear
 worker front-w u1 report local "need the vault" >/dev/null
-eq "case 28: report local goes through ask" "$(count 'orchestration ask --question u1 3: need the vault --json')" 1
+eq "case 28: report local goes through send, which does not wait for a reply" "$(count 'orchestration send --type escalation --subject u1 local --body 3: need the vault --json')" 1
+eq "case 28: report local calls no ask" "$(count 'orchestration ask')" 0
+eq "case 28: the row of a local request keeps the id unsent" "$(mailcell front-w 3 orca)" unsent
 eq "case 28: the kind is local" "$(mailcell front-w 3 kind)" local
 clear
 run worker front-w u1 report bogus "text"
@@ -609,7 +615,8 @@ mk front-x
 addu front-x u1 -
 clear
 worker front-x u1 want exec target extra lvl /c nm >/dev/null
-has "case 29: the orca question carries real tabs" "$(cat "$CALLS")" "$(printf 'orchestration ask --question u1 1: exec\ttarget\textra\tlvl\t/c\tnm --json')"
+has "case 29: the orca mail carries real tabs" "$(cat "$CALLS")" "$(printf 'orchestration send --type escalation --subject u1 next --body 1: exec\ttarget\textra\tlvl\t/c\tnm --json')"
+eq "case 29: a next row calls no ask" "$(count 'orchestration ask')" 0
 run co inbox front-x
 has "case 29: inbox prints the six values separated" "$out" "exec | target | extra | lvl | /c | nm"
 eq "case 29: one next row" "$(awk -F'\t' 'NR > 1 && $4 == "next"' "$(mail front-x)" | wc -l | tr -d ' ')" 1
@@ -618,6 +625,17 @@ clear
 co seen front-x 1
 eq "case 29: seen sets answered" "$(mailcell front-x 1 state)" answered
 eq "case 29: seen calls no orca" "$(wc -c < "$CALLS" | tr -d ' ')" 0
+co set front-x u1 dispatch ctx_x1
+worker front-x u1 want exec target extra lvl /c nm >/dev/null
+clear
+run co answer front-x 2 ledger "exec starts in a new tab"
+eq "case 29: the answer to a next row goes to the dispatch" "$(count 'orchestration send --to dispatch:ctx_x1 --subject answer 2 --body exec starts in a new tab --json')" 1
+eq "case 29: the answer to a next row calls no reply" "$(count 'orchestration reply')" 0
+eq "case 29: the next row is answered" "$(mailcell front-x 2 state)" answered
+clear
+worker front-x u1 want sin-flow:qa "" "" - /c nm >/dev/null
+eq "case 29: a want with an empty target and extra writes a next row" "$(mailcell front-x 3 kind)" next
+eq "case 29: its text holds six values" "$(mailcell front-x 3 text)" 'sin-flow:qa\t-\t-\t-\t/c\tnm'
 case_done
 
 reset
@@ -658,6 +676,95 @@ printf '2\tdemo\t12-3\texec\tsession_new\tu\t-\tcli\tb\tn\t/w\tp\tblocked\n' >> 
 run co status front-aa
 eq "case 32: the local request of a cloud unit" "$(tail -1 <<<"$out")" "$(printf 'uc\tdemo\texec\tcloud\t-\tblocked\t-\t-\tneeds a local key')"
 eq "case 32: the session cell" "$(cellof front-aa uc session)" session_new
+printf '3\tdemo\t12-3\texec\tsession_third\tu\t-\tcli\tb\tn\t/w\tp\topen\n' >> "$FLOW_HOME/cloud-sessions.tsv"
+run co status front-aa
+eq "case 32: the session cell follows the newest session row" "$(cellof front-aa uc session)" session_third
+case_done
+
+reset
+runrun
+workerok
+mk front-st
+options '{"coordinator":"on","front_max_live":1}'
+addu front-st u1 -
+addu front-st u2 -
+printf 'rm -f "$FAKE/handoff.hook"\nORCA_TERMINAL_HANDLE=term_coord sin-flow-front open front-st u2 > "$FAKE/inner.out" 2>&1; echo $? > "$FAKE/inner.rc"\n' > "$FAKE/handoff.hook"
+run co open front-st u1
+eq "case 35: the first open ends live" "$(cellof front-st u1 state)" live
+eq "case 35: an open that starts while the first one is in the hand-off waits at the cap" "$(cat "$FAKE/inner.rc")" 3
+has "case 35: the reason" "$(cat "$FAKE/inner.out")" "units live, the cap is 1"
+eq "case 35: the second unit stays planned" "$(cellof front-st u2 state)" planned
+eq "case 35: one hand-off call" "$(count 'handoff ')" 1
+options '{"coordinator":"on","front_max_live":0}'
+reset
+runrun
+workerok
+mk front-sf
+addu front-sf u1 app/models
+addu front-sf u2 app/models/user.rb
+printf 'rm -f "$FAKE/handoff.hook"\nORCA_TERMINAL_HANDLE=term_coord sin-flow-front open front-sf u2 > "$FAKE/inner.out" 2>&1; echo $? > "$FAKE/inner.rc"\n' > "$FAKE/handoff.hook"
+run co open front-sf u1
+eq "case 35: an open that starts while the first one is in the hand-off waits for its files" "$(cat "$FAKE/inner.rc")" 3
+has "case 35: the file reason" "$(cat "$FAKE/inner.out")" "u1 holds app/models"
+printf '5\n' > "$FAKE/handoff.rc"
+printf 'memory is low\n' > "$FAKE/handoff.out"
+run co open front-sf u2
+eq "case 35: a hand-off that waits for memory frees the claim" "$(cellof front-sf u2 state)" planned
+case_done
+
+reset
+runrun
+workerok
+mk front-sp
+co add front-sp u1 demo 12-3 exec /work/app local - - "/plans/with space/plan.md" >/dev/null
+run co open front-sp u1
+eq "case 36: a target with a space opens" "$rc" 0
+eq "case 36: the target is one argument of the hand-off" "$(cat "$FAKE/handoff.argc")" 12
+has "case 36: the whole path reaches the hand-off" "$(cat "$CALLS")" "sin-flow:exec /plans/with space/plan.md"
+case_done
+
+reset
+runrun
+mk front-rt
+addu front-rt u1 -
+printf '{"ok":false,"error":{"code":"runtime_unavailable","message":"no runtime"}}' > "$FAKE/ask.1.json"
+printf '{"ok":false,"error":{"code":"runtime_timeout","message":"slow","data":{"requestSent":true}}}' > "$FAKE/ask.json"
+echo 1 > "$FAKE/ask.rc"
+run worker front-rt u1 ask "once"
+eq "case 37: a later try with requestSent true is the last call" "$(count 'orchestration ask')" 2
+eq "case 37: the row stays unsent" "$(mailcell front-rt 1 orca)" unsent
+case_done
+
+reset
+runrun
+workerok
+mk front-ja
+mk front-jb
+addu front-ja u1 -
+addu front-jb u1 -
+co open front-ja u1 >/dev/null
+co open front-jb u1 >/dev/null
+printf '{"ok":true,"result":{"terminals":[{"handle":"term_b","title":"%s"}]}}' "$(cellof front-jb u1 title)" > "$FAKE/terminal-list.json"
+run co status front-ja
+has "case 38: a tab of another front with the same unit and stage is not taken" "$out" "$(printf 'live\t-\tgone\t0')"
+eq "case 38: the handle of the first front stays" "$(cellof front-ja u1 handle)" term_new1
+case_done
+
+reset
+runrun
+workerok
+mk front-bw
+addu front-bw u1 -
+rm -rf "$FLOW_HOME/fronts/front-bw/briefs"
+: > "$FLOW_HOME/fronts/front-bw/briefs"
+run co open front-bw u1
+eq "case 41: an open whose brief write fails exits non-zero" "$rc" 1
+eq "case 41: the unit goes back to planned" "$(cellof front-bw u1 state)" planned
+rm -f "$FLOW_HOME/fronts/front-bw/briefs"
+mkdir "$FLOW_HOME/fronts/front-bw/briefs"
+run co open front-bw u1
+eq "case 41: the next open starts it" "$(cellof front-bw u1 state)" live
+[ ! -d "$FLOW_HOME/fronts/front-bw/.lock" ] || fail "case 41: the lock stays"
 case_done
 
 reset
