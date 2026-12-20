@@ -49,8 +49,8 @@ lock() {
   if [ "$held" = "$d" ]; then depth=$((depth + 1)); return 0; fi
   for i in $(seq 1 50); do
     if mkdir "$d" 2>/dev/null; then
-      printf '%s\n' "${BASHPID:-$$}" > "$d/owner"
       held=$d; depth=1
+      printf '%s\n' "${BASHPID:-$$}" > "$d/owner"
       return 0
     fi
     sleep 0.1
@@ -58,10 +58,12 @@ lock() {
   die 1 "$d is held, nothing written"
 }
 unlock() {
+  local owner
   [ -n "$held" ] || return 0
   depth=$((depth - 1))
   [ "$depth" -le 0 ] || return 0
-  if [ "$(cat "$held/owner" 2>/dev/null)" = "${BASHPID:-$$}" ]; then
+  owner=$(cat "$held/owner" 2>/dev/null || true)
+  if [ -z "$owner" ] || [ "$owner" = "${BASHPID:-$$}" ]; then
     rm -f "$held/owner"
     rmdir "$held" 2>/dev/null || true
   fi
@@ -104,16 +106,16 @@ tsv_set() {
     BEGIN { n = split(ENVIRON["COLS"], c, "\037"); split(ENVIRON["VALS"], v, "\037") }
     NR == 1 { for (i = 1; i <= NF; i++) idx[$i] = i; print; next }
     $1 == u { for (j = 1; j < n; j++) $(idx[c[j]]) = v[j] }
-    { print }' "$fronts/$front/$file" > "$fronts/$front/$file.tmp.${BASHPID:-$$}"
-  mv "$fronts/$front/$file.tmp.${BASHPID:-$$}" "$fronts/$front/$file"
+    { print }' "$fronts/$front/$file" > "$fronts/$front/$file.tmp.$$"
+  mv "$fronts/$front/$file.tmp.$$" "$fronts/$front/$file"
   unlock
 }
 uset() { local front=$1 unit=$2; shift 2; tsv_set "$front" units.tsv "$unit" "$@" ts "$(now)"; }
 
 append() {
   lock "$1"
-  { cat "$fronts/$1/$2"; printf '%s\n' "$3"; } > "$fronts/$1/$2.tmp.${BASHPID:-$$}"
-  mv "$fronts/$1/$2.tmp.${BASHPID:-$$}" "$fronts/$1/$2"
+  { cat "$fronts/$1/$2"; printf '%s\n' "$3"; } > "$fronts/$1/$2.tmp.$$"
+  mv "$fronts/$1/$2.tmp.$$" "$fronts/$1/$2"
   unlock
 }
 add_log() { append "$1" log.tsv "$(row "$(now)" "$2" "$3")"; }
@@ -123,8 +125,8 @@ mail_add() {
   local front=$1 f="$fronts/$1/mail.tsv"
   lock "$front"
   mail_n=$(awk -F'\t' 'NR > 1 && $1 + 0 > m { m = $1 + 0 } END { print m + 1 }' "$f")
-  { cat "$f"; row "$mail_n" "$(now)" "$2" "$3" "$4" unsent - - open; } > "$f.tmp.${BASHPID:-$$}"
-  mv "$f.tmp.${BASHPID:-$$}" "$f"
+  { cat "$f"; row "$mail_n" "$(now)" "$2" "$3" "$4" unsent - - open; } > "$f.tmp.$$"
+  mv "$f.tmp.$$" "$f"
   unlock
 }
 
@@ -238,8 +240,8 @@ cmd_start() {
     [ -d "$d" ] || die 1 "no front $front"
     run=$(cut -f1 "$d/coordinator")
     run_orca orchestration run-use --id "$run" || die 4 "run-use failed: $(orca_msg)"
-    printf '%s\t%s\t%s\n' "$run" "$handle" "$(now)" > "$d/coordinator.tmp.${BASHPID:-$$}"
-    mv "$d/coordinator.tmp.${BASHPID:-$$}" "$d/coordinator"
+    printf '%s\t%s\t%s\n' "$run" "$handle" "$(now)" > "$d/coordinator.tmp.$$"
+    mv "$d/coordinator.tmp.$$" "$d/coordinator"
     add_log "$front" coordinator "takeover: the Run $run is bound to $handle"
     echo "takeover: $front run $run handle $handle"
     return 0

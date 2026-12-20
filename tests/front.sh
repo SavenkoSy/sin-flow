@@ -3,14 +3,26 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 scratch=$(cd "$(mktemp -d)" && pwd -P)
-trap 'rm -rf "$scratch"' EXIT
 cases=0
+failed=""
+last_check="none"
+last_err="none"
 
-fail() { echo "FAIL: $*" >&2; exit 1; }
+env_line() { printf '%s | %s' "$(bash --version | head -1 || true)" "$({ awk --version 2>/dev/null || awk -W version 2>&1; } | head -1 || true)"; }
+finish() {
+  local rc=$?
+  [ "$rc" -eq 0 ] || [ -n "$failed" ] || echo "DIED: exit $rc after $cases cases ok, last check [$last_check], last failing command [$last_err] | $(env_line)" >&2
+  rm -rf "$scratch"
+}
+set -E
+trap 'last_err="$BASH_COMMAND (exit $?, line $LINENO)"' ERR
+trap finish EXIT
+
+fail() { failed=1; echo "FAIL: $* | $(env_line)" >&2; exit 1; }
 case_done() { cases=$((cases + 1)); }
-eq() { [ "$2" = "$3" ] || fail "$1: want [$3], got [$2]"; }
-has() { case "$2" in *"$3"*) ;; *) fail "$1: want [$3] in [$2]" ;; esac; }
-lacks() { case "$2" in *"$3"*) fail "$1: [$3] must not be in [$2]" ;; *) ;; esac; }
+eq() { last_check=$1; [ "$2" = "$3" ] || fail "$1: want [$3], got [$2]"; }
+has() { last_check=$1; case "$2" in *"$3"*) ;; *) fail "$1: want [$3] in [$2]" ;; esac; }
+lacks() { last_check=$1; case "$2" in *"$3"*) fail "$1: [$3] must not be in [$2]" ;; *) ;; esac; }
 count() { grep -cF -- "$1" "$CALLS" || true; }
 line_of() { grep -nF -- "$1" "$CALLS" | head -1 | cut -d: -f1 || true; }
 
@@ -342,7 +354,7 @@ c13="$scratch/c13"
 mkdir -p "$c13"
 c13_diag() {
   local i out
-  out="$(bash --version | head -1) | front dir: $(ls -A "$FLOW_HOME/fronts/front-i" | tr '\n' ' ')"
+  out="front dir: $(ls -A "$FLOW_HOME/fronts/front-i" | tr '\n' ' ')"
   for i in 1 2 3 4 5; do out+=" | writer $i rc=$(cat "$c13/rc.$i" 2>&1) stderr=[$(cat "$c13/err.$i" 2>&1)]"; done
   printf '%s' "$out"
 }
@@ -370,6 +382,18 @@ has "case 13a: the message" "$out" "is held, nothing written"
 eq "case 13a: no row is added" "$(awk -F'\t' 'NR > 1' "$(mail front-i)" | wc -l | tr -d ' ')" 5
 eq "case 13a: the foreign lock stays" "$(cat "$FLOW_HOME/fronts/front-i/.lock/owner")" 999999
 rm -rf "$FLOW_HOME/fronts/front-i/.lock"
+case_done
+
+mkdir "$scratch/lockstub"
+printf '#!/usr/bin/env bash\n/bin/mkdir "$@" || exit\ncase "${@: -1}" in */.lock) ln -s /nonexistent/owner "${@: -1}/owner" ;; esac\n' > "$scratch/lockstub/mkdir"
+chmod +x "$scratch/lockstub/mkdir"
+run env PATH="$scratch/lockstub:$PATH" FLOW_FRONT=front-i FLOW_UNIT=u1 sin-flow-front report note "the owner write fails"
+eq "case 13b: a failed owner write stops the writer" "$rc" 1
+[ ! -d "$FLOW_HOME/fronts/front-i/.lock" ] || fail "case 13b: the lock stays after a failed owner write"
+run worker front-i u1 report note "after the failed owner write"
+eq "case 13b: the next writer is not blocked" "$rc" 0
+eq "case 13b: the next row is added" "$(awk -F'\t' 'NR > 1' "$(mail front-i)" | wc -l | tr -d ' ')" 6
+eq "case 13b: no temporary name is built from BASHPID" "$(grep -c 'tmp\.\${BASHPID' "$root/bin/sin-flow-front" || true)" 0
 case_done
 
 reset

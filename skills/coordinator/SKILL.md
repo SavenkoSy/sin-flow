@@ -62,7 +62,7 @@ On each wake:
 2. Run `sin-flow-front inbox <front>`.
 3. Run `sin-flow-front status <front>`.
 4. Handle each row with the steps below. Open each unit that can start now.
-5. If the end of your background `sleep 1200` caused this wake, start one new background Bash `sleep 1200`. If Orca mail caused this wake, the timer still runs, so start no timer. One timer runs at all times. End the turn again.
+5. If the end of your background `sleep 1200` caused this wake, start one new background Bash `sleep 1200`. If Orca mail caused this wake, the timer still runs, so start no timer. If section 1 sent you to these steps (a successor or a restart), no timer runs in this session, so start one background Bash `sleep 1200`. One timer runs at all times. End the turn again.
 
 The brief of a worker holds decided points as statements. It holds no question.
 

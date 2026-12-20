@@ -3,14 +3,27 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 scratch=$(cd "$(mktemp -d)" && pwd -P)
-trap 'rm -rf "$scratch"' EXIT
 cases=0
+failed=""
+last_check="none"
+last_err="none"
 
-fail() { echo "FAIL: $*" >&2; exit 1; }
+env_line() { printf '%s | %s' "$(bash --version | head -1 || true)" "$({ awk --version 2>/dev/null || awk -W version 2>&1; } | head -1 || true)"; }
+finish() {
+  local rc=$?
+  [ "$rc" -eq 0 ] || [ -n "$failed" ] || echo "DIED: exit $rc after $cases cases ok, last check [$last_check], last failing command [$last_err] | sin-flow-front stderr: [$(front_err)] | $(env_line)" >&2
+  rm -rf "$scratch"
+}
+front_err() { tr '\n' ' ' 2>/dev/null < "${SEEN:-/nonexistent}/front.err" || true; }
+set -E
+trap 'last_err="$BASH_COMMAND (exit $?, line $LINENO)"' ERR
+trap finish EXIT
+
+fail() { failed=1; echo "FAIL: $* | sin-flow-front stderr: [$(front_err)] | $(env_line)" >&2; exit 1; }
 ok() { cases=$((cases + 1)); }
-has() { case "$2" in *"$3"*) ok ;; *) fail "$1: want [$3] in [$2]" ;; esac; }
-lacks() { case "$2" in *"$3"*) fail "$1: [$3] must not be in [$2]" ;; *) ok ;; esac; }
-expect() { [ "$2" = "$3" ] && ok || fail "$1: want [$2], got [$3]"; }
+has() { last_check=$1; case "$2" in *"$3"*) ok ;; *) fail "$1: want [$3] in [$2]" ;; esac; }
+lacks() { last_check=$1; case "$2" in *"$3"*) fail "$1: [$3] must not be in [$2]" ;; *) ok ;; esac; }
+expect() { last_check=$1; [ "$2" = "$3" ] && ok || fail "$1: want [$2], got [$3]"; }
 
 unset FLOW_FRONT FLOW_UNIT FLOW_FRONT_STAGE FLOW_FRONT_OPEN FLOW_CONFIG_DIR CLAUDE_CODE_REMOTE CLAUDE_CODE_ENTRYPOINT FLOW_CLOUD FLOW_RUNS_LOG XDG_CONFIG_HOME $(compgen -e | grep '^CLAUDE_PLUGIN_OPTION_' || true)
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
@@ -44,6 +57,8 @@ cat >/dev/null
 echo "curl" >> "$SEEN/curl"
 echo '{"claude_code_session_id":"session_q1","claude_code_session_url":"https://claude.ai/code/session_q1"}'
 EOF
+mv "$plug/bin/sin-flow-front" "$plug/bin/sin-flow-front.real"
+printf '#!/usr/bin/env bash\nexec "$(dirname "${BASH_SOURCE[0]}")/sin-flow-front.real" "$@" 2>>"$SEEN/front.err"\n' > "$plug/bin/sin-flow-front"
 chmod +x "$plug/bin/"* "$scratch/stub/"*
 export PATH="$scratch/stub:$PATH"
 cloud="$plug/bin/sin-flow-cloud"
