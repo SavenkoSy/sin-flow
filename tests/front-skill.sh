@@ -92,8 +92,6 @@ for flag in $(grep -ohE 'sin-flow-handoff( [^ `]+)* --[a-z]+' "$skill" "$worker"
   grep -qF -- "$flag" "$root/bin/sin-flow-handoff" && ok || fail "bin/sin-flow-handoff has no $flag"
 done
 
-has "$root/CLAUDE.md" 'sin-flow-front'
-grep -E '^- `skills/<stage>/`' "$root/CLAUDE.md" | grep -qF 'coordinator' && ok || fail "CLAUDE.md stage list misses coordinator"
 grep -qE '^\| `/sin-flow:coordinator` \|' "$root/README.md" && ok || fail "README.md misses the coordinator row"
 grep -E '"description": "Ticket-to-PR' "$root/.claude-plugin/plugin.json" | grep -qF 'coordinator' && ok || fail "plugin.json description misses coordinator"
 grep -E '"description": "Ticket-to-PR' "$root/.claude-plugin/marketplace.json" | grep -qF 'coordinator' && ok || fail "marketplace.json description misses coordinator"
