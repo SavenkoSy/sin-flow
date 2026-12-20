@@ -56,14 +56,14 @@ echo '{"attribution":{"commit":"","pr":"","sessionUrl":false}}' > "$FLOW_HOME/cl
 echo boot > "$FLOW_HOME/cloud/bootstrap.sh"
 printf '#!/usr/bin/env bash\necho "$*" >> "$SEEN/merge"\necho abc1234\n' > "$FLOW_HOME/merge.sh"
 chmod +x "$FLOW_HOME/merge.sh"
-git init -q --bare "$scratch/notes.git"
+git init -q --bare -b main "$scratch/notes.git"
 git -C "$FLOW_HOME" init -q -b main
 git -C "$FLOW_HOME" remote add origin "$scratch/notes.git"
 git -C "$FLOW_HOME" add -A
 git -C "$FLOW_HOME" commit -q -m first
 git -C "$FLOW_HOME" push -q origin main
 
-git init -q --bare "$scratch/product.git"
+git init -q --bare -b main "$scratch/product.git"
 product="$scratch/product"
 git init -q -b feat "$product"
 echo code > "$product/app.txt"

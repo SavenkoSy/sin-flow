@@ -892,7 +892,7 @@ cmd_check() {
       names=$([ -f "$envf" ] && grep -oE '^[A-Z_0-9]*=' "$envf" | tr -d '=' | tr '\n' ' ' || true)
       if [ ! -f "$envf" ]; then
         out '✗' project cloud-trigger "no trigger file for $key" "owner: at claude.ai/code make a scheduled task with this repository, the notes repository and an API trigger. Then write FLOW_FIRE_URL and FLOW_FIRE_TOKEN to $envf and run chmod 600 $envf"
-      elif [ "$(stat -f %Lp "$envf" 2>/dev/null || stat -c %a "$envf" 2>/dev/null)" != 600 ]; then
+      elif [ "$(stat -c %a "$envf" 2>/dev/null || stat -f %Lp "$envf" 2>/dev/null)" != 600 ]; then
         out '✗' project cloud-trigger "$envf is not mode 600" "chmod 600 $envf"
       elif [[ " $names " != *" FLOW_FIRE_URL "* || " $names " != *" FLOW_FIRE_TOKEN "* ]]; then
         out '✗' project cloud-trigger "$envf does not name FLOW_FIRE_URL and FLOW_FIRE_TOKEN" "owner: copy the fire URL and the token of the API trigger into $envf"
