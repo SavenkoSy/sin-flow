@@ -1,6 +1,6 @@
 {
   "name": "sin-flow",
-  "description": "Ticket-to-PR flow for a live codebase: setup, sync, ingest, plan, exec, qa, review and learning stages with their agents, hooks and CLIs.",
+  "description": "Ticket-to-PR flow for a live codebase: setup, sync, ingest, plan, exec, qa, review, learning and coordinator stages with their agents, hooks and CLIs.",
   "author": {
     "name": "SavenkoSy"
   },
@@ -185,6 +185,28 @@
       "title": "Workspace",
       "description": "Where sin-flow-worktree makes the worktree of each stage: git, orca, or a path to your own script. orca also turns on the Stop hook that marks the Orca worktree read.",
       "default": "git"
+    },
+    "coordinator": {
+      "type": "string",
+      "title": "Coordinator",
+      "description": "on: the stage `sin-flow:coordinator` and the worker mode of each stage work. It needs Orca. off: nothing changes.",
+      "options": [
+        "off",
+        "on"
+      ],
+      "default": "off"
+    },
+    "front_max_live": {
+      "type": "number",
+      "title": "Units of a front at one time",
+      "description": "How many units of one front run at one time. 0: no cap.",
+      "default": 3,
+      "min": 0
+    },
+    "codex_model_front": {
+      "type": "string",
+      "title": "Codex model of a front worker",
+      "description": "The Codex model of a Codex worker that the coordinator starts. Empty: the default model of Codex."
     },
     "work_remote": {
       "type": "string",
