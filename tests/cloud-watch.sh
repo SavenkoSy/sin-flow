@@ -133,7 +133,9 @@ stop_hook() {
 }
 stop_hook
 [ -z "$(git -C "$scratch/notes.git" ls-tree -r --name-only cloud/demo/1-1/t1 2>/dev/null || true)" ] && ok || fail "the Stop hook pushed the notes"
+git -C "$scratch/vmnotes" push -q origin HEAD:refs/heads/cloud/demo/1-1/t1-boot
 env -u CLAUDE_CONFIG_DIR -u FLOW_HOME HOME="$vm" CLAUDE_CODE_REMOTE=true CLAUDE_CODE_REMOTE_SESSION_ID=session_1 "$plug/bin/sin-flow-cloud" stop done
+[ -z "$(git -C "$scratch/notes.git" branch --list cloud/demo/1-1/t1-boot)" ] && ok || fail "stop done leaves the boot mark on the notes remote"
 branch_files=$(git -C "$scratch/notes.git" ls-tree -r --name-only cloud/demo/1-1/t1 2>/dev/null || true)
 has "stop done pushes the notes to the notes branch" "$branch_files" "work/demo/1-1/progress.md"
 has "stop done pushes the screenshots" "$branch_files" "work/demo/1-1/screens/a.png"
@@ -287,6 +289,17 @@ out=$(watch_once)
 has "a queued start runs when a slot is free" "$out" "STARTED demo 7-1: session_q1"
 expect "the queued row is open with its session" "open session_q1" "$(state_of 7-1) $(awk -F'\t' '$3 == "7-1" { print $5 }' "$table")"
 
+push_mark() { git -C "$scratch/vmnotes" push -q origin "HEAD:refs/heads/cloud/demo/$1/t1-boot"; }
+minutes_ago() {
+  local epoch=$(( $(date -u +%s) - $1 * 60 - ${2:-0} ))
+  date -u -r "$epoch" +%Y%m%dT%H%M%SZ 2>/dev/null || date -u -d "@$epoch" +%Y%m%dT%H%M%SZ
+}
+old_row() {
+  mkdir -p "$FLOW_HOME/work/demo/$1"
+  printf '%s\tdemo\t%s\texec\t%s\thttps://claude.ai/code/s\t-\ttrigger\tfeat\tcloud/demo/%s/t1\t%s\tcloud/prompts/p.txt\t%s\n' \
+    "$2" "$1" "${4:--}" "$1" "$product" "$3" >> "$table"
+}
+push_mark 8-1
 printf '20200101T000000Z\tdemo\t8-1\texec\tsession_8\thttps://claude.ai/code/s8\t-\ttrigger\tfeat\tcloud/demo/8-1/t1\t%s\tcloud/prompts/p.txt\topen\n' "$product" >> "$table"
 mkdir "$table.lock"
 out=$(watch_once || true)
@@ -297,6 +310,36 @@ out=$(watch_once)
 has "an old row with no result becomes stale" "$out" "STALE demo 8-1"
 expect "the stale row" stale "$(state_of 8-1)"
 [ ! -e "$table.lock" ] && ok || fail "the table lock stays after a pass"
+
+old_row 9-1 "$(minutes_ago 30 1)" open session_9
+out=$(watch_once)
+has "an old row with no notes branch and no mark is blocked" "$out" "BLOCKED demo 9-1"
+expect "the row of a session that ran no bootstrap" blocked "$(state_of 9-1)"
+has "the block says why in progress.md" "$(cat "$FLOW_HOME/work/demo/9-1/progress.md")" "Plan 9-1: blocked: the cloud session ran no bootstrap"
+
+old_row 9-2 "$(minutes_ago 30 2)" open session_9
+push_mark 9-2
+out=$(watch_once)
+expect "an old row with a boot mark stays open" open "$(state_of 9-2)"
+
+row 9-3 exec open
+out=$(watch_once)
+expect "a fresh row with no mark stays open" open "$(state_of 9-3)"
+
+old_row 9-4 "$(minutes_ago 30 4)" open session_9
+git -C "$FLOW_HOME" remote set-url origin "$scratch/missing.git"
+out=$(watch_once)
+git -C "$FLOW_HOME" remote set-url origin "$scratch/notes.git"
+expect "an old row stays open when the notes remote is unreachable" open "$(state_of 9-4)"
+awk -F'\t' -v OFS='\t' 'NR > 1 && $13 == "open" { $13 = "closed" } { print }' "$table" > "$table.tmp" && mv "$table.tmp" "$table"
+
+queued_ts=$(minutes_ago 30 5)
+old_row 9-5 "$queued_ts" queued
+out=$(watch_once)
+has "an old queued row starts" "$out" "STARTED demo 9-5"
+[ -f "$FLOW_HOME/work/demo/9-5/cloud/started-$queued_ts" ] && ok || fail "the pass records no real start of a queued row"
+out=$(watch_once)
+expect "a queued row started a moment ago stays open with no mark" open "$(state_of 9-5)"
 awk -F'\t' -v OFS='\t' 'NR > 1 && $13 ~ /^(open|queued)$/ { $13 = "closed" } { print }' "$table" > "$table.tmp" && mv "$table.tmp" "$table"
 "$cloud" watch
 [ ! -e "$FLOW_HOME/cloud-watch.lock" ] && ok || fail "the watcher keeps its lock after it ends"

@@ -172,6 +172,12 @@ fi
   [ -z "$services" ] || say "services:$services"
 } | tee "$work/cloud/bootstrap.report"
 
+if [ -n "$notes_branch" ]; then
+  git -C "$notes" add -A -- "work/$key/$id/cloud/bootstrap.report" 2>/dev/null
+  git -C "$notes" commit -q -m "cloud bootstrap $key $id" >/dev/null 2>&1
+  git -C "$notes" push -q origin "HEAD:refs/heads/$notes_branch-boot" >/dev/null 2>&1 || say "notes: the boot mark was not pushed"
+fi
+
 say
 say "## Rules of the user. They apply to this session."
 cat "$config"/rules/*.md 2>/dev/null

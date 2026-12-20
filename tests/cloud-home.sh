@@ -137,6 +137,7 @@ has "bootstrap: the service of the profile starts" "$(cat "$scratch/service.call
 has "bootstrap: prints the rules" "$out" "# Rule A: tag each claim"
 has "bootstrap: claude-md mode joins the rules" "$(cat "$vm/CLAUDE.md")" "# Rule A: tag each claim"
 is_file "bootstrap: the report goes to the work folder" "$vm/sin-flow/work/demo/12-3/cloud/bootstrap.report"
+git -C "$FLOW_HOME" cat-file -e refs/heads/cloud/demo/12-3/t1-boot:work/demo/12-3/cloud/bootstrap.report && ok || fail "bootstrap: the boot mark is not on the remote"
 is_file "bootstrap: the model grid of the user" "$scratch/vm/work/notes/models.tsv"
 boot >/dev/null
 expect "bootstrap: a second run joins the rules once" 1 "$(grep -c '^# Rule A: tag each claim$' "$vm/CLAUDE.md")"

@@ -105,6 +105,7 @@ date > "$FLOW_HOME/work/demo/12-3/cloud/done"
 printf 'sin-flow:exec\t%s\tcontinue: old\t\n' "$plan" > "$FLOW_HOME/work/demo/12-3/cloud/next"
 out=$(run --name exec-12-3 --goal 'progress.md has "shipped"' exec "$plan")
 has "the start line" "$out" "started: cloud session session_1 https://claude.ai/code/session_1"
+cmp -s "$root/examples/cloud-bootstrap.sh" "$FLOW_HOME/cloud/bootstrap.sh" && ok || fail "a start copies the current bootstrap.sh into the notes"
 [ ! -e "$FLOW_HOME/work/demo/12-3/cloud/done" ] && [ ! -e "$FLOW_HOME/work/demo/12-3/cloud/next" ] && ok || fail "a start keeps the done or next marker of an earlier session"
 lacks "no local tab line after a cloud start" "$out" "opened:"
 row=$(tail -1 "$FLOW_HOME/cloud-sessions.tsv")
