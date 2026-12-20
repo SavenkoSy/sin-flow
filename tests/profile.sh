@@ -93,6 +93,22 @@ for v in off shadow on; do
   expect_eq "merge.auto $v" "OK p" "$out"
 done
 
+mk p 'size.limit: 20k'
+run sin-flow-profile validate p
+expect_eq "bad size.limit" "FAIL p: size.limit '20k' is not a number of bytes" "$out"
+
+for v in 0 020000 -5 2.5; do
+  mk p "size.limit: $v"
+  run sin-flow-profile validate p
+  expect_eq "bad size.limit $v" "FAIL p: size.limit '$v' is not a number of bytes" "$out"
+done
+
+for v in 1 20000 100000; do
+  mk p "size.limit: $v"
+  run sin-flow-profile validate p
+  expect_eq "size.limit $v" "OK p" "$out"
+done
+
 mk p 'qa.check: on' 'qa.live_wait: 30' 'qa.map: on'
 run sin-flow-profile validate p
 expect_eq "qa keys rc" 0 "$rc"

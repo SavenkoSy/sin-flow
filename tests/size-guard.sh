@@ -1,0 +1,250 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+cases=0
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+
+plugin="$scratch/plugin"
+repo="$scratch/repo"
+elsewhere="$scratch/elsewhere"
+mkdir -p "$plugin/hooks/scripts" "$plugin/bin" "$scratch/home" "$scratch/flow" "$elsewhere" "$scratch/nojq"
+cp "$root/hooks/scripts/size-guard.sh" "$root/hooks/scripts/segments.sh" "$root/hooks/scripts/stage.sh" "$plugin/hooks/scripts/"
+cat > "$plugin/bin/sin-flow-profile" <<'STUB'
+#!/usr/bin/env bash
+if [ "$1" = key ]; then
+  [ "$(basename "$(git rev-parse --show-toplevel 2>/dev/null)")" = repo ] || exit 1
+  echo demo
+  exit 0
+fi
+[ "$1" = demo ] && [ "$2" = get ] || exit 1
+case "$3" in
+  size.limit) [ -z "${SIZE_LIMIT:-}" ] || echo "$SIZE_LIMIT" ;;
+  size.skip) [ -z "${SIZE_SKIP:-}" ] || echo "$SIZE_SKIP" ;;
+esac
+STUB
+chmod +x "$plugin/bin/sin-flow-profile"
+export SIZE_LIMIT=20000 SIZE_SKIP=""
+
+fresh() {
+  rm -rf "$repo"
+  mkdir -p "$repo"
+  git -C "$repo" init -q -b main
+  echo base > "$repo/base.txt"
+  git -C "$repo" add base.txt
+  git -C "$repo" commit -q -m base
+}
+
+mkfile() {
+  mkdir -p "$(dirname "$repo/$1")"
+  head -c "$2" /dev/zero | tr '\0' a > "$repo/$1"
+}
+
+stage() { git -C "$repo" add -A; }
+
+feed() {
+  (cd "$repo" && HOME="$scratch/home" FLOW_HOME="$scratch/flow" CLAUDE_PLUGIN_ROOT="$plugin" bash "$plugin/hooks/scripts/size-guard.sh")
+}
+
+run() {
+  local cwd=$1 command=$2
+  jq -cn --arg c "$cwd" --arg k "$command" \
+    '{session_id: "s1", tool_name: "Bash", cwd: $c, tool_input: {command: $k}}' | feed
+}
+
+run_as() {
+  local tool=$1 agent=$2
+  jq -cn --arg c "$repo" --arg t "$tool" --arg a "$agent" \
+    '{session_id: "s1", tool_name: $t, agent_type: $a, cwd: $c, tool_input: {command: "git commit -m x"}}' | feed
+}
+
+reason_of() { jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$1"; }
+
+eq() {
+  cases=$((cases + 1))
+  [ "$2" = "$3" ] || fail "$1: want [$2], got [$3]"
+}
+
+lacks() {
+  cases=$((cases + 1))
+  case "$3" in *"$2"*) fail "$1: unwanted substring [$2] in [$3]" ;; esac
+}
+
+denied() {
+  cases=$((cases + 1))
+  jq -e '.hookSpecificOutput.permissionDecision == "deny"' <<<"$2" >/dev/null 2>&1 || fail "$1: no deny ($2)"
+}
+
+allowed() {
+  cases=$((cases + 1))
+  [ -z "$2" ] || fail "$1: want no output, got $2"
+}
+
+names() {
+  cases=$((cases + 1))
+  case "$3" in *"$2"*) ;; *) fail "$1: want substring [$2], got [$3]" ;; esac
+}
+
+fresh; mkfile big.md 25000; stage
+allowed "no size.limit" "$(SIZE_LIMIT= run "$repo" 'git commit -m x')"
+
+fresh; mkfile big.md 20001; stage
+out=$(run "$repo" 'git commit -m x')
+denied "a 20001-byte file" "$out"
+reason=$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$out")
+names "reason names the path and size" "big.md: 20001 bytes" "$reason"
+names "reason names the fix" "Split" "$reason"
+names "reason header, one file" "File size check: 1 staged file is above 20000 bytes (about 5000 tokens). A model reads a smaller file better." "$reason"
+names "reason splits the file" "Split each file into smaller files, each below 20000 bytes." "$reason"
+names "reason routes a role that cannot edit" "If your role does not let you edit this file, return STATUS: blocked with this text." "$reason"
+names "reason routes a file no agent writes" "If no agent writes this file (generated code, a lockfile, captured data), return STATUS: blocked and say so." "$reason"
+names "reason names size.skip" "size.skip of the flow profile" "$reason"
+reason=$(reason_of "$(SIZE_LIMIT=1000 run "$repo" 'git commit -m x')")
+names "reason tokens follow the limit" "above 1000 bytes (about 250 tokens)" "$reason"
+
+fresh; mkfile one.md 20001; mkfile two.md 32886; stage
+reason=$(reason_of "$(run "$repo" 'git commit -m x')")
+names "reason header, two files" "File size check: 2 staged files are above 20000 bytes (about 5000 tokens)." "$reason"
+names "reason lists the first file" "- one.md: 20001 bytes" "$reason"
+names "reason lists the second file" "- two.md: 32886 bytes" "$reason"
+
+fresh; mkfile edge.md 20000; stage
+allowed "a file of exactly the limit" "$(run "$repo" 'git commit -m x')"
+
+fresh; mkfile big.md 20001; stage; git -C "$repo" commit -q -m old
+mkfile big.md 20002; stage
+denied "a changed file that was large in HEAD" "$(run "$repo" 'git commit -m x')"
+
+fresh; head -c 25000 /dev/zero > "$repo/blob.dat"; stage
+allowed "a binary file" "$(run "$repo" 'git commit -m x')"
+
+fresh; echo x > "$repo/Gemfile.lock"; git -C "$repo" add Gemfile.lock; git -C "$repo" commit -q -m lock
+mkfile sub/package-lock.json 25000; mkfile sub/yarn.lock 25000; stage
+allowed "a lockfile by base name" "$(run "$repo" 'git commit -m x')"
+
+fresh; mkfile drizzle/meta/0001_snapshot.json 25000; stage
+allowed "a default glob with a slash" "$(run "$repo" 'git commit -m x')"
+
+fresh; mkfile fixtures/a/b.data.json 25000; stage
+denied "a data file with no size.skip" "$(run "$repo" 'git commit -m x')"
+allowed "size.skip" "$(SIZE_SKIP='"fixtures/*.data.json"' run "$repo" 'git commit -m x')"
+
+fresh; mkfile big.md 25000; stage
+allowed "a limit that is no number" "$(SIZE_LIMIT=20k run "$repo" 'git commit -m x')"
+
+denied "cd into the repo" "$(run "$elsewhere" "cd $repo && git commit -m x")"
+denied "git -C the repo" "$(run "$elsewhere" "git -C $repo commit -m x")"
+allowed "no repo at the cwd" "$(run "$elsewhere" 'git commit -m x')"
+denied "a relative cd" "$(run "$scratch" 'cd repo && git commit -m x')"
+denied "a relative git -C" "$(run "$scratch" 'git -C repo commit -m x')"
+denied "a chain of two cd" "$(run "$scratch" 'cd elsewhere && cd ../repo && git commit -m x')"
+denied "a chain of an absolute cd and a relative cd" "$(run "$elsewhere" "cd $scratch && cd repo && git commit -m x")"
+allowed "a chain of two cd that leaves the repo" "$(run "$scratch" 'cd repo && cd ../elsewhere && git commit -m x')"
+denied "git -C after an absolute cd" "$(run "$elsewhere" "cd $scratch && git -C repo commit -m x")"
+denied "a double-quoted cd dir" "$(run "$elsewhere" "cd \"$repo\" && git commit -m x")"
+denied "a single-quoted cd dir" "$(run "$elsewhere" "cd '$repo' && git commit -m x")"
+denied "a double-quoted git -C dir" "$(run "$elsewhere" "git -C \"$repo\" commit -m x")"
+denied "a single-quoted git -C dir" "$(run "$elsewhere" "git -C '$repo' commit -m x")"
+
+fresh; mkfile big.md 100; stage; git -C "$repo" commit -q -m tracked
+mkfile big.md 25000
+denied "commit -a with a tracked change" "$(run "$repo" 'git commit -am x')"
+denied "commit --all" "$(run "$repo" 'git commit --all -m x')"
+allowed "commit with no -a and nothing staged" "$(run "$repo" 'git commit -m x')"
+denied "a bare -a" "$(run "$repo" 'git commit -a -m x')"
+allowed "-a after -m is the message" "$(run "$repo" 'git commit -m -a')"
+allowed "-a after -F is not read" "$(run "$repo" 'git commit -F msg.txt -a')"
+
+fresh; mkfile edge.md 100; stage; git -C "$repo" commit -q -m tracked
+mkfile edge.md 20000
+allowed "commit -a with a tracked change of exactly the limit" "$(run "$repo" 'git commit -am x')"
+mkfile edge.md 20001
+reason=$(reason_of "$(run "$repo" 'git commit -am x')")
+names "commit -a with a tracked change above the limit" "edge.md: 20001 bytes" "$reason"
+
+fresh; printf aaaaaaaaaa > "$repo/blob.dat"; stage; git -C "$repo" commit -q -m tracked
+head -c 25000 /dev/zero > "$repo/blob.dat"
+allowed "commit -a with a tracked binary change" "$(run "$repo" 'git commit -am x')"
+
+fresh; mkfile big.md 100; stage; git -C "$repo" commit -q -m tracked
+mkfile big.md 25000; stage; mkfile big.md 26000
+reason=$(reason_of "$(run "$repo" 'git commit -am x')")
+names "a file both staged and changed is named once, by the work tree size" "File size check: 1 staged file is above 20000 bytes" "$reason"
+names "a file both staged and changed has the work tree size" "- big.md: 26000 bytes" "$reason"
+lacks "a file both staged and changed has no second row" "25000" "$reason"
+
+fresh; mkfile big.md 25000; stage
+allowed "a heredoc body that holds git commit" "$(run "$repo" $'cat <<\'EOF\'\ngit commit -m x\nEOF')"
+denied "a heredoc commit message" "$(run "$repo" $'git commit -F - <<\'EOF\'\nmessage\nEOF')"
+denied "a cd line in a heredoc body does not move the commit" "$(run "$repo" "cat <<'EOF'"$'\n'"cd $elsewhere"$'\n'"EOF"$'\n''git commit -m x')"
+
+allowed "git status" "$(run "$repo" 'git status')"
+fresh
+allowed "a commit with nothing staged" "$(run "$repo" 'git commit -m x')"
+mkfile big.md 25000; stage; git -C "$repo" commit -q -m big
+git -C "$repo" rm -q big.md
+allowed "a staged deletion of a large file" "$(run "$repo" 'git commit -m x')"
+
+fresh; mkfile "dir/my file.md" 20001; stage
+out=$(run "$repo" 'git commit -m x')
+denied "a path with a space" "$out"
+names "a path with a space is named" "dir/my file.md: 20001 bytes" "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$out")"
+
+fresh; special=$'dir/caf\xc3\xa9 "q".md'; mkfile "$special" 20001; stage
+out=$(run "$repo" 'git commit -m x')
+denied "a non-ASCII path with a quote" "$out"
+names "a non-ASCII path with a quote is named" "$special: 20001 bytes" "$(reason_of "$out")"
+
+fresh; mkfile big.md 20001; stage
+rm -f "$scratch/flow/hook-log.tsv"
+run "$repo" 'git commit -m x' >/dev/null
+eq "hook log header" $'time\tsid\tstage\trule\tmode\tagent_type\ttool\tdetail' "$(sed -n 1p "$scratch/flow/hook-log.tsv")"
+IFS=$'\t' read -r time sid stage_cell rule mode agent tool detail <<<"$(sed -n 2p "$scratch/flow/hook-log.tsv")"
+cases=$((cases + 1))
+[[ $time =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || fail "hook log time: got [$time]"
+eq "hook log sid" s1 "$sid"
+eq "hook log stage with no stage cache" - "$stage_cell"
+eq "hook log rule" size "$rule"
+eq "hook log mode" block "$mode"
+eq "hook log agent_type with none" - "$agent"
+eq "hook log tool" Bash "$tool"
+eq "hook log detail" big.md "$detail"
+
+mkfile two.md 20001; stage
+mkdir -p "$scratch/home/.claude/state/sessions"
+echo "exec 7 sin-flow:exec" > "$scratch/home/.claude/state/sessions/s1.flow-stage"
+run_as Bash sin-flow:shipper >/dev/null
+rm -f "$scratch/home/.claude/state/sessions/s1.flow-stage"
+IFS=$'\t' read -r time sid stage_cell rule mode agent tool detail <<<"$(sed -n 3p "$scratch/flow/hook-log.tsv")"
+eq "hook log stage from the stage cache" exec "$stage_cell"
+eq "hook log agent_type" sin-flow:shipper "$agent"
+eq "hook log detail joins the paths" "big.md, two.md" "$detail"
+eq "hook log has one row for each deny" 3 "$(wc -l < "$scratch/flow/hook-log.tsv" | tr -d ' ')"
+
+allowed "a tool that is not Bash" "$(run_as Edit "")"
+denied "an empty size.skip denies a file that no glob skips" "$(SIZE_SKIP= run_as Bash "")"
+
+fresh; mkfile big.md 25000; stage
+nojq_err="$scratch/nojq.err"
+nojq_out=$(jq -cn --arg c "$repo" '{session_id: "s1", tool_name: "Bash", cwd: $c, tool_input: {command: "git commit -m x"}}' \
+  | env PATH="$scratch/nojq" CLAUDE_PLUGIN_ROOT="$plugin" "$(command -v bash)" "$plugin/hooks/scripts/size-guard.sh" 2>"$nojq_err")
+allowed "jq is not on PATH" "$nojq_out"
+eq "jq is not on PATH: no command runs and nothing is printed to stderr" "" "$(cat "$nojq_err")"
+
+hooks_json="$root/hooks/hooks.json"
+cases=$((cases + 1))
+jq -e '
+  (.hooks.PreToolUse | map(.hooks[0].command)) as $c
+  | ($c | map(test("/rule-guard.sh")) | index(true)) as $r
+  | ($c | map(test("/size-guard.sh")) | index(true)) as $s
+  | $s != null and $s == $r + 1
+    and .hooks.PreToolUse[$s].matcher == "Bash"
+    and .hooks.PreToolUse[$s].hooks[0].type == "command"
+    and .hooks.PreToolUse[$s].hooks[0].timeout == 15
+    and .hooks.PreToolUse[$s].hooks[0].command == "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/size-guard.sh\""' "$hooks_json" >/dev/null || fail "hooks.json: the size-guard item is not right after rule-guard with matcher Bash and timeout 15"
+
+echo "ok: $cases cases"
