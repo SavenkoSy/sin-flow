@@ -16,9 +16,16 @@ text=$(jq -r '.tool_input.command // empty' <<<"$input" 2>/dev/null | heredoc_fr
 [ -n "$text" ] || exit 0
 
 default_skips='package-lock.json pnpm-lock.yaml *.lock *.generated.* *.min.js *.min.css *.snap db/schema.rb drizzle/meta/* */drizzle/meta/* vendor/* dist/*'
-commit_re='^git( +-C +([^ ]+))? +commit( |$)'
-cd_re='^cd +([^ ]+)$'
+qv=$'"[^"]*"|\'[^\']*\'|[^ ]+'
+cd_re="^cd +($qv)\$"
+gdir_re="^-C +($qv) +"
+gconf_re="^-c +($qv) +"
+env_re=$'^[A-Za-z_][A-Za-z0-9_]*=("[^"]*"|\'[^\']*\'|[^ ]*) +'
+tok_re="^ *($qv)"
 sep=$'\001'
+toks=()
+add_dirs=()
+add_segs=()
 
 unquote() {
   local v=$1
@@ -28,9 +35,70 @@ unquote() {
 
 resolve() {
   case "$2" in
+    *'$'*) printf '%s' "$1" ;;
+    '~'|'~/'*) printf '%s%s' "${HOME:-}" "${2#\~}" ;;
     /*) printf '%s' "$2" ;;
     *) printf '%s/%s' "$1" "$2" ;;
   esac
+}
+
+tokenize() {
+  local s=$1
+  toks=()
+  while [[ $s =~ $tok_re ]]; do
+    toks+=("$(unquote "${BASH_REMATCH[1]}")")
+    s=${s#"${BASH_REMATCH[0]}"}
+  done
+}
+
+parse_git() {
+  local s=$1
+  gsub="" grest="" gdir=$dir
+  [[ $s =~ ^git\ + ]] || return 1
+  s=${s#"${BASH_REMATCH[0]}"}
+  while :; do
+    if [[ $s =~ $gdir_re ]]; then
+      gdir=$(resolve "$gdir" "$(unquote "${BASH_REMATCH[1]}")")
+    elif [[ ! $s =~ $gconf_re ]]; then
+      break
+    fi
+    s=${s#"${BASH_REMATCH[0]}"}
+  done
+  [[ $s =~ ^(commit|add)(\ +(.*))?$ ]] || return 1
+  gsub=${BASH_REMATCH[1]}
+  grest=${BASH_REMATCH[3]}
+}
+
+parse_commit() {
+  local scanning=1 skip="" dd="" i c tok
+  all=""
+  paths=()
+  tokenize "$1"
+  for ((i = 0; i < ${#toks[@]}; i++)); do
+    tok=${toks[i]}
+    if [ -n "$skip" ]; then skip=""; continue; fi
+    if [ -n "$dd" ]; then paths+=("$tok"); continue; fi
+    case "$tok" in
+      --) dd=1 ;;
+      --all) [ -z "$scanning" ] || all=1 ;;
+      -m|-F) scanning=""; skip=1 ;;
+      -c|-C|-t|--message|--file|--author|--date|--template|--cleanup|--reuse-message|--reedit-message|--fixup|--squash) skip=1 ;;
+      --*) ;;
+      -?*)
+        for ((c = 1; c < ${#tok}; c++)); do
+          case "${tok:c:1}" in
+            a) [ -z "$scanning" ] || all=1 ;;
+            m|F|c|C|t) [ $((c + 1)) -lt ${#tok} ] || skip=1; break ;;
+            u) break ;;
+          esac
+        done ;;
+      *) paths+=("$tok") ;;
+    esac
+  done
+}
+
+is_binary() {
+  [ "$(head -c 8000 "$1" | wc -c)" != "$(head -c 8000 "$1" | LC_ALL=C tr -d '\000' | wc -c)" ]
 }
 
 skipped() {
@@ -46,28 +114,77 @@ skipped() {
 
 scan() {
   local mode=$1 flag="" rec path size binaries=""
-  [ "$mode" = work ] || flag=--cached
-  while IFS= read -r -d '' rec; do
-    case "$rec" in
-      -$'\t'-$'\t'*) binaries+="$sep${rec#-$'\t'-$'\t'}$sep" ;;
-    esac
-  done < <(git -C "$cdir" diff $flag --numstat --no-renames -z 2>/dev/null)
+  shift
+  [ "$mode" != cached ] || flag=--cached
+  if [ "$mode" != new ]; then
+    while IFS= read -r -d '' rec; do
+      case "$rec" in
+        -$'\t'-$'\t'*) binaries+="$sep${rec#-$'\t'-$'\t'}$sep" ;;
+      esac
+    done < <(git -C "$cdir" diff $flag --numstat --no-renames -z "$@" 2>/dev/null)
+  fi
+  if [ "$mode" = work ]; then
+    while IFS= read -r -d '' path; do
+      seen+="$sep$path$sep"
+    done < <(git -C "$cdir" diff --name-only --diff-filter=D --no-renames -z "$@" 2>/dev/null)
+  fi
   while IFS= read -r -d '' path; do
     [[ $seen == *"$sep$path$sep"* ]] && continue
     seen+="$sep$path$sep"
     [[ $binaries == *"$sep$path$sep"* ]] && continue
     skipped "$path" && continue
-    if [ "$mode" = work ]; then
+    if [ "$mode" = cached ]; then
+      size=$(git -C "$cdir" cat-file -s ":$path" 2>/dev/null) || continue
+    else
+      [ -f "$top/$path" ] && [ ! -L "$top/$path" ] || continue
+      [ "$mode" != new ] || ! is_binary "$top/$path" || continue
       size=$(wc -c < "$top/$path" 2>/dev/null) || continue
       size=${size##* }
-    else
-      size=$(git -C "$cdir" cat-file -s ":$path" 2>/dev/null) || continue
     fi
     [ "$size" -gt "$limit" ] 2>/dev/null || continue
     count=$((count + 1))
     names="${names:+$names, }$path"
     lines+=$'\n'"- $path: $size bytes"
-  done < <(git -C "$cdir" diff $flag --name-only --diff-filter=ACMR --no-renames -z 2>/dev/null)
+  done < <(if [ "$mode" = new ]; then
+    git -C "$cdir" ls-files -z --others --exclude-standard --full-name "$@" 2>/dev/null
+  else
+    git -C "$cdir" diff $flag --name-only --diff-filter=ACMR --no-renames -z "$@" 2>/dev/null
+  fi)
+}
+
+scan_add() {
+  local saved=$cdir adir=$1 whole="" upd="" unread="" dd="" i c tok apaths spec
+  apaths=()
+  spec=()
+  [ -d "$adir" ] || return 0
+  [ "$(git -C "$adir" rev-parse --show-toplevel 2>/dev/null)" = "$top" ] || return 0
+  tokenize "$2"
+  for ((i = 0; i < ${#toks[@]}; i++)); do
+    tok=${toks[i]}
+    if [ -n "$dd" ]; then apaths+=("$tok"); continue; fi
+    case "$tok" in
+      --) dd=1 ;;
+      --all) whole=1 ;;
+      --update) upd=1 ;;
+      --pathspec-from-file|--pathspec-from-file=*) unread=1 ;;
+      --*) ;;
+      -?*)
+        for ((c = 1; c < ${#tok}; c++)); do
+          case "${tok:c:1}" in
+            A) whole=1 ;;
+            u) upd=1 ;;
+          esac
+        done ;;
+      *) apaths+=("$tok") ;;
+    esac
+  done
+  [ -z "$unread" ] || { apaths=(); whole=1; }
+  [ -n "$whole$upd" ] || [ ${#apaths[@]} -gt 0 ] || return 0
+  [ ${#apaths[@]} -eq 0 ] || spec=(-- "${apaths[@]}")
+  cdir=$adir
+  scan work ${spec[@]+"${spec[@]}"}
+  [ -n "$upd" ] || scan new ${spec[@]+"${spec[@]}"}
+  cdir=$saved
 }
 
 deny() {
@@ -79,7 +196,7 @@ deny() {
   {
     [ -z "$header" ] || printf 'time\tsid\tstage\trule\tmode\tagent_type\ttool\tdetail\n'
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${sid:--}" "$stage" size block "${agent_type:--}" "$tool" "$(printf '%s' "$names" | tr '\t\n\r' '   ')"
-  } >> "$log" 2>/dev/null
+  } 2>/dev/null >> "$log"
   [ "$count" -ne 1 ] || { noun=file; verb=is; }
   IFS= read -r -d '' advice <<EOF
 Split each file into smaller files, each below $limit bytes. Keep the behaviour the same.
@@ -96,32 +213,50 @@ EOF
 }
 
 dir=$cwd
+stack="" pop=0
 while IFS= read -r -u 3 seg; do
+  while [ "$pop" -gt 0 ]; do
+    pop=$((pop - 1))
+    [ -n "$stack" ] || continue
+    stack=${stack%"$sep"}
+    dir=${stack##*"$sep"}
+    stack=${stack%"$dir"}
+  done
+  while [[ $seg == " "* || $seg == "("* ]]; do
+    [[ $seg != "("* ]] || stack+="$dir$sep"
+    seg=${seg#?}
+  done
+  while [[ $seg == *")" && $seg != *'$('* ]]; do seg=${seg%?}; pop=$((pop + 1)); done
+  while [[ $seg =~ $env_re ]]; do seg=${seg#"${BASH_REMATCH[0]}"}; done
   if [[ $seg =~ $cd_re ]]; then
     dir=$(resolve "$dir" "$(unquote "${BASH_REMATCH[1]}")")
     continue
   fi
-  [[ $seg =~ $commit_re ]] || continue
-  cdir=$dir
-  [ -z "${BASH_REMATCH[2]}" ] || cdir=$(resolve "$dir" "$(unquote "${BASH_REMATCH[2]}")")
+  parse_git "$seg" || continue
+  if [ "$gsub" = add ]; then
+    add_dirs+=("$gdir")
+    add_segs+=("$grest")
+    continue
+  fi
+  cdir=$gdir
   [ -d "$cdir" ] || continue
   key=$(cd "$cdir" && "$profile" key 2>/dev/null) || continue
   [ -n "$key" ] || continue
-  limit=$("$profile" "$key" get size.limit 2>/dev/null)
+  limit=$(cd "$cdir" && "$profile" "$key" get size.limit 2>/dev/null)
   [[ $limit =~ ^[1-9][0-9]*$ ]] || continue
-  extra=$("$profile" "$key" get size.skip 2>/dev/null)
+  extra=$(cd "$cdir" && "$profile" "$key" get size.skip 2>/dev/null)
   skips="$default_skips $(unquote "$extra")"
   top=$(git -C "$cdir" rev-parse --show-toplevel 2>/dev/null) || continue
-  all=""
-  for word in $seg; do
-    case "$word" in
-      -m|-F) break ;;
-      --all) all=1 ;;
-      -[A-Za-z]*) [[ $word =~ ^-[A-Za-z]*a[A-Za-z]*$ ]] && all=1 ;;
-    esac
-  done
+  parse_commit "$grest"
   count=0 names="" lines="" seen=""
-  [ -z "$all" ] || scan work
+  for ((n = 0; n < ${#add_segs[@]}; n++)); do
+    scan_add "${add_dirs[n]}" "${add_segs[n]}"
+  done
+  if [ -n "$all" ]; then
+    scan work
+  elif [ ${#paths[@]} -gt 0 ]; then
+    scan work -- "${paths[@]}"
+  fi
   scan cached
   [ "$count" -eq 0 ] || deny
 done 3< <(segments_of <<<"$text")

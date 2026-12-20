@@ -22,6 +22,7 @@ if [ "$1" = key ]; then
   exit 0
 fi
 [ "$1" = demo ] && [ "$2" = get ] || exit 1
+[ -z "${KEYS_NEED_REPO:-}" ] || [ "$(basename "$(git rev-parse --show-toplevel 2>/dev/null)")" = repo ] || exit 0
 case "$3" in
   size.limit) [ -z "${SIZE_LIMIT:-}" ] || echo "$SIZE_LIMIT" ;;
   size.skip) [ -z "${SIZE_SKIP:-}" ] || echo "$SIZE_SKIP" ;;
@@ -47,7 +48,7 @@ mkfile() {
 stage() { git -C "$repo" add -A; }
 
 feed() {
-  (cd "$repo" && HOME="$scratch/home" FLOW_HOME="$scratch/flow" CLAUDE_PLUGIN_ROOT="$plugin" bash "$plugin/hooks/scripts/size-guard.sh")
+  (cd "${FEED_DIR:-$repo}" && HOME="$scratch/home" FLOW_HOME="${FLOW_HOME_TEST:-$scratch/flow}" CLAUDE_PLUGIN_ROOT="$plugin" bash "$plugin/hooks/scripts/size-guard.sh")
 }
 
 run() {
@@ -176,6 +177,84 @@ reason=$(reason_of "$(run "$repo" 'git commit -am x')")
 names "a file both staged and changed is named once, by the work tree size" "File size check: 1 staged file is above 20000 bytes" "$reason"
 names "a file both staged and changed has the work tree size" "- big.md: 26000 bytes" "$reason"
 lacks "a file both staged and changed has no second row" "25000" "$reason"
+
+mkdir -p "$scratch/sp ace"
+ln -sfn "$repo" "$scratch/home/repo"
+ln -sfn "$repo" "$scratch/sp ace/repo"
+
+fresh; mkfile big.md 25000; stage
+denied "cd with a ~ dir" "$(run "$elsewhere" 'cd ~/repo && git commit -m x')"
+denied "git -C with a ~ dir" "$(run "$elsewhere" 'git -C ~/repo commit -m x')"
+denied "git -C with a variable dir uses the current directory" "$(run "$repo" 'git -C "$WT" commit -m x')"
+denied "cd with a variable dir uses the current directory" "$(run "$repo" 'cd "$WT" && git commit -m x')"
+denied "git -C with a quoted dir that has a space" "$(run "$elsewhere" "git -C \"$scratch/sp ace/repo\" commit -m x")"
+denied "cd with a quoted dir that has a space" "$(run "$elsewhere" "cd \"$scratch/sp ace/repo\" && git commit -m x")"
+denied "git -c before commit" "$(run "$repo" 'git -c k=v commit -m x')"
+denied "git -c then git -C" "$(run "$elsewhere" "git -c k=v -C $repo commit -m x")"
+denied "an env word before git" "$(run "$repo" 'GIT_X=1 git commit -m x')"
+denied "a cd in a subshell" "$(run "$elsewhere" "(cd $repo && git commit -m x)")"
+denied "a cd in a subshell does not leave it" "$(run "$repo" "(cd $elsewhere && true) ; git commit -m x")"
+denied "a lone cd in a subshell does not leave it" "$(run "$repo" "(cd $elsewhere) ; git commit -m x")"
+denied "a commit in a subshell with no cd" "$(run "$repo" '(git commit -m x)')"
+
+denied "size.limit is read in the commit dir for git -C" "$(FEED_DIR="$elsewhere" KEYS_NEED_REPO=1 run "$elsewhere" "git -C $repo commit -m x")"
+denied "size.limit is read in the commit dir for cd" "$(FEED_DIR="$elsewhere" KEYS_NEED_REPO=1 run "$elsewhere" "cd $repo && git commit -m x")"
+fresh; mkfile fixtures/a/b.data.json 25000; stage
+allowed "size.skip is read in the commit dir" "$(FEED_DIR="$elsewhere" KEYS_NEED_REPO=1 SIZE_SKIP='"fixtures/*.data.json"' run "$elsewhere" "git -C $repo commit -m x")"
+
+fresh; mkfile big.md 25000; stage
+out=$(FLOW_HOME_TEST="$scratch/missing" run "$repo" 'git commit -m x' 2>"$scratch/missing.err")
+denied "a deny when the flow folder does not exist" "$out"
+eq "a deny when the flow folder does not exist prints nothing to stderr" "" "$(cat "$scratch/missing.err")"
+
+fresh; mkfile big.md 100; mkfile other.md 100; stage; git -C "$repo" commit -q -m tracked
+mkfile big.md 25000
+denied "commit with a path of a changed file" "$(run "$repo" 'git commit -m x big.md')"
+denied "commit -o with a path" "$(run "$repo" 'git commit -o big.md -m x')"
+denied "commit --only with a path" "$(run "$repo" 'git commit --only big.md -m x')"
+denied "commit with a path after --" "$(run "$repo" 'git commit -m x -- big.md')"
+allowed "commit with a path of another file" "$(run "$repo" 'git commit -m x other.md')"
+allowed "commit with a message that names the changed file" "$(run "$repo" 'git commit -m "update big.md"')"
+allowed "-uall is a value, not -a" "$(run "$repo" 'git commit -uall -m x')"
+allowed "-m with an attached message that holds an a" "$(run "$repo" 'git commit -mdata')"
+denied "-a in a group before the message flag" "$(run "$repo" 'git commit -avm x')"
+denied "git add -u before the commit" "$(run "$repo" 'git add -u && git commit -m x')"
+
+fresh; mkfile big.md 25000
+reason=$(reason_of "$(run "$repo" 'git add big.md && git commit -m x')")
+names "git add of a new file before the commit" "- big.md: 25000 bytes" "$reason"
+denied "git add -A before the commit" "$(run "$repo" 'git add -A && git commit -m x')"
+denied "git add . before the commit" "$(run "$repo" 'git add . && git commit -m x')"
+denied "git add with --pathspec-from-file before the commit" "$(run "$repo" 'git add --pathspec-from-file=- && git commit -m x')"
+denied "git -C add before git -C commit" "$(run "$elsewhere" "git -C $repo add big.md && git -C $repo commit -m x")"
+allowed "git add of another file before the commit" "$(run "$repo" 'git add base.txt && git commit -m x')"
+allowed "git add after the commit" "$(run "$repo" 'git commit -m x && git add big.md')"
+allowed "git add -u skips a new file" "$(run "$repo" 'git add -u && git commit -m x')"
+fresh; mkfile sub/big.md 25000
+denied "git add of a folder" "$(run "$repo" 'git add sub && git commit -m x')"
+fresh; mkfile package-lock.json 25000
+allowed "git add of a file that a default glob skips" "$(run "$repo" 'git add package-lock.json && git commit -m x')"
+fresh; head -c 25000 /dev/zero > "$repo/blob.dat"
+allowed "git add of a binary file" "$(run "$repo" 'git add blob.dat && git commit -m x')"
+
+fresh; mkfile big.md 100; stage; git -C "$repo" commit -q -m tracked
+mkfile big.md 25000; stage; rm -f "$repo/big.md"
+allowed "commit -a that deletes a file with a large staged version" "$(run "$repo" 'git commit -am x')"
+reason=$(reason_of "$(run "$repo" 'git commit -m x')")
+names "a plain commit measures the staged version of a deleted file" "- big.md: 25000 bytes" "$reason"
+
+fresh; echo hi > "$repo/small.txt"; ln -s small.txt "$repo/link"; stage; git -C "$repo" commit -q -m tracked
+mkfile huge.md 25000; ln -sf huge.md "$repo/link"
+allowed "commit -a with a changed symlink whose target is large" "$(run "$repo" 'git commit -am x')"
+
+for glob_file in pnpm-lock.yaml a.generated.ts a.min.js a.min.css a.snap db/schema.rb pkg/drizzle/meta/x.json vendor/x.js dist/app.js; do
+  fresh; mkfile "$glob_file" 25000; stage
+  allowed "default skip $glob_file" "$(run "$repo" 'git commit -m x')"
+done
+
+fresh; mkfile big.md 25000; stage; mkfile big.md 100
+reason=$(reason_of "$(run "$repo" 'git commit -m x')")
+names "a plain commit measures the staged version" "- big.md: 25000 bytes" "$reason"
 
 fresh; mkfile big.md 25000; stage
 allowed "a heredoc body that holds git commit" "$(run "$repo" $'cat <<\'EOF\'\ngit commit -m x\nEOF')"
