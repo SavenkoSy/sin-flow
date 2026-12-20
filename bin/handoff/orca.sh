@@ -16,7 +16,7 @@ while IFS= read -r id; do
   [ -n "$id" ] || continue
   cmd=(orca terminal create --worktree "id:$id" --title "$FLOW_NAME" --command "$command" --json)
   if [ "${1:-}" = --probe ]; then printf '%q ' "${cmd[@]}"; echo; exit 0; fi
-  "${cmd[@]}" > /dev/null 2>&1 && exit 0
+  out=$("${cmd[@]}" 2>/dev/null) && { [ -z "${FLOW_FRONT_OPEN:-}" ] || jq -r '"handle: " + (.result.terminal.handle // "")' <<<"$out"; exit 0; }
 done <<< "$rows"
 echo "Orca shows no workspace for $FLOW_CWD and this terminal is not in a shown one: add the folder as a workspace in Orca, then hand off again" >&2
 exit 3

@@ -50,7 +50,7 @@ mkdir -p "$(dirname "$launched")"
 touch "$launched"
 printf '%s\t%s\t%s undigested, %s open inbox rows\tlaunching\n' "$(date -u +%FT%TZ)" "$sid" "$count" "$open" >> "$learning/launch.log"
 (
-  out=$("${CLAUDE_PLUGIN_ROOT}/bin/sin-flow-handoff" --cwd "$cwd" --name learning sin-flow:learning "$target" all 2>&1)
+  out=$(env -u FLOW_FRONT -u FLOW_UNIT -u FLOW_FRONT_STAGE "${CLAUDE_PLUGIN_ROOT}/bin/sin-flow-handoff" --cwd "$cwd" --name learning sin-flow:learning "$target" all 2>&1)
   rc=$?
   [ "$rc" -eq 0 ] || rm -f "$launched"
   printf '%s\t%s\trc=%s\t%s\n' "$(date -u +%FT%TZ)" "$sid" "$rc" "$(printf '%s' "$out" | tr -s '\t\n' '  ')" >> "$learning/launch.log"
