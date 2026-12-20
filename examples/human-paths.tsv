@@ -24,6 +24,9 @@ human	data	prisma/*
 human	data	*backfill*
 human	data	*seeds*
 human	secrets	.env*
+template	secrets	.env.example
+template	secrets	.env.sample
+template	secrets	.env.template
 human	secrets	*secret*
 human	secrets	*credential*
 human	secrets	*.pem

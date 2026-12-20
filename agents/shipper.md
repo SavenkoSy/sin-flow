@@ -64,6 +64,7 @@ for k in merge after_review branch_prefix; do printf '%s: %s\n' "$k" "$(sin-flow
   Before `git commit` and `sin-flow-gh pr create`, pipe each text through
   `jq -Rse 'test("\\p{Cyrillic}") | not'`; non-zero → translate, and say so in a `NOTE`.
 - Never stage secrets, `.env*` files or credentials.
+- When the permission check denies a call, do not send the same call again. Change the call, or return `STATUS: blocked` with the denied command in a `NOTE`.
 - Report in the return block only; free text goes in `NOTE:` lines.
 
 ## L1 guard — agent notes never enter the repo
