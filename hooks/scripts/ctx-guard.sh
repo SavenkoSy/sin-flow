@@ -78,6 +78,7 @@ case "$skill" in
   sin-flow:sync) rule="follow the skill's CTX GUARD rule: finish the in-flight dispatch; a batch already taken gets its hand-off to sin-flow:plan now; otherwise tell the user in one line that the talk continues in a new /sin-flow:sync <key> session, then stop." ;;
   sin-flow:review) rule="follow the skill's CTX GUARD rule: finish the step in flight and its chat (the review file is the trail), then tell the user in one line that the next /sin-flow:review command belongs in a new session, then stop." ;;
   sin-flow:learning) rule="follow the skill's CTX GUARD rule: let the in-flight readers finish, write the files that rule names, hand off with sin-flow-handoff as that rule says, then stop." ;;
+  sin-flow:coordinator) rule="hand the front over now: write the section Hand-over in front.md (live units, promises, open owner questions), run sin-flow-front successor <front>, tell the owner in one line, then stop." ;;
   *) rule="follow the skill's CTX GUARD rule." ;;
 esac
 note=""

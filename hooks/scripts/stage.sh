@@ -42,6 +42,7 @@ flow_stage() {
       fi
       case "$skill" in
         sin-flow:setup|sin-flow:sync|sin-flow:ingest|sin-flow:plan|sin-flow:exec|sin-flow:review|sin-flow:learning) latest=$skill latest_args=$args ;;
+        sin-flow:coordinator) [ "$("${CLAUDE_PLUGIN_ROOT}/bin/sin-flow-profile" user coordinator 2>/dev/null)" != on ] || { latest=$skill; latest_args=$args; } ;;
       esac
     done < <(grep -F '<command-name>/' "$transcript" | jq -r 'select(.type=="user") | .message.content | if type=="string" then . else (map(select(.type=="text")) | map(.text) | join("\n")) end | select(test("<command-name>/(sin-flow:[a-z]+|goal)</command-name>")) | [(capture("<command-name>/(?<c>[a-z:-]+)</command-name>").c), ((capture("<command-args>(?<a>[\\s\\S]*?)</command-args>").a // "") | gsub("\\s+";" "))] | @tsv' 2>/dev/null)
   fi
@@ -59,7 +60,7 @@ flow_stage() {
       n=$(flow_n_from_path "$first")
       case "$n" in *[0-9]*) ;; *) n=$(flow_ticket_from_args "$args") ;; esac
       ;;
-    sync)
+    sync|coordinator)
       n=$(printf '%s' "$first" | tr 'A-Z' 'a-z')
       ;;
     ingest|review) n=$(flow_ticket_from_args "$args") ;;
