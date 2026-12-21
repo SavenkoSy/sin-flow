@@ -14,15 +14,15 @@ who can take it.
 
 A batch whose name says "verify upstream" is for a symptom that points outside the profile's repo
 but is unproven. A batch whose name says "confirmed upstream" is for a fix that lands in another
-repo: route it, don't fix it here, and name the upstream issue. A board with neither marks such a
+repo: route it to that repo and name the upstream issue. A board with neither marks such a
 ticket 🔴 with the other repo named.
 
 Every batch in the table is shown on the page even when empty. An `Other` batch, where the table has
-one, is only for tickets whose classification is unclear — never a home for small or odd work.
+one, is only for tickets whose classification is unclear; small or odd work goes in the batch that fits it.
 
 ## Light — one vocabulary, all boards
 
-Light answers "can it be started right now" — never complexity (boards carry `Size` for that).
+Light answers only "can it be started right now" (boards carry `Size` for complexity).
 
 | Light | Meaning |
 |---|---|
@@ -64,7 +64,7 @@ The resolved priority is the sort key inside each group on the page, whatever `g
 ## Two checks before adding a new row
 
 - **Duplicate of an existing ticket?** Keep the older number, note the duplicate in the digest, and
-  don't give the same defect two rows.
+  give the same defect one row.
 - **Residual of a closed ticket?** Common, and *not* a duplicate. Real, self-contained, usually 🟢.
 
 ## Scope collisions worth flagging

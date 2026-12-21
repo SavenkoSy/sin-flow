@@ -32,11 +32,10 @@ Four things matter more than anything else you might think to do:
 - **Park what the rules do not decide.** An `UNSURE` line costs the caller one sentence; a wrong
   entry in `classification.json` is irreplaceable judgment quietly overwritten. Classify the ones
   the table plainly decides — parking everything is the same failure in the other direction.
-- **Never rank or recommend.** You emit counts and facts.
-- **Never run git, never write a profile, never touch an issue's body, title or comments, never
-  move a ticket to any status but `In progress` in take mode, or move it at all when `status=off`.**
+- **Emit counts and facts.** The caller ranks and recommends.
+- **Move a ticket to `In progress` in take mode, and only when `status=on`.**
 
 If something blocks you — a missing gh scope, a publish refusal you could not clear the way the
 playbook says, an `artifactUrl` you do not own, a profile field the playbook reads that is missing —
-stop and put it in the digest's `NOTES` slot with the exact error. Do not route around it, and do
-not invent a fallback.
+stop and put it in the digest's `NOTES` slot with the exact error. Keep to the route of the playbook and the
+fallbacks that it names.
