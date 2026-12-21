@@ -411,6 +411,16 @@ eq "case 13c: the foreign lock stays" "$(cat "$FLOW_HOME/fronts/front-i/.lock/ow
 rm -rf "$FLOW_HOME/fronts/front-i/.lock"
 case_done
 
+mkdir "$scratch/sealstub"
+printf '#!/usr/bin/env bash\n/bin/mkdir "$@" || exit\ncase "${@: -1}" in */.lock) chmod 555 "${@: -1}" ;; esac\n' > "$scratch/sealstub/mkdir"
+chmod +x "$scratch/sealstub/mkdir"
+run env PATH="$scratch/sealstub:$PATH" FLOW_FRONT=front-i FLOW_UNIT=u1 sin-flow-front report note "the claim cannot be created"
+eq "case 13d: a failed claim stops the writer" "$rc" 1
+[ ! -d "$FLOW_HOME/fronts/front-i/.lock" ] || fail "case 13d: an empty lock stays after a failed claim"
+run worker front-i u1 report note "after the failed claim"
+eq "case 13d: the next writer is not blocked" "$rc" 0
+case_done
+
 reset
 runrun
 printf '{"ok":true,"result":{"messageId":"msg_a1"}}' > "$FAKE/ask.json"

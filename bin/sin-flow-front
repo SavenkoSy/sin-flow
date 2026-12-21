@@ -48,10 +48,13 @@ lock() {
   local i d="$fronts/$1/.lock"
   if [ "$held" = "$d" ]; then depth=$((depth + 1)); return 0; fi
   for i in $(seq 1 50); do
-    if mkdir "$d" 2>/dev/null && (set -C; : > "$d/claim") 2>/dev/null; then
-      held=$d; depth=1
-      printf '%s\n' "${BASHPID:-$$}" > "$d/owner"
-      return 0
+    if mkdir "$d" 2>/dev/null; then
+      if (set -C; : > "$d/claim") 2>/dev/null; then
+        held=$d; depth=1
+        printf '%s\n' "${BASHPID:-$$}" > "$d/owner"
+        return 0
+      fi
+      rmdir "$d" 2>/dev/null || true
     fi
     sleep 0.1
   done
