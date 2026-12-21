@@ -110,6 +110,7 @@ if [ "$tool" = Bash ]; then
   base=""
   base_read=""
   added_secret=""
+  last=""
 
   git_dir() {
     local d=$dir
@@ -157,7 +158,7 @@ if [ "$tool" = Bash ]; then
   }
 
   git_roles() {
-    local cmd=$1 reason
+    local cmd=$1 reason amend="" msg_stdin="" all="" paths=()
     if [[ $cmd =~ $re_push ]] && push_names_base "$cmd"; then
       deny git-roles "$cmd" "This command pushes the base branch. Push your own branch, and open a pull request for it."
     fi
@@ -169,14 +170,14 @@ if [ "$tool" = Bash ]; then
             deny git-roles "$cmd" "$reason"
           fi
         fi
-        [[ $cmd =~ ^git(\ -C\ [^\ ]+)?\ commit\ .*--amend ]] && deny git-roles "$cmd" "$reason"
         [[ $cmd =~ ^git(\ -C\ [^\ ]+)?\ (rebase|cherry-pick|stash)(\ |$) ]] && deny git-roles "$cmd" "$reason"
         [[ $cmd =~ ^git(\ -C\ [^\ ]+)?\ reset\ .*--hard ]] && deny git-roles "$cmd" "$reason"
         [[ $cmd =~ ^git(\ -C\ [^\ ]+)?\ clean\ .*-[a-zA-Z]*f ]] && deny git-roles "$cmd" "$reason"
         [[ $cmd =~ ^git(\ -C\ [^\ ]+)?\ checkout\ .*\ --\  ]] && deny git-roles "$cmd" "$reason"
         [[ $cmd =~ ^(sin-flow-)?gh\ pr\ merge(\ |$) ]] && deny git-roles "$cmd" "$reason"
         if [[ $cmd =~ $re_commit ]]; then
-          [[ $cmd =~ (^|\ )(-F|--file)[\ =]-(\ |$) ]] && deny git-roles "$cmd" "$reason"
+          commit_args "$cmd"
+          [ -z "$amend$msg_stdin" ] || deny git-roles "$cmd" "$reason"
           [[ $cmd == *'$(cat)'* ]] && deny git-roles "$cmd" "$reason"
         fi
         ;;
@@ -189,17 +190,35 @@ if [ "$tool" = Bash ]; then
     return 0
   }
 
+  pathspec_file_paths() {
+    local f line toks=()
+    if [ "$1" = - ]; then
+      [[ $last =~ ^(printf|echo)\  ]] || return 0
+      read -ra toks <<<"${last#* }"
+      for line in ${toks[@]+"${toks[@]}"}; do paths+=("$(unquote "$line")"); done
+      return 0
+    fi
+    f=$(resolve "$(git_dir "$2")" "$1")
+    [ -n "$f" ] && [ -r "$f" ] || return 0
+    while IFS= read -r line; do
+      [ -z "$line" ] || paths+=("$line")
+    done < "$f"
+  }
+
   shipper_add() {
-    local tok seen_add="" paths=() upd="" force="" flags=-mo exclude=--exclude-standard hit
+    local tok seen_add="" paths=() upd="" force="" pf="" skip="" flags=-mo exclude=--exclude-standard hit
     [[ $1 =~ ^git(\ -C\ [^\ ]+)?\ add(\ |$) ]] || return 0
     for tok in $1; do
       if [ -z "$seen_add" ]; then
         [ "$tok" != add ] || seen_add=1
         continue
       fi
+      if [ -n "$skip" ]; then pf=$tok; skip=""; continue; fi
       case "$tok" in
         --update) upd=1 ;;
         --force) force=1 ;;
+        --pathspec-from-file) skip=1 ;;
+        --pathspec-from-file=*) pf=${tok#*=} ;;
         --*) ;;
         -*u*) upd=1 ;;
         -*f*) force=1 ;;
@@ -207,6 +226,10 @@ if [ "$tool" = Bash ]; then
         *) paths+=("$tok") ;;
       esac
     done
+    if [ -n "$pf" ]; then
+      pathspec_file_paths "$(unquote "$pf")" "$1"
+      [ ${#paths[@]} -gt 0 ] || return 0
+    fi
     [ -z "$upd" ] || flags=-m
     [ -z "$force" ] || exclude=
     hit=$(git -C "$(git_dir "$1")" ls-files $flags $exclude -- ${paths[@]+"${paths[@]}"} 2>/dev/null | grep -E "$secret_re" | head -1)
@@ -223,12 +246,24 @@ if [ "$tool" = Bash ]; then
         [ "$tok" != commit ] || seen_commit=1
         continue
       fi
-      if [ -n "$skip" ]; then skip=""; continue; fi
+      if [ -n "$skip" ]; then
+        case "$skip" in
+          F) [ "$(unquote "$tok")" != - ] || msg_stdin=1 ;;
+          pf) pathspec_file_paths "$(unquote "$tok")" "$1" ;;
+        esac
+        skip=""
+        continue
+      fi
       if [ -n "$ends" ]; then paths+=("$(unquote "$tok")"); continue; fi
       case "$tok" in
         --) ends=1 ;;
         --all) all=1 ;;
-        --message|--file|--reuse-message|--reedit-message|--template|--author|--date|--cleanup|--fixup|--squash|--trailer|--pathspec-from-file) skip=1 ;;
+        --amend) amend=1 ;;
+        --file=-) msg_stdin=1 ;;
+        --file) skip=F ;;
+        --pathspec-from-file) skip=pf ;;
+        --pathspec-from-file=*) pathspec_file_paths "$(unquote "${tok#*=}")" "$1" ;;
+        --message|--reuse-message|--reedit-message|--template|--author|--date|--cleanup|--fixup|--squash|--trailer) skip=1 ;;
         --*) ;;
         -?*)
           g=${tok#-}
@@ -237,7 +272,15 @@ if [ "$tool" = Bash ]; then
             g=${g:1}
             case "$c" in
               a) all=1 ;;
-              [mFCct]) [ -n "$g" ] || skip=1; break ;;
+              [mFCct])
+                if [ -n "$g" ]; then
+                  [ "$c$g" != F- ] || msg_stdin=1
+                else
+                  skip=1
+                  [ "$c" != F ] || skip=F
+                fi
+                break
+                ;;
               [uS]) break ;;
             esac
           done
@@ -344,6 +387,7 @@ if [ "$tool" = Bash ]; then
       board) board_writes "$cmd"; board_logs "$cmd" ;;
       qa-*) qa_bash "$cmd"; qa_headed "$seg" ;;
     esac
+    last=$cmd
   done 3< <(segments_of <<<"$text")
   shipper_closing "$command"
   exit 0

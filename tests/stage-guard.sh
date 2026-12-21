@@ -134,7 +134,11 @@ good base-push plan Bash "git push origin feature/main"
 good1 base-push plan Bash "git push"
 good1 base-push - Bash "git push origin main"
 good1 base-push plan Bash 'git commit -m "git push origin main"'
-good1 base-push plan Bash "git push origin main" agent_type=sin-flow:shipper
+bad1 base-push plan Bash "git push origin main" agent_type=sin-flow:shipper
+bad1 base-push plan Bash "git push -u origin main" agent_type=general-purpose
+bad1 base-push exec Bash "git push origin HEAD:trunk" agent_type=general-purpose agent_id=a1 "$P"
+good1 base-push plan Bash "git push origin feature/main" agent_type=general-purpose
+good1 base-push plan Bash "git push origin feat" agent_type=sin-flow:shipper
 
 bad exec-enterworktree exec EnterWorktree ""
 good exec-enterworktree plan EnterWorktree ""
@@ -166,6 +170,17 @@ bad1 upstream-writes ingest Bash "gh issue edit 3 --body-file $scratch/note.md" 
 good upstream-writes plan Bash "gh issue comment 5 --body x" cwd="$plain"
 good1 upstream-writes exec Bash "gh pr edit 3 --title x" "$P"
 good1 upstream-writes ingest Bash "gh issue edit 3 --body-file $scratch/clean.md" "$P"
+mkdir -p "$W/7"
+printf 'plain pr body\n' > "$W/7/pr-body.md"
+printf 'plain issue body\n' > "$W/7/issue-body.md"
+printf 'body from <!-- sin-flow:plan 7 -->\n' > "$W/7/leak-body.md"
+good upstream-writes exec Bash "sin-flow-gh pr create -R upstream-org/upstream-repo --base trunk --head me:feat --title t --body-file $W/7/pr-body.md" "$P" agent_id=a1
+good1 upstream-writes ingest Bash "sin-flow-gh issue create --repo upstream-org/upstream-repo --title t --body-file $W/7/issue-body.md" "$P"
+good1 upstream-writes exec Bash "gh pr create --title t -F ~/.claude/sin-flow/work/shop/7/pr-body.md" "$P" agent_id=a1
+good1 upstream-writes exec Bash "gh pr create --title t --body-file '$W/7/pr-body.md'" "$P" agent_id=a1
+good1 upstream-writes exec Bash "gh pr create --title t --body-file=$W/7/pr-body.md" "$P" agent_id=a1
+bad upstream-writes exec Bash "sin-flow-gh pr create --title t --body-file $W/7/leak-body.md" "$P" agent_id=a1
+bad1 upstream-writes exec Bash "gh pr create --title t --body-file $W/7/pr-body.md --body 'see ~/.claude/x'" "$P" agent_id=a1
 good1 upstream-writes ingest Bash "gh issue comment 5 --body x" "$P"
 good1 upstream-writes exec Bash "gh issue comment 5 --body x" "$P"
 good1 upstream-writes plan Bash "$HD" "$P"

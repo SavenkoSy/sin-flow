@@ -59,6 +59,8 @@ echo x > "$scratch/w/board/board-triage.rules.html"
 echo 'Fixes #3' > "$scratch/body-bad.md"
 echo 'Fixes org/repo#8' > "$scratch/body-bad2.md"
 echo 'Ref #3' > "$scratch/body-ok.md"
+printf '.env\n' > "$scratch/list-bad.txt"
+printf 'src/s.txt\na.txt\n' > "$scratch/list-ok.txt"
 repo=$scratch/repo
 q=$scratch/q
 

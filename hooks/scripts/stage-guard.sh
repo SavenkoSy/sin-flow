@@ -82,18 +82,19 @@ MSG_BOARD='The board agent does the board work in the sync stage. Dispatch the `
 MSG_PROFILE='`profile.md` is read-only in the sync stage. Name the missing field in your digest or in your final message, and go on with the next step.'
 
 upstream_hit() {
-  local s=$1 file
+  local s=$1 file bare=$1
   m "$s" " --(assignee|add-assignee|milestone|add-reviewer|reviewer|add-project)([ =]|\$)" && return 0
   m "$s" "^$GH +(issue|pr) +close( |\$)" && return 0
   m "$s" "^$GH +pr +review( .*)? --approve" && return 0
   m "$s" "^$GH +project +[a-z-]+" && return 0
-  m "$s" "$FLOW_NOTE|/sin-flow/work/" && return 0
   if m "$s" ' (--body-file|-F)[ =]+("[^"]+"|[^ ]+)'; then
     file=${BASH_REMATCH[2]}
+    bare=${s/"${BASH_REMATCH[0]}"/}
     case "$file" in \"*\"|\'*\') file=${file#?}; file=${file%?} ;; esac
     file=${file/#\~/$HOME}
     [ -f "$file" ] && grep -Eq -- "$FLOW_NOTE" "$file" && return 0
   fi
+  m "$bare" "$FLOW_NOTE|/sin-flow/work/" && return 0
   return 1
 }
 
@@ -150,7 +151,7 @@ segment_rules() {
     deny exec-main-git "$s" 'The exec session runs no commit, tag, push, reset, rebase or PR create itself. Dispatch the `sin-flow:shipper` agent in mode `local`, `commit` or `ship` with this step. Then read its return block and go on.'
   fi
 
-  if [ -z "$agent_type" ] && m "$s" "^$GIT +push( |\$)" && push_names_base "$s" && need_stage; then
+  if m "$s" "^$GIT +push( |\$)" && push_names_base "$s" && need_stage; then
     deny base-push "$s" 'This command pushes the base branch. Push your own branch instead, and open a pull request for it.'
   fi
 
