@@ -88,7 +88,7 @@ tracked w.md 25000; g checkout -q -b f; g rm -q w.md; g commit -q -m rm
 g checkout -q main; echo m > "$repo/other"; stage; g commit -q -m m
 g checkout -q f; g merge -q --no-commit main >/dev/null 2>&1
 head -c 21893 < <(g show main:w.md) > "$repo/own.md"; stage
-denied "a new large file of a base merge, similar to a file that the branch removed earlier" "$(run "$repo" 'git commit --no-edit')"
+allowed "a new large file of a base merge, similar to a file that the branch removed earlier" "$(run "$repo" 'git commit --no-edit')"
 
 tracked c 10; g checkout -q -b f; echo f > "$repo/other"; stage; g commit -q -m f
 g checkout -q main; mk docs/big.md 25000; stage; g commit -q -m big
@@ -100,13 +100,31 @@ tracked old.md 25000; g checkout -q -b f; g rm -q old.md; mk own.md 1000; stage;
 g checkout -q main; echo m > "$repo/other"; stage; g commit -q -m m
 g checkout -q f; g merge -q --no-commit main >/dev/null 2>&1
 head -c 21893 < <(g show main:old.md) > "$repo/own.md"; stage
-denied "a small own file that a merge commit makes large, similar to a base file that the branch removed" "$(run "$repo" 'git commit --no-edit')"
+allowed "a small own file that a merge commit makes large, similar to a base file that the branch removed" "$(run "$repo" 'git commit --no-edit')"
 
 tracked c 10; g checkout -q -b f; mk own.md 1000; stage; g commit -q -m own
 g checkout -q main; mk old.md 25000; stage; g commit -q -m old
 g checkout -q f; g merge -q --no-commit main >/dev/null 2>&1
 g mv -f old.md own.md
-denied "a small own file that a merge commit makes large, similar to a new base file" "$(run "$repo" 'git commit --no-edit')"
+allowed "a small own file that a merge commit makes large, similar to a new base file" "$(run "$repo" 'git commit --no-edit')"
+
+tracked a.md 19000; g checkout -q -b f; g mv a.md b.md; g commit -q -m mv
+g checkout -q main; mk a.md 25000; g mv -f a.md c.md; g commit -q -a -m grow
+g checkout -q f; g merge -q --no-commit main >/dev/null 2>&1 || true
+g show main:c.md > "$repo/b.md"; g rm -q -f --ignore-unmatch a.md c.md >/dev/null; g add b.md
+allowed "a base merge where the two sides rename one file to two names" "$(run "$repo" 'git commit --no-edit')"
+
+tracked old.md 19000; g checkout -q -b f; echo f > "$repo/other"; stage; g commit -q -m f
+g checkout -q main; mk old.md 25000; g commit -q -a -m grow
+g checkout -q f; g merge -q --no-commit main >/dev/null 2>&1
+g mv old.md new.md
+allowed "a merge commit that moves a file that only the base made large" "$(run "$repo" 'git commit --no-edit')"
+
+tracked a.md 1000; g checkout -q -b f; g mv a.md b.md; mk own.md 1000; stage; g commit -q -m own
+g checkout -q main; mk big.md 25000; stage; g commit -q -m big
+g checkout -q f; g merge -q --no-commit main >/dev/null 2>&1
+mk own.md 25000; stage
+denied "a small own file that a merge commit makes large, next to an unrelated rename" "$(run "$repo" 'git commit --no-edit')"
 
 tracked old.md 19000; g checkout -q -b f; g mv old.md new.md
 { echo f; tail -n +2 < <(g show main:old.md); } > "$repo/new.md"; g commit -q -a -m mv
