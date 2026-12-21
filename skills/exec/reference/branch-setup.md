@@ -1,0 +1,19 @@
+# Exec Setup step 4: base, branch, packages
+
+- Base = the header's `base:`, else the profile's (`repo.base` or `## Inferred`). A plan that depends on an
+  unmerged branch starts from that branch, and the PR is a draft against it; otherwise from a fresh
+  `origin/<base>`. Go on with a base that is not ready.
+- This session already in a clean checkout on the header's `branch:` → work in place. A clean checkout whose
+  branch is merged into the base → `git switch -c <branch:> origin/<base>` there, no new worktree. The header's
+  `worktree:` exists and this session is not in it → the § Hand-off command with `--cwd <that path>`, end the turn.
+  This checkout busy (dirty tree, another branch, another session) → `sin-flow-worktree --repo <this checkout>
+  --name <id> --branch <branch:> --base <base>`, then § Hand-off with `--cwd <its path:>`, end the turn.
+  No `branch:` → `sin-flow:shipper` names it on its first `local` / `commit`. Work on the feature branch.
+- `git diff --name-only <old HEAD> HEAD` lists a lockfile → the first gate's `commands` start with the CI install
+  step. A folder with a `package.json` that a gate enters has no `node_modules`, or a symlink to another checkout's
+  (`find . -maxdepth 2 -name node_modules -type l`) → before the first dispatch, one `sin-flow:shipper` `gate`,
+  `label: install`, `commands:` `[rm <link> && ]cd <its folder> && <the CI install step>`. A hook denies it →
+  link the main checkout's `node_modules` when its lockfile is the same (`cmp`) and its `.bin` exists; otherwise
+  ledger `Ruling: packages missing — <folder>`, go on, and name the install command in the final message.
+- Each name in `repo.local_files` that this checkout lacks and `repo.path` has → `cp -p <repo.path>/<name>
+  <name>`, a real copy. Ledger `Base: <ref> (<why>)` and `Copied: <names>`.

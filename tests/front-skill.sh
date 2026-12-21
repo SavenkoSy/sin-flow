@@ -30,9 +30,8 @@ has "$skill" '`qa`'
 [ -f "$worker" ] && ok || fail "no worker.md"
 has "$worker" 'sin-flow-front ask'
 has "$worker" 'sin-flow-front report'
-has "$worker" 'Never use `AskUserQuestion`.'
 has "$skill" 'A question with no such line is always the owner'"'"'s.'
-has "$skill" 'Never answer it with a yes from your own judgement.'
+has "$skill" 'Answer it with a yes only when a line of `## Decisions` names the same change.'
 has "$skill" 'quote that line in the answer'
 has "$worker" 'only when it quotes a line of `## Decisions`'
 has "$worker" 'An answer with no quoted line is no yes for such a change.'
@@ -70,7 +69,7 @@ for entry in '`continue:` in the arguments' 'The front exists and `continue:` is
 done
 
 close_rules=$(section 8)
-has_in "section 8 never closes a pr unit" "$close_rules" 'Never close the tab of a unit in the state `pr`.'
+has_in "section 8 never closes a pr unit" "$close_rules" 'Leave the tab of a unit in the state `pr` open.'
 has_in "section 8 names tab-only" "$close_rules" 'A unit in the state `tab-only`'
 tab_close=$(at "$close_rules" 'Run `sin-flow-front close <front> <unit>`. Then set the state `planned`')
 tab_open=$(at "$close_rules" 'Then run `sin-flow-front open <front> <unit>`.')

@@ -17,8 +17,7 @@ is what a user of the device does — tap, type into, paste then close the keybo
 edit a row that already exists — done in the page, not read off the DOM. With a phone device every changed surface
 also gets `t.phone(page, '<name>')`, and once more with each sheet open as `t.phone(page, '<name>', true)` — that adds
 the check that the page behind the sheet does not scroll. An item a browser
-cannot see (a crawler's behaviour, a production-only header, a CDN rule) is a `SKIP` with its reason, never a silent
-omission. Add the one or two places the implementer was least sure of even if the checklist missed them.
+cannot see (a crawler's behaviour, a production-only header, a CDN rule) is a `SKIP` with its reason, so each item shows in the result. Add the one or two places the implementer was least sure of even if the checklist missed them.
 
 How deep, by what the diff changed — the deepest kind present wins:
 
@@ -50,25 +49,24 @@ Whatever the depth, each changed surface gets all of these:
   `CARDS: <surface> <component> <width> lines <before>→<after> height <before>→<after>px`. A taller card or one more
   line is a `FAIL`, unless a decision of the user in the plan asks for it.
 - **No data, no shot.** A surface that cannot be shot (no dev rows, no route to it) is `VISUAL: blocked` with the
-  surface and the reason. It is never a `SKIP` and never a pass.
+  surface and the reason. `VISUAL: blocked` is its only result.
 
 ## Where — the branch's code, before the merge
 
 - Local first: the app from this worktree as the profile's `## Run` or the UI section of its `measure.doc` says. The
-  local files exec linked in Setup 4 are already there; a missing secret is a setup fail, never a search through other
-  folders.
+  local files exec linked in Setup 4 are already there; a missing secret is a setup fail: `VISUAL: blocked`, fixed from the profile as § After says.
 - `ui.server` is the deployed base. Before the merge it shows the old code: a pass there is not a pass for this branch.
   Use it before the merge only for an item the diff cannot change (sign-in, a page outside the change).
 
 ## How
 
-- The server: start it as the profile's `## Run` says (or the repo README for a non-TTY shell). Never a second one
-  while `lsof -nP -iTCP:<port> -sTCP:LISTEN` shows one. A change to app boot config needs a restart. Shut it down
+- The server: start it as the profile's `## Run` says (or the repo README for a non-TTY shell), when
+  `lsof -nP -iTCP:<port> -sTCP:LISTEN` shows none. A change to app boot config needs a restart. Shut it down
   after the check — unless the user asked to look.
 - The port is held by a server whose cwd (`lsof -a -p <pid> -d cwd -Fn`) is another worktree → another session
-  runs its check. Never stop it and never wait for it: start yours at once on the first free port of `<port>+10`,
+  runs its check. Leave it running, and start yours at once on the first free port of `<port>+10`,
   `<port>+20`, … (`lsof` prints nothing), with the same env, and use that port in every URL of this check.
-- The script: `<workspace>/playwright/check.js`, outside the repo, never committed. Write it and run it in the work folder, never in a repo folder (this repo or another). `playwright` and the sign-in come from the harness folder. It only holds the checks:
+- The script: `<workspace>/playwright/check.js`, outside the repo and out of every commit. Write it and run it in the work folder, which is outside this repo and every other repo. `playwright` and the sign-in come from the harness folder. It only holds the checks:
 
   ```js
   const { run } = require(`<this file's folder>/playwright/harness.js`);
@@ -85,9 +83,9 @@ Whatever the depth, each changed surface gets all of these:
   ```
 
   `t.newPage()` opens a page with no sign-in. `t.newPage({ as: '<role>' })` signs in as that role of `ui.roles` one
-  time for each engine, and gives the page a fresh copy of that session. A check script never signs in by itself.
+  time for each engine, and gives the page a fresh copy of that session. A check script gets each sign-in from `t.newPage({ as: '<role>' })`.
   Run it with the profile values in the environment: set `FLOW_PROFILE=<key>`, and the harness reads each variable
-  below that is not set from the profile. A key that is absent → do not set its variable.
+  below that is not set from the profile. A key that is absent → leave its variable unset.
 
   | profile key | variable | meaning |
   |---|---|---|
@@ -135,7 +133,7 @@ Whatever the depth, each changed surface gets all of these:
 
 ## Judge
 
-The agent that made the shots never judges them. One `sin-flow:read-only-analyst` (grid role `adversarial`) gets the
+A different agent from the one that made the shots judges them. One `sin-flow:read-only-analyst` (grid role `adversarial`) gets the
 shot paths, the `CARDS` lines, the design reference, the layout rules of the repo's `CLAUDE.md` and the plan's
 decisions of the user. It does not get the diff or the script. It opens each shot with Read and returns
 `JUDGE: green | red` and one `FAIL:` line for each finding: a difference from the reference, a taller card, a word
@@ -179,7 +177,7 @@ sign-in URL that the measure doc names for that host, and when it names none, th
   `blocked`, `red` or has a `SKIP`. The same check as before the merge, through the profile's sign-in route. With `qa.check: on` the QA check does this job when its conditions hold a `ui` row. Otherwise this bullet runs.
 
 A `FAIL` of either job → a fix PR at once, from a one-block plan that names each failing item, in this same workspace
-in a new tab: the § Hand-off command of the exec skill with `--cwd <this checkout>`. The new exec switches to the
+in a new tab: the command of `skills/exec/reference/handoff.md` with `--cwd <this checkout>`. The new exec switches to the
 plan's branch in place (Setup 4). Then one line to the user. `blocked` (every sign-in fails, a `signs in` FAIL that says `the email or the password variable is not set`, or the
 host is down) →
 one line to the user with the reason, and no fix PR. Green → one line to the user.
@@ -200,8 +198,8 @@ and writes it back through the app when the check ends. A value it cannot write 
 - Sound: the user hears every ▶ a check taps. The harness mutes it — Chromium
   launches with `--mute-audio`, and an init script forces every media element in every frame to muted / volume 0.
   Always open pages through `t.newPage()`; a script that launches its own browser or context bypasses the mute.
-  Mute the track, never the computer: no check touches the system output volume (`osascript … set volume`), because
+  Mute the track, because
   the user may be on a call. A check outside the harness (the iOS Simulator, `safaridriver`, a one-off script) mutes
   the track itself: Chromium gets `--mute-audio`, page media gets muted / volume 0. When the track cannot be muted
-  there, the check does not play it. Playback is measured by the player state and the embed messages, never by ear.
-- Never print an env file or grep for a key. Load it into the process; a key on screen is in the transcript for good.
+  there, the check skips the playback. Playback is measured by the player state and the embed messages.
+- Load an env file into the process; a key on screen is in the transcript for good.

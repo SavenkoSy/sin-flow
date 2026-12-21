@@ -73,9 +73,9 @@ For each `ask` row:
 - A line of `## Decisions`, or the text of the request, answers that exact question → quote that line in the answer. Run `sin-flow-front answer <front> <n> ledger "<the quoted line> · <answer>"`.
 - Otherwise the question is the owner's. Add it to `## Owner questions` with two or three options and a pick.
 
-A question with no such line is always the owner's. Do not guess a line from a topic that is near. Do not answer from your own judgement.
+A question with no such line is always the owner's. Use a line only when it answers that exact question. Answer from a quoted line and from nothing else.
 
-A question is also the owner's when a yes changes one of these: a user setting, a profile, a secret, a permission, or anything outside the checkout of the unit. Never answer it with a yes from your own judgement. Only a line of `## Decisions` that names the same change lets you answer it.
+A question is also the owner's when a yes changes one of these: a user setting, a profile, a secret, a permission, or anything outside the checkout of the unit. Answer it with a yes only when a line of `## Decisions` names the same change.
 
 Send the owner all open questions as one list. After his answer, write the decision to `## Decisions` and run `sin-flow-front answer <front> <n> owner <text>`.
 
@@ -100,7 +100,7 @@ The exec worker runs `sin-flow-automerge` as today. The coordinator runs no merg
 
 ## 8. Close
 
-A unit in the state `merged` or `done` with no later stage → run `sin-flow-front close <front> <unit>`. Never close the tab of a unit in the state `pr`.
+A unit in the state `merged` or `done` with no later stage → run `sin-flow-front close <front> <unit>`. Leave the tab of a unit in the state `pr` open.
 
 A unit in the state `tab-only` has an idle tab and no worker. Run `sin-flow-front close <front> <unit>`. Then set the state `planned` with `sin-flow-front set`. Then run `sin-flow-front open <front> <unit>`.
 
@@ -121,7 +121,7 @@ Start a Codex worker with `sin-flow-front codex <front> <unit> <spec-file>` in t
 - A unit hits the forcing list of the plan skill and needs a second review.
 - The owner names Codex.
 
-Do not start one for each review.
+Start one for those two cases. Give each other review to the usual reviewers.
 
 ## 11. Adopt
 
@@ -143,5 +143,4 @@ Each unit is `closed` → write a report of at most 15 lines: each unit with its
 - It runs no probe and reads no code itself.
 - It runs no merge command.
 - It opens no tab with a command other than `sin-flow-front open`.
-- It never runs `orca orchestration check` from a script.
-- It never types into the tab of a worker.
+- It runs `orca orchestration check` as a direct Bash call in this session.
