@@ -490,7 +490,7 @@ row 11-3 review open
 out=$(watch_once)
 lacks "a missing boot mark prints no line" "$out" "MARK kept"
 rm "$scratch/notes.git/hooks/pre-receive"
-printf '20200101T000000Z11-5\tdemo\t11-5\texec\tsession_8\thttps://claude.ai/code/s8\t-\ttrigger\tfeat\tcloud/demo/11-5/t1\t%s\tcloud/prompts/p.txt\topen\n' "$product" >> "$table"
+printf '20200102T000000Z\tdemo\t11-5\texec\tsession_8\thttps://claude.ai/code/s8\t-\ttrigger\tfeat\tcloud/demo/11-5/t1\t%s\tcloud/prompts/p.txt\topen\n' "$product" >> "$table"
 git -C "$FLOW_HOME" remote set-url origin "$scratch/missing.git"
 out=$(watch_once)
 git -C "$FLOW_HOME" remote set-url origin "$scratch/notes.git"
