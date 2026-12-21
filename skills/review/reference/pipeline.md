@@ -6,8 +6,8 @@ beside this file. Formats, lens roles and return
 lines live in the `sin-flow:reviewer` agent; what each lens looks for lives in `$LENSES/<lens>.md`. This file
 is only the order, the checks and the render.
 
-You are the orchestrator. You dispatch, check one-line returns and render with shell. You never read
-finding bodies, `diff.patch` or the code, and you never judge a finding — that is `verify`'s job.
+You are the orchestrator. You dispatch, check one-line returns and render with shell.
+`verify` judges each finding.
 Through the commands below you touch `manifest.env`, `pr.md`, the first line of each findings file,
 `context.md` and `verdict.md`.
 
@@ -31,7 +31,7 @@ added to the prompt biases the lens and is paid for twice.
 
 `sin-flow-profile model lens-<lens> <checkout>` prints that row, for example `opus high`. The first word is the
 `model` and the second word is the `effort`. An effort of `-` means: pass no effort. The grid roles are `lens-context`, `lens-code`, `lens-fit`, `lens-all`,
-`lens-verify` and `lens-settle`. Each lens has one row with the level `*`. A lens never moves to another row.
+`lens-verify` and `lens-settle`. Each lens has one row with the level `*`. A lens keeps its own row.
 
 ## 3. Order
 
@@ -45,7 +45,7 @@ added to the prompt biases the lens and is paid for twice.
    and its name is the name of its findings file. In pr mode only `codex` runs, and only when
    `codex_model_pr` names a model family or a model, and runs on the newest model of that family.
 3. `verify` — alone, after every finder and the extra reviewers are back or recorded as failed. It is a fresh agent
-   and sees only the package, never your summary.
+   and sees only the package.
 4. **Extra reviewer turns** — exec mode, only when `find` printed a `LENS` line. Run each step once, in this order:
    1. `bash $LENSES/../reviewers.sh reply "$PKG"` (foreground, up to 15 min). Each extra reviewer reads `verdict.md`
       and contests rows with quoted code. One line for each reviewer.
@@ -75,8 +75,8 @@ settle   ^SETTLE · [0-9]+ contested · [0-9]+ changed · <PKG>/verdict\.md$
 stats    ^<NAME> · found [0-9]+ · kept [0-9]+ · unique [0-9]+ · contested [0-9]+ · changed [0-9]+$
 ```
 
-`reviewers.sh` is never re-run: `skipped` already wrote its reason to `failed.txt`, and the review goes on
-without that reviewer. One reviewer that fails never stops the others. A failed `settle` → re-dispatch once; still bad → `echo "lens settle failed: …" >> "$PKG/failed.txt"`,
+`reviewers.sh` runs once: `skipped` already wrote its reason to `failed.txt`, and the review goes on
+without that reviewer. When one reviewer fails, the others go on. A failed `settle` → re-dispatch once. Still bad → `echo "lens settle failed: …" >> "$PKG/failed.txt"`,
 and `verdict.md` from `verify` stands.
 
 A malformed return, an `ERROR · …` return or a missing file → re-dispatch that lens once with the
@@ -141,11 +141,11 @@ scratchpad and disappears, and a later `/learning` needs them to tell «the lens
 it and did not raise it».
 
 The review file is the durable record: `/sin-flow:review post` reads the `### K<k> · … · <file>:<line>`
-headings and `comment_en:` lines back out of it, so never hand-edit their shape.
+headings and `comment_en:` lines back out of it, so keep their shape as the render step writes it.
 
 ## 6. Exec mode — what the caller takes out
 
-sin-flow:exec acts on `verdict.md` through these extracts, never by reading findings:
+sin-flow:exec acts on `verdict.md` through these extracts:
 
 ```bash
 grep -E '^K[0-9]+ [|] [a-z]+ [|] reproduces [|]' "$PKG/verdict.md" | cut -d' ' -f1 | paste -sd, -

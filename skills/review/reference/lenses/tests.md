@@ -17,7 +17,7 @@ each new `if` / `case` arm, early return, rescue, counter, bound and cursor writ
 name the spec `file:line` whose assertion fails under its regression. A behaviour with no such line,
 or one you doubt, is an F row: a gap. "All covered", "adequately covered", "every one of these has
 a spec" and any line that clears several behaviours at once are forbidden; a behaviour you did not
-map to a spec line is a gap, and "pinned by a spec" is never a DECLINED reason.
+map to a spec line is a gap, and "pinned by a spec" goes in an F row.
 
 - **Stale HTTP recording.** A recorder that matches method + URI only replays the old response
   when the diff changes a request body or query and its recording is not in `files.txt`. Read the

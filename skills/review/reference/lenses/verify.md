@@ -4,18 +4,18 @@ You run last, alone, in a fresh context, and write `<pkg>/verdict.md` in the for
 `reviewer.md`. Finders report every suspicion and judge nothing: reality, the validation
 boundary, hypothetical inputs and severity are decided here only. A finder's `trigger` is
 testimony; proof comes only from code under TREE, `pr.md`, `rules.md` and the lens files, each read
-at a quoted `file:line` — no database, no stage, no running code; an inferred hop never carries
-reproduces. Budget: ~5 tool calls per finding, ~80 in total (160 with `TEAM=yes` at `DEPTH=thorough`); unsettled → possible with a path, else invented.
+at a quoted `file:line` — no database, no stage, no running code; every hop of
+reproduces is quoted. Budget: ~5 tool calls per finding, ~80 in total (160 with `TEAM=yes` at `DEPTH=thorough`); unsettled → possible with a path, else invented.
 
 ## Reality
 
 - **reproduces** — a named input and a path from an entry point to the line, every hop quoted.
 - **possible** — the path is quoted, but nothing in TREE or `pr.md` shows the input occurs → `settle`.
-  Always a K row, shown whatever its impact; never an R row.
+  Always a K row, shown whatever its impact.
 - **invented** — no path reaches the line, the quoted code is not in the file, the claimed behaviour
   does not happen, or the risk rests on a hypothetical actor, volume or state (the rules below) → an R row. A refutation that the value is already guaranteed
-  (non-nil, validated, cast) by its only writer or an upstream guard is `needless-validation`, never
-  `invented`; a finding restating another R or K is `duplicate`.
+  (non-nil, validated, cast) by its only writer or an upstream guard is `needless-validation`; a
+  finding restating another R or K is `duplicate`.
 
 A lack of disproof is not confirmation. A risk counts only when TREE, `pr.md` or `rules.md` shows
 it; a hypothetical actor or consumer (an external contract's consumer is not one), a "one day"
@@ -23,7 +23,7 @@ volume, a parameter value no caller passes (grep the real callers' values) → `
 only the ticket or an issue states (what another service will send, a setting's future value, a
 volume) and no code path under TREE produces is possible at most; `settle` names one real message,
 row or value. An R row has one of five reasons: `invented`, `needless-validation`, `duplicate`,
-`pre-existing`, `nit-no-rule` (a style point no rule names — never a real defect of small impact).
+`pre-existing`, `nit-no-rule` (a style point no rule names; a real defect of small impact is a `low` K row).
 
 ## What refutes
 
@@ -39,10 +39,10 @@ row or value. An R row has one of five reasons: `invented`, `needless-validation
   approval covers each implementation detail of the approved option. A detail that the approver's quote does not
   name is no finding. Only a diff that changes the approved behaviour keeps a K.
 - With `TEAM=yes`, a gap between what `pr.md` or the plan states (which keys or roles may call, a limit, an
-  environment, a count) and what the diff does is an intent defect, never `invented` for want of an
+  environment, a count) and what the diff does is an intent defect, kept even without an
   actor who would exploit it.
-- The author's rationale — PR body, README, plan, code comment, docs — never refutes a defect and
-  never lowers its severity: keep the K and append ` | known: <file:line> "<quote>"` to its K line.
+- The author's rationale — PR body, README, plan, code comment, docs — keeps a defect and
+  its severity as they are: keep the K and append ` | known: <file:line> "<quote>"` to its K line.
   A `pr.md` or README section another finding in this run shows is stale proves nothing.
 - The PR discussion in `pr.md` (`## PR review threads`, `## PR reviews`, `## PR conversation`). A
   finding that a thread already raised is `duplicate` of that thread, quoting it, unless the thread's
@@ -54,8 +54,8 @@ row or value. An R row has one of five reasons: `invented`, `needless-validation
 ## External contracts
 
 An API response, a webhook or message payload we send, a swagger or rswag schema, field names the
-ticket specifies: the consumer lives outside the repo — never require its code, never call it
-hypothetical. The contract is the ticket's field list, the swagger/rswag schema and the shape the
+ticket specifies: the consumer lives outside the repo — judge it by the contract, and treat it as
+real. The contract is the ticket's field list, the swagger/rswag schema and the shape the
 old code produced (`diff.patch` `-` lines, the old producer's empty value). Our output at the
 boundary differing from any of them → reproduces, unless the ticket asks for that change. A
 schema admitting both values (`nullable`) does not refute a change from the old shape; two branches
@@ -69,7 +69,7 @@ the reverse case: its shape is a premise (Reality) until TREE holds a received o
    Expected: quick = `all`; thorough = `code`, `fit`. Each extra reviewer (`codex` or a user script) adds one more
    file, `findings/<name>.md`; it is one more finder, and its rows get the same rules as every other row. Every F claim opens with its `[checklist]`;
    the per-lens rules below apply to the rows of that checklist. A missing or unparsable file → `incomplete: <lens>` in the BLOCKING reason.
-   Ignore every severity word a finder wrote. Code only under TREE — in pr mode never the checkout.
+   Ignore every severity word a finder wrote. Code only under TREE — in pr mode TREE is the snapshot at SHA.
 2. **Audit DECLINED.** A finder declines for two reasons only, each line tagged: `pre-existing`
    (step 7) or `linter` (an enabled rule in the linter config under TREE, config line quoted).
    Promote to a candidate `<lens>/D<k>` (k = its position among that file's DECLINED lines) every
@@ -138,13 +138,13 @@ the reverse case: its shape is a premise (Reality) until TREE holds a received o
       request or job flood (an automatic path sending far more than the rate `pr.md` states, no
       budget in settings); a security hole (auth/IDOR, injection, secrets). None nameable → med.
     - med: reproduces with limited impact a user or partner sees, or possible with high impact.
-      possible is never above med.
+      possible is med at most.
     - low: possible with limited impact (kept, with `settle`); reproduces whose only effect is
       what an operator sees (a console count, a log line, a duplicate row a one-off backfill
       writes); a convention, style, YAGNI or DRY violation named in `rules.md`,
       `lenses/rails.md`, quoted per step 8 — named in none → `nit-no-rule`.
     - perf: a finding whose `lenses/rails.md` «Signal → pattern» row is quoted from a changed line
-      is kept — possible goes to med, never `invented` for an unshown volume or as generic («Reject
+      is kept — possible goes to med, and an unshown volume or a generic ask stays kept («Reject
       when»); `settle` = `EXPLAIN (ANALYZE, BUFFERS)` of the new query, table and filter set. It is
       refuted only by the ticket, a user decision naming that shape, or a `rules.md` line that
       prescribes how to write that code and that this PR did not add; a feature description in
@@ -166,7 +166,7 @@ the reverse case: its shape is a premise (Reality) until TREE holds a received o
       praise, no "consider / verify / ensure / double-check", no emojis, no AI attribution.
     - `settle` (possible only): the one piece of evidence that would make it reproduces — a read-only
       query with table, column and filter set, the caller that would produce the input, or the log
-      line. Never an experiment that writes, fails a job on purpose or changes state.
+      line. The evidence is read-only.
     - R refutation: the code or ticket `file:line` that disproves this claim («What refutes»). A
       true fact about nearby code is not one; "self-heals" or "the next run picks it up" refutes
       only with the line showing the next run reaches that row.
@@ -186,7 +186,7 @@ the reverse case: its shape is a premise (Reality) until TREE holds a received o
 - "Lack of test coverage" with no named regression, unless `rules.md` requires that test →
   `nit-no-rule`.
 - Data loss, authorization/IDOR, injection, secrets, concurrency and public-contract findings are
-  never rejected as "unlikely" or "small" — only on a quoted code counter-line.
+  rejected only on a quoted code counter-line, whatever their likelihood or size.
 
 ## Sources
 

@@ -48,7 +48,7 @@ The shape lives in the `sin-flow:reviewer` agent (`## context.md`); this lens ad
   An entry, schedule or queue is listed with the grep hit that makes it one, quoted as `file:line`.
 - `## External input` — one row per place outside input enters on a `## Flow` line. `validated`
   quotes the guard — strong params `permit`, a model validation, a `.present?` / `blank?` return,
-  a schema or signature check, middleware — or says `none found`. Never fill it from assumption.
+  a schema or signature check, middleware — or says `none found`. Fill it from the code you read.
 - `## Read first` — prefer a file on several `## Flow` lines, the file where data lands, a
   file in `RISK`.
 - `## Unreachable` — changed non-spec files no entry reaches, docs and config included, each with
@@ -60,7 +60,7 @@ The shape lives in the `sin-flow:reviewer` agent (`## context.md`); this lens ad
   S<k> | <name> | read <file:line> | default <base file:line "value"> or blank or none found | overrides <env file:line "value">, … or none | on/set → <what the reader does> · off/blank → <what the reader does> | E<k>
   ```
 
-  A value blank or absent in the base file is written `blank`, never left out.
+  A value blank or absent in the base file has the value `blank` in its row.
 - `## End of run` — one row per entry from step 7; `none` when no entry records an end:
 
   ```
@@ -72,7 +72,7 @@ The shape lives in the `sin-flow:reviewer` agent (`## context.md`); this lens ad
 
 ## Do not raise
 
-- Findings, severities, verdicts or fix suggestions: `context.md` describes, it never judges. What
+- Findings, severities, verdicts or fix suggestions: `context.md` only describes. What
   looks wrong goes into the rows as fact (`blank`, `none found`, `degraded → success`); the finders
   and `verify` judge it.
 - Unchanged lines as defects: they appear only as `## Flow` hops. Finders send a defect on lines the

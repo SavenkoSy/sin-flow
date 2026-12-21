@@ -23,8 +23,8 @@ For each row, set `stance`:
 Rules:
 
 - Contest only with code that you read now. A contest with no `file:line` quote has no effect.
-- Do not raise a new finding here. The judge ignores it.
-- Do not edit a file. Do not run a test or a build.
+- Reply to the rows of the verdict only. The judge ignores a new finding.
+- Read code only.
 - `row` is the row id exactly as the verdict writes it, for example `K2` or `R4`.
 
 The verdict:

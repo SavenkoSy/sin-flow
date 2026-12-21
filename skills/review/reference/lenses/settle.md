@@ -27,8 +27,8 @@ quoted `file:line` is proof. Budget: ~6 tool calls per contested row, ~60 in tot
   `needless-validation` per verify's rules). It does not hold for one path, or the quote is not in the file → the
   `K` row stays as it is.
 - **Unsettled after the budget.** A rejected row whose path the reply quotes → `possible`. A kept row → stays kept.
-  A doubt never removes a kept row and never keeps a rejection that the reply answered with a quoted path.
-- A contest with no `file:line` in its evidence changes nothing. Do not take new findings from the reply.
+  A doubt leaves a kept row in place and moves a rejection that the reply answered with a quoted path to `possible`.
+- A contest with no `file:line` in its evidence changes nothing. The reply brings no new finding: work on the rows of the verdict only.
 
 ## Write
 

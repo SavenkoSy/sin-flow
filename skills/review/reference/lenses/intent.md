@@ -20,7 +20,7 @@ every claim against the code under TREE.
      every path that does X, not by finding the path that does the alternative.
    - **Deferred items.** A requirement the ticket or the PR body defers ("not in this PR",
      "follow-up") leaves the list only when the deferring `pr.md` line names that requirement's
-     subject; a deferral in the plan or the ledger (`# Notes`, `DEFERRED:`) never does. Otherwise
+     subject; a deferral in the plan or the ledger (`# Notes`, `DEFERRED:`) keeps the requirement on the list. Otherwise
      the requirement stays a criterion.
 2. **Mark each criterion** `implemented` / `partial` / `missing`, backed by a `file:line` you read.
    A method whose name sounds like the criterion proves nothing — trace it from the entry
@@ -53,7 +53,7 @@ Writing the findings:
 - `partial` / `missing` criterion: the line is where the behavior would have to live (the handler
   the diff touched on that flow); evidence quotes the criterion at `pr.md:line` and the code line
   that shows the gap; trigger is the scenario the criterion describes, from its entry point.
-- An `implemented` criterion is not written, and never goes on the DECLINED line. One whose mark
+- An `implemented` criterion is not written, and stays off the DECLINED line. One whose mark
   rests on less than a quoted code line per named field — a method name, a doc line, a spec, some
   of its fields — is an F row.
 - A requirement that cannot be decided from the code (UI copy, a product choice) is an F row with
