@@ -27,22 +27,8 @@ toks=()
 add_dirs=()
 add_segs=()
 add_pfs=()
-noseen="" pf="" pf_next=""
-
-unquote() {
-  local v=$1
-  case "$v" in \"*\"|\'*\') v=${v#?}; v=${v%?} ;; esac
-  printf '%s' "$v"
-}
-
-resolve() {
-  case "$2" in
-    *'$'*) ;;
-    '~'|'~/'*) printf '%s%s' "${HOME:-}" "${2#\~}" ;;
-    /*) printf '%s' "$2" ;;
-    *) [ -z "$1" ] || printf '%s/%s' "$1" "$2" ;;
-  esac
-}
+noseen="" pf="" pf_next="" vmap=""
+asg_re=$'^(export +)?([A-Za-z_][A-Za-z0-9_]*)=("[^"]*"|\'[^\']*\'|[^ ]*)$'
 
 tokenize() {
   local s=$1
@@ -246,8 +232,15 @@ while IFS= read -r -u 3 seg; do
     seg=${seg#?}
   done
   while [[ $seg == *")" && $seg != *'$('* ]]; do seg=${seg%?}; pop=$((pop + 1)); done
-  while [[ $seg =~ $env_re ]]; do seg=${seg#"${BASH_REMATCH[0]}"}; done
   pf=$pf_next pf_next=""
+  if [[ $seg =~ $asg_re ]]; then
+    name=${BASH_REMATCH[2]}
+    val=$(unquote "${BASH_REMATCH[3]}")
+    case "$val" in ''|*'$'*|*'`'*|*' '*) val='$' ;; esac
+    vmap="$sep$name=$val$sep$vmap"
+    continue
+  fi
+  while [[ $seg =~ $env_re ]]; do seg=${seg#"${BASH_REMATCH[0]}"}; done
   if [[ $seg =~ ^printf\  ]]; then
     tokenize "$seg"
     if [[ ${toks[1]:-} != *%* ]]; then
