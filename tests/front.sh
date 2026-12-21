@@ -355,13 +355,14 @@ mkdir -p "$c13"
 c13_diag() {
   local i out
   out="front dir: $(ls -A "$FLOW_HOME/fronts/front-i" | tr '\n' ' ')"
-  for i in 1 2 3 4 5; do out+=" | writer $i rc=$(cat "$c13/rc.$i" 2>&1) stderr=[$(cat "$c13/err.$i" 2>&1)]"; done
+  for i in 1 2 3 4 5; do out+=" | writer $i rc=$(cat "$c13/rc.$i" 2>&1) stdout=[$(cat "$c13/out.$i" 2>&1)] stderr=[$(cat "$c13/err.$i" 2>&1)]"; done
+  out+=" | mail file: $(awk '{ gsub(/\t/, "\\t"); print $0 "$" }' "$(mail front-i)" | tr '\n' ' ')"
   printf '%s' "$out"
 }
 for i in 1 2 3 4 5; do
   (
     rc=0
-    FLOW_FRONT=front-i FLOW_UNIT=u1 sin-flow-front report note "row $i" >/dev/null 2>"$c13/err.$i" || rc=$?
+    FLOW_FRONT=front-i FLOW_UNIT=u1 sin-flow-front report note "row $i" >"$c13/out.$i" 2>"$c13/err.$i" || rc=$?
     echo "$rc" > "$c13/rc.$i"
   ) &
 done
