@@ -24,7 +24,7 @@ not parse → re-dispatch once to a fresh implementer (the unit's level) with th
 it already wrote; malformed again → ledger it and hand the unit to the final review as unverified. Spend fix rounds on failed checks only.
 
 **Coverage audit**, when the plan says `audit: run` (`skip → run` with a reason; `run` stays `run`). Write
-`git diff <base> -- <its files> > briefs/unit-<u>-diff.txt`, check `grep -c '^diff --git'` against the file list,
+`git diff <base> -- <its files, plus each path of its FILES> > briefs/unit-<u>-diff.txt`, check `grep -c '^diff --git'` against the file list,
 dispatch one `sin-flow:read-only-analyst` with the brief, the report and the diff. One question: **what did the brief
 require that no test asserts?** Findings only: a requirement with no covering test; a test that passes with the code
 it names deleted (only without `gates.spec_cmd`; with it, the canary measures this); a test asserting a constant

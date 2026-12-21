@@ -11,7 +11,7 @@ suites=0
 
 for suite in "$tests"/*.sh; do
   name=$(basename "$suite")
-  [ "$name" = run-all.sh ] && continue
+  case "$name" in run-all.sh|*-lib.sh) continue ;; esac
   suites=$((suites + 1))
   mkdir -p "$scratch/$name/home"
   if HOME="$scratch/$name/home" bash "$suite" >"$scratch/$name/out" 2>&1; then
