@@ -106,20 +106,23 @@ above_limit() {
 }
 
 renamed_from_large() {
-  local mode=$1 path=$2 status old new index="" found=1
+  local mode=$1 path=$2 base status old new index="" found=1
   if [ "$mode" = new ]; then
     index=$(mktemp) || return 1
     cp "$(git -C "$cdir" rev-parse --absolute-git-dir)/index" "$index" 2>/dev/null
     GIT_INDEX_FILE=$index git -C "$top" --literal-pathspecs add -N -- "$path" 2>/dev/null
   fi
-  while IFS= read -r -d '' status && IFS= read -r -d '' old && IFS= read -r -d '' new; do
-    [ "$new" = "$path" ] || continue
-    ! above_limit "HEAD:$old" || found=0
-  done < <(
-    [ -z "$index" ] || export GIT_INDEX_FILE=$index
-    git -C "$top" diff -M --diff-filter=R --name-status -z HEAD 2>/dev/null
-    git -C "$top" diff --cached -M --diff-filter=R --name-status -z HEAD 2>/dev/null
-  )
+  for base in HEAD MERGE_HEAD; do
+    [ "$base" = HEAD ] || git -C "$top" cat-file -e "HEAD:$path" 2>/dev/null || continue
+    while IFS= read -r -d '' status && IFS= read -r -d '' old && IFS= read -r -d '' new; do
+      [ "$new" = "$path" ] || continue
+      ! above_limit "$base:$old" || found=0
+    done < <(
+      [ -z "$index" ] || export GIT_INDEX_FILE=$index
+      git -C "$top" diff -M --diff-filter=R --name-status -z "$base" 2>/dev/null
+      git -C "$top" diff --cached -M --diff-filter=R --name-status -z "$base" 2>/dev/null
+    )
+  done
   [ -z "$index" ] || rm -f "$index"
   return $found
 }

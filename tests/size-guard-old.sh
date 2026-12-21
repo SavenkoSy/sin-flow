@@ -33,6 +33,9 @@ lacks "the reason does not name the old file" "old.md" "$reason"
 tracked edge.md 19000; mk edge.md 25000; stage
 denied "a file that crosses the limit" "$(run "$repo" 'git commit -m x')"
 
+tracked edge.md 20000; mk edge.md 20001
+denied "a file at the limit that goes above it" "$(run "$repo" 'git commit -am x')"
+
 tracked edge.md 19000; g mv edge.md e2.md; seq 1 900 >> "$repo/e2.md"
 denied "a renamed file that crosses the limit: add -A" "$(run "$repo" 'git add -A && git commit -m x')"
 stage
@@ -69,6 +72,23 @@ denied "an own new large file in a base merge" "$out"
 reason=$(reason_of "$out")
 names "the merge reason names the own file" "- own.md: 25000 bytes" "$reason"
 lacks "the merge reason does not name the base file" "bn.md" "$reason"
+
+tracked old.md 19000; g checkout -q -b f; g mv old.md new.md; g commit -q -m mv
+g checkout -q main; mk old.md 25000; g commit -q -a -m grow
+g checkout -q f; g merge -q --no-commit main >/dev/null 2>&1
+allowed "a base merge that grows a file that the branch renamed" "$(run "$repo" 'git commit --no-edit')"
+mk own.md 25000; stage
+out=$(run "$repo" 'git commit --no-edit')
+denied "an own new large file next to a renamed file that the base grew" "$out"
+reason=$(reason_of "$out")
+names "the reason of that merge names the own file" "- own.md: 25000 bytes" "$reason"
+lacks "the reason of that merge does not name the renamed file" "new.md" "$reason"
+
+tracked w.md 25000; g checkout -q -b f; g rm -q w.md; g commit -q -m rm
+g checkout -q main; echo m > "$repo/other"; stage; g commit -q -m m
+g checkout -q f; g merge -q --no-commit main >/dev/null 2>&1
+head -c 21893 < <(g show main:w.md) > "$repo/own.md"; stage
+denied "a new large file of a base merge, similar to a file that the branch removed earlier" "$(run "$repo" 'git commit --no-edit')"
 
 tracked old.md 25000; echo z >> "$repo/old.md"; g commit -q -a -m e; echo z >> "$repo/old.md"; stage
 allowed "an amend of an old large file" "$(run "$repo" 'git commit --amend --no-edit')"

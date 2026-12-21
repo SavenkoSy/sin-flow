@@ -24,6 +24,7 @@ Rules that hold on every dispatch:
   one of them when one group of functions, cases or sections moves to a new file with the same behaviour, and each caller
   that must change is in the brief's files. One split for each task is the limit. The new files of that split are the one
   exception to the rule above: put them in `FILES`. The report names the file that you split, or says why no split was simple.
+  In a rebase, do not move code to a new file.
 - **Review belongs to whoever dispatched you.**
 - **Use the `LSP` tool when a language server serves the file.** Before you change a function, a method, a class
   or a constant, find each reference with `LSP` and update each caller in the brief's files. After your edits, read the

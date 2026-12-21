@@ -190,6 +190,7 @@ with the seed header (`exit: hotfix`) and one block instead of sections 3–9:
   fix, one task per file; each doc section the fix makes false — `-- update -- why` (the implementer
   edits it, ingest edits no doc).
 - `## Files` — every path the tasks touch: the implementer's ownership and the shipper's commit list.
+  The commit list also holds each new path that the implementer puts in `FILES`.
 - `## Verification` — the step 3 query to re-run with the expected result after the fix; the new spec.
 - `## Gates` — `gates.hotfix: full` → the full gate list (`gates.commands`, else the `gates` lines of
   `## Inferred`); absent → the touched specs plus the repo's lint (CI's gates run on the PR).
