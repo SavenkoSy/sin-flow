@@ -59,7 +59,9 @@ last_wake_step=$(grep -E '^[0-9]+\. ' <<<"$wake" | tail -1)
 case "$last_wake_step" in *'sleep 1200'*) ok ;; *) fail "the last wake step is not the timer: $last_wake_step" ;; esac
 
 merge_rules=$(section 7)
-has_in "a done report with no merge" "$merge_rules" 'A `done` report with no `merged <sha>` and no `next` row for the unit → set the state `done`'
+has_in "a done report with no merge and no PR" "$merge_rules" 'A `done` report with no `merged <sha>`, no PR and no `next` row for the unit → set the state `done`'
+has_in "a done report with an open PR keeps the tab" "$merge_rules" 'A `done` report with no `merged <sha>` and an open PR in the `pr` column of `sin-flow-front status` → set the state `pr`'
+has_in "a pr unit is checked on each wake" "$merge_rules" 'A unit in the state `pr` → on each wake'
 
 start=$(section 1)
 for entry in '`continue:` in the arguments' 'The front exists and `continue:` is absent'; do
@@ -68,6 +70,7 @@ for entry in '`continue:` in the arguments' 'The front exists and `continue:` is
 done
 
 close_rules=$(section 8)
+has_in "section 8 never closes a pr unit" "$close_rules" 'Never close the tab of a unit in the state `pr`.'
 has_in "section 8 names tab-only" "$close_rules" 'A unit in the state `tab-only`'
 tab_close=$(at "$close_rules" 'Run `sin-flow-front close <front> <unit>`. Then set the state `planned`')
 tab_open=$(at "$close_rules" 'Then run `sin-flow-front open <front> <unit>`.')
