@@ -105,11 +105,13 @@ date > "$FLOW_HOME/work/demo/12-3/cloud/done"
 printf 'sin-flow:exec\t%s\tcontinue: old\t\n' "$plan" > "$FLOW_HOME/work/demo/12-3/cloud/next"
 out=$(run --name exec-12-3 --goal 'progress.md has "shipped"' exec "$plan")
 has "the start line" "$out" "started: cloud session session_1 https://claude.ai/code/session_1"
+cmp -s "$root/examples/cloud-bootstrap.sh" "$FLOW_HOME/cloud/bootstrap.sh" && ok || fail "a start copies the current bootstrap.sh into the notes"
 [ ! -e "$FLOW_HOME/work/demo/12-3/cloud/done" ] && [ ! -e "$FLOW_HOME/work/demo/12-3/cloud/next" ] && ok || fail "a start keeps the done or next marker of an earlier session"
 lacks "no local tab line after a cloud start" "$out" "opened:"
 row=$(tail -1 "$FLOW_HOME/cloud-sessions.tsv")
 has "the session id is in the run table" "$row" "	demo	12-3	exec	session_1	https://claude.ai/code/session_1	"
 has "the row is open" "$row" "	open"
+[ -f "$FLOW_HOME/work/demo/12-3/cloud/started-$(cut -f1 <<<"$row")" ] && ok || fail "a start writes the start time of the row it adds"
 prompt=$(cut -f12 <<<"$row")
 has "the request carries only the prompt path" "$(grep '^curl ' "$CALLS")" "{\"text\":\"$prompt\"}"
 lacks "the token is not an argument" "$(grep '^curl ' "$CALLS")" "tok-secret-1"
@@ -119,10 +121,15 @@ has "the notes repository holds the plan" "$(git -C "$scratch/notes.git" show ma
 [ "$(git -C "$scratch/product.git" rev-parse feat/12-3)" = "$(git -C "$product" rev-parse HEAD)" ] || fail "the work branch was not pushed"
 ok
 
+printf 'Plan 12-3: blocked: the cloud session ran no bootstrap in 20 min. Probable causes: x\nPlan 12-3: blocked: the gate needs a local file\n' > "$FLOW_HOME/work/demo/12-3/progress.md"
 options '{"handoff":"cloud","cloud_max_live":1}'
 : > "$CALLS"
 out=$(run --name exec-12-3 exec "$plan")
 has "the cap queues the start" "$out" "queued: 1 cloud sessions are live, the cap is 1"
+pushed=$(git -C "$scratch/notes.git" show main:work/demo/12-3/progress.md)
+lacks "a start drops the no-bootstrap block line from the pushed notes" "$pushed" "ran no bootstrap"
+has "a start keeps the other block lines in the pushed notes" "$pushed" "the gate needs a local file"
+lacks "a start drops the no-bootstrap block line from the local notes" "$(cat "$FLOW_HOME/work/demo/12-3/progress.md")" "ran no bootstrap"
 [ ! -s "$CALLS" ] || fail "a queued start called the trigger"
 has "the queued row" "$(tail -1 "$FLOW_HOME/cloud-sessions.tsv")" "	queued"
 
@@ -173,7 +180,7 @@ git -C "$product" checkout -q -- app.txt
 profile $'cloud.route: cli\n'
 : > "$CALLS"
 out=$(run --name exec-12-3 exec "$plan")
-has "the cli route starts claude --cloud" "$(cat "$CALLS")" "claude -n exec-12-3 --cloud This session runs one sin-flow task"
+has "the cli route starts claude --cloud" "$(cat "$CALLS")" "claude -n exec-12-3 --permission-mode auto --cloud This session runs one sin-flow task"
 lacks "the cli route passes no model by default" "$(cat "$CALLS")" "--model"
 has "the cli route asks for the notes clone" "$(cat "$CALLS")" 'git clone -q --depth 1 --filter=blob:none --sparse "$FLOW_NOTES_URL"'
 has "the cli route runs claude in a terminal" "$out" "started: cloud session session_01AbC https://claude.ai/code/session_01AbC for"
@@ -187,12 +194,25 @@ rows_before=$(wc -l < "$FLOW_HOME/cloud-sessions.tsv")
 rc=0
 out=$(FAKE_CLOUD=trust SIN_FLOW_CLOUD_START_TIMEOUT=2 run --name exec-12-3 exec "$plan") || rc=$?
 [ "$rc" -ne 0 ] || fail "time-out: want a failed start"
-has "time-out: the trust dialog is the probable cause" "$out" 'did not finish in 2 s. The probable cause is the dialog "Trust this folder?"'
-has "time-out: the user step" "$out" "Start claude one time in $product"
+has "time-out: the GitHub connection is the first probable cause" "$out" "Probable causes: GitHub is not connected for the organization of this repository"
+has "time-out: the connect page" "$out" "connect it at https://claude.ai/code and install the Claude GitHub App on it"
+has "time-out: the hand-off hint" "$out" "Then hand off again"
+has "time-out: the user step" "$out" "start claude one time in $product"
 has "time-out: the local line is printed" "$out" "paste into a new terminal tab"
 kill -0 "$(cat "$CALLS.pid")" 2>/dev/null && fail "time-out: the claude process still runs" || ok
 [ "$(wc -l < "$FLOW_HOME/cloud-sessions.tsv")" -eq "$rows_before" ] || fail "time-out: a row was added"
 ok
+rows=$(sin-flow-cloud check "$product")
+has "check cli: the notes URL is an owner step" "$rows" "?	project	cloud-notes-url	FLOW_NOTES_URL of the cloud environment is not readable here"
+has "check cli: no default environment is a warning" "$rows" "!	project	cloud-env	no default cloud environment is set	owner: run /remote-env in Claude Code and pick the environment of this repository"
+lacks "check cli: the environment fix no longer names the notes URL" "$(grep 'cloud-env' <<< "$rows")" "Set FLOW_NOTES_URL"
+has "check cli: the GitHub row names the organization" "$rows" "on the organization o, on this repository"
+mkdir -p "$FLOW_HOME/work/demo/x/cloud"
+: > "$FLOW_HOME/work/demo/x/cloud/bootstrap.report"
+rows=$(sin-flow-cloud check "$product")
+has "check cli: a report turns the notes URL row ok" "$rows" "✓	project	cloud-notes-url	a cloud session cloned the notes"
+has "check cli: a report turns the GitHub row ok" "$rows" "✓	project	cloud-github	a cloud session reached this repository and the notes"
+rm -r "$FLOW_HOME/work/demo/x"
 rc=0
 out=$(FAKE_CLOUD=large run --name exec-12-3 exec "$plan") || rc=$?
 [ "$rc" -ne 0 ] || fail "too large: want a failed start"
@@ -201,6 +221,7 @@ has "too large: the local line is printed" "$out" "paste into a new terminal tab
 options '{"handoff":"cloud","cloud_max_live":0,"cloud_model":"flag"}'
 : > "$CALLS"
 has "probe shows the terminal and the time limit" "$(run --probe --name exec-12-3 exec "$plan")" "(in a pseudo-terminal, at most 120 s)"
+has "probe request names the permission mode" "$(run --probe --name exec-12-3 exec "$plan")" "claude -n exec-12-3 --permission-mode auto"
 run --name exec-12-3 exec "$plan" >/dev/null
 has "cloud_model: flag passes the model" "$(cat "$CALLS")" "--model $(sin-flow-profile model exec "$product" | cut -d' ' -f1)"
 profile ""

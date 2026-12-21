@@ -76,6 +76,12 @@ push_notes() {
   unlock_notes
 }
 
+bootstrap_on_remote() {
+  local branch
+  branch=$(git -C "$FLOW_HOME" branch --show-current)
+  git -C "$FLOW_HOME" show "refs/remotes/origin/${branch:-main}:cloud/bootstrap.sh" 2>/dev/null | cmp -s - "$plugin/examples/cloud-bootstrap.sh"
+}
+
 epoch_of() {
   date -u -j -f %Y%m%dT%H%M%SZ "$1" +%s 2>/dev/null ||
     date -u -d "$(printf '%s' "$1" | sed -E 's/^(....)(..)(..)T(..)(..)(..)Z$/\1-\2-\3 \4:\5:\6/')" +%s 2>/dev/null || date -u +%s
@@ -171,7 +177,7 @@ launch() {
       fi
       ;;
     cli)
-      local cli=(claude -n "$name") limit=${SIN_FLOW_CLOUD_START_TIMEOUT:-120}
+      local cli=(claude -n "$name" --permission-mode auto) limit=${SIN_FLOW_CLOUD_START_TIMEOUT:-120}
       [ -z "$account" ] || cli=(env CLAUDE_CONFIG_DIR="$account" "${cli[@]}")
       [ "$(pref cloud_model)" != flag ] || [ -z "$model" ] || cli+=(--model "$model")
       cli+=(--cloud "$(cat "$FLOW_HOME/$prompt")")
@@ -184,7 +190,7 @@ launch() {
         return 5
       fi
       if [ "$rc" -eq 124 ] && [ -z "$session" ]; then
-        echo "sin-flow-cloud: claude --cloud did not finish in $limit s. The probable cause is the dialog \"Trust this folder?\". Start claude one time in $cwd, accept the dialog, then hand off again" >&2
+        echo "sin-flow-cloud: claude --cloud did not finish in $limit s. Probable causes: GitHub is not connected for the organization of this repository (connect it at https://claude.ai/code and install the Claude GitHub App on it), or the dialog \"Trust this folder?\" (start claude one time in $cwd and accept it). Then hand off again" >&2
         return 5
       fi
       if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ]; then
@@ -248,7 +254,7 @@ prompt_text() {
 cmd_start() {
   local probe=${1:-} cwd=${FLOW_CWD:?FLOW_CWD is not set} tab=${FLOW_NAME:?FLOW_NAME is not set}
   local stage=${FLOW_STAGE:-} target=${FLOW_TARGET:-} extra=${FLOW_EXTRA:-} task=${FLOW_TASK:-} goal=${FLOW_GOAL:-}
-  local key slug id work route branch ts notes_branch prompt account flow_real rel max live text parent root
+  local key slug id work route branch ts notes_branch prompt account flow_real rel max live text parent root tmp
   key=$("$prof" key "$cwd" 2>/dev/null) || fail 3 "no profile for $cwd. A cloud start needs a profile"
   slug=$(field "$key" repo.slug)
   [ -n "$slug" ] || fail 3 "the profile $key has no repo.slug"
@@ -278,7 +284,7 @@ cmd_start() {
     if [ "$route" = trigger ]; then
       echo "request: curl -sS -X POST \"\$FLOW_FIRE_URL\" -H \"Authorization: Bearer \$FLOW_FIRE_TOKEN\" -H \"anthropic-beta: experimental-cc-routine-2026-04-01\" -H \"anthropic-version: 2023-06-01\" -H \"Content-Type: application/json\" -d '{\"text\":\"$prompt\"}'  (trigger file: $(trigger_env_of "$key" "$account"))"
     else
-      echo "request: cd $cwd && ${account:+CLAUDE_CONFIG_DIR=$account }claude -n $tab$([ "$(pref cloud_model)" != flag ] || printf ' --model %s' "${FLOW_MODEL:-}") --cloud \"\$(cat $FLOW_HOME/$prompt)\"  (in a pseudo-terminal, at most ${SIN_FLOW_CLOUD_START_TIMEOUT:-120} s)"
+      echo "request: cd $cwd && ${account:+CLAUDE_CONFIG_DIR=$account }claude -n $tab --permission-mode auto$([ "$(pref cloud_model)" != flag ] || printf ' --model %s' "${FLOW_MODEL:-}") --cloud \"\$(cat $FLOW_HOME/$prompt)\"  (in a pseudo-terminal, at most ${SIN_FLOW_CLOUD_START_TIMEOUT:-120} s)"
     fi
     echo "prompt:"
     printf '%s\n' "$text"
@@ -293,8 +299,15 @@ cmd_start() {
 
   mkdir -p "$FLOW_HOME/cloud/prompts" "$work/cloud"
   rm -f "$work/cloud/done" "$work/cloud/next"
+  if [ -f "$work/progress.md" ]; then
+    tmp=$(mktemp)
+    grep -v '^Plan [^ ]*: blocked: the cloud session ran no bootstrap in ' "$work/progress.md" > "$tmp" || true
+    cat "$tmp" > "$work/progress.md"
+    rm -f "$tmp"
+  fi
   printf '%s\n' "$text" > "$FLOW_HOME/$prompt"
   parent=$(sed -n 's/^extends:[[:space:]]*//p' "$FLOW_HOME/profiles/$key/profile.md" 2>/dev/null | head -1)
+  cmp -s "$plugin/examples/cloud-bootstrap.sh" "$FLOW_HOME/cloud/bootstrap.sh" || cp "$plugin/examples/cloud-bootstrap.sh" "$FLOW_HOME/cloud/bootstrap.sh"
   push_notes "cloud start $key $id" "work/$key/$id" "profiles/$key" ${parent:+"profiles/$parent"} cloud
 
   max=$(pref cloud_max_live)
@@ -307,6 +320,7 @@ cmd_start() {
     exit 0
   fi
   launch "$route" "$key" "$cwd" "$account" "$tab" "$prompt" "${FLOW_MODEL:-}" || exit $?
+  now > "$work/cloud/started-$ts"
   add_row "$ts" "$key" "$id" "${stage#sin-flow:}" "$session" "${url:--}" "${account:--}" "$route" "$branch" "$notes_branch" "$cwd" "$prompt" open
   echo "started: cloud session $session ${url:-} for \"$tab\" ($key $id). The local watcher reads its result."
   open_tab "$session" "$cwd" "$account" "$tab"
@@ -450,11 +464,16 @@ after_ship() {
     "continue: the cloud run shipped $url and the watcher merged it as $sha. Run only the steps after the merge." || true
 }
 
+drop_boot_mark() {
+  git -C "$FLOW_HOME" push -q origin --delete "refs/heads/$1-boot" >/dev/null 2>&1 || true
+}
+
 watch_pass() {
-  local ts key id stage sid url account route branch notes_branch cwd prompt state work line next nstage ntarget nextra nlevel max live hours age fetched
+  local ts key id stage sid url account route branch notes_branch cwd prompt state work line next nstage ntarget nextra nlevel max live hours age fetched start boot mark pushed
   max=$(pref cloud_max_live)
   max=${max%%.*}
   hours=${SIN_FLOW_CLOUD_HOURS:-24}
+  boot=${SIN_FLOW_CLOUD_BOOT_MINUTES:-20}
   while IFS=$'\t' read -r ts key id stage sid url account route branch notes_branch cwd prompt state; do
     [ -n "$ts" ] || continue
     work="$FLOW_HOME/work/$key/$id"
@@ -462,8 +481,13 @@ watch_pass() {
       live=$(rows '^open$' | awk -F'\t' -v a="$account" '$7 == a' | wc -l | tr -d ' ')
       [ "${max:-0}" -gt 0 ] 2>/dev/null && [ "$live" -ge "$max" ] && continue
       [ "$account" != - ] || account=""
+      pushed=""
+      cmp -s "$plugin/examples/cloud-bootstrap.sh" "$FLOW_HOME/cloud/bootstrap.sh" || cp "$plugin/examples/cloud-bootstrap.sh" "$FLOW_HOME/cloud/bootstrap.sh"
+      bootstrap_on_remote && pushed=1
+      (push_notes "cloud refresh bootstrap $key $id" cloud) && pushed=1
       if launch "$route" "$key" "$cwd" "$account" "$stage-$id" "$prompt"; then
         set_row "$ts" 5 "$session"; set_row "$ts" 6 "${url:--}"; set_row "$ts" 13 open
+        [ -z "$pushed" ] || { mkdir -p "$work/cloud" && now > "$work/cloud/started-$ts"; }
         echo "STARTED $key $id: $session ${url:-}"
       else
         set_row "$ts" 13 failed
@@ -493,6 +517,7 @@ watch_pass() {
     if [ -n "$line" ]; then
       echo "BLOCKED $key $id: $line · ${url}"
       set_row "$ts" 13 blocked
+      drop_boot_mark "$notes_branch"
       continue
     fi
     if [ -n "$fetched" ] && [ -f "$work/cloud/done" ]; then
@@ -500,10 +525,22 @@ watch_pass() {
       set_row "$ts" 13 closed
       continue
     fi
+    start=$(cat "$work/cloud/started-$ts" 2>/dev/null || true)
+    mark=0
+    if [ -z "$fetched" ] && [ -n "$start" ] && [ $(( $(date -u +%s) - $(epoch_of "$start") )) -ge $(( boot * 60 )) ]; then
+      git -C "$FLOW_HOME" ls-remote --exit-code origin "refs/heads/$notes_branch" "refs/heads/$notes_branch-boot" >/dev/null 2>&1 || mark=$?
+    fi
+    if [ "$mark" -eq 2 ]; then
+      printf 'Plan %s: blocked: the cloud session ran no bootstrap in %s min. Probable causes: FLOW_NOTES_URL is not set in the cloud environment, a dialog waits in %s, or GitHub is not connected for the organization of the repository\n' "$id" "$boot" "$url" >> "$work/progress.md"
+      echo "BLOCKED $key $id: no bootstrap in $boot min · ${url}"
+      set_row "$ts" 13 blocked
+      continue
+    fi
     age=$(( ( $(date -u +%s) - $(epoch_of "$ts") ) / 3600 ))
     if [ "$age" -ge "$hours" ]; then
       echo "STALE $key $id: no result in $hours h · ${url}"
       set_row "$ts" 13 stale
+      drop_boot_mark "$notes_branch"
     fi
   done < <(rows '^(open|queued)$')
 }
@@ -679,7 +716,8 @@ cmd_stop() {
     [ ! -d "work/$key/reviews" ] || git add -A -- "work/$key/reviews" 2>/dev/null || true
     find "work/$key/$id/screens" -type f \( -name '*.png' -o -name '*.jpg' -o -name '*.webp' \) -size -3M -exec git add -f -- {} + 2>/dev/null || true
     git diff --cached --quiet || git commit -q -m "cloud ${stage:-task} $key $id" >/dev/null 2>&1
-    git push -q origin "HEAD:refs/heads/${notes_branch:-$(git branch --show-current)}" >/dev/null 2>&1
+    git push -q origin "HEAD:refs/heads/${notes_branch:-$(git branch --show-current)}" >/dev/null 2>&1 &&
+      { git push -q origin --delete "refs/heads/${notes_branch:-$(git branch --show-current)}-boot" >/dev/null 2>&1 || true; }
   ) || echo "sin-flow-cloud: the notes were not pushed" >&2
   return 0
 }
@@ -859,7 +897,7 @@ cmd_home() {
 }
 
 cmd_check() {
-  local dir=${1:-$PWD} key="" stages route envf names plugin_mode
+  local dir=${1:-$PWD} key="" stages route envf names plugin_mode org
   out() { printf '%s\t%s\t%s\t%s\t%s\n' "$@"; }
   key=$("$prof" key "$dir" 2>/dev/null || true)
   stages=$([ -z "$key" ] || field "$key" cloud.stages)
@@ -907,14 +945,21 @@ cmd_check() {
       if jq -e '.remote.defaultEnvironmentId // empty' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" "$dir/.claude/settings.json" >/dev/null 2>&1; then
         out '✓' project cloud-env "a default cloud environment is set" ""
       else
-        out '!' project cloud-env "no default cloud environment is set" "owner: run /remote-env in Claude Code and pick the environment of this repository. Set FLOW_NOTES_URL in that environment"
+        out '!' project cloud-env "no default cloud environment is set" "owner: run /remote-env in Claude Code and pick the environment of this repository"
+      fi
+      if ls "$FLOW_HOME/work/$key"/*/cloud/bootstrap.report >/dev/null 2>&1; then
+        out '✓' project cloud-notes-url "a cloud session cloned the notes" ""
+      else
+        out '?' project cloud-notes-url "FLOW_NOTES_URL of the cloud environment is not readable here" "owner: run /remote-env in Claude Code and set FLOW_NOTES_URL to the clone URL of the notes repository. Then run: sin-flow-cloud probe --start"
       fi ;;
     *) out '✗' project cloud-route "cloud_route is '$route'" "set cloud_route to trigger or cli" ;;
   esac
+  org=$(field "$key" repo.slug)
+  org=${org%%/*}
   if ls "$FLOW_HOME/work/$key"/*/cloud/bootstrap.report >/dev/null 2>&1; then
     out '✓' project cloud-github "a cloud session reached this repository and the notes" ""
   else
-    out '?' project cloud-github "no cloud session ran for $key yet" "owner: at claude.ai/code connect GitHub and install the Claude GitHub App on this repository and on the notes repository. Then run: sin-flow-cloud probe --start"
+    out '?' project cloud-github "no cloud session ran for $key yet" "owner: at claude.ai/code connect GitHub and install the Claude GitHub App on the organization $org, on this repository and on the notes repository. Then run: sin-flow-cloud probe --start"
   fi
 }
 
