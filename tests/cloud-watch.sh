@@ -433,7 +433,7 @@ awk -F'\t' -v OFS='\t' 'NR > 1 && $13 ~ /^(open|queued)$/ { $13 = "closed" } { p
 echo stale > "$FLOW_HOME/cloud/bootstrap.sh"
 git -C "$FLOW_HOME" commit -q -am "stale bootstrap"
 git -C "$FLOW_HOME" push -q origin HEAD:refs/heads/main
-git clone -q "$scratch/notes.git" "$scratch/other"
+git clone -q --no-hardlinks "$scratch/notes.git" "$scratch/other"
 git -C "$scratch/other" commit -q --allow-empty -m diverge
 git -C "$scratch/other" push -q origin main
 rejected_ts=$(minutes_ago 30 1100)
@@ -477,7 +477,7 @@ has "an old row with an empty stage is read with its columns in place" "$out" "D
 expect "an old row with an empty stage is closed" closed "$(state_of 11-1)"
 lacks "an old row with an empty stage gets no block line" "$(cat "$FLOW_HOME/work/demo/11-1/progress.md" 2>/dev/null || true)" "ran no bootstrap"
 
-printf '#!/bin/sh\nwhile read old new ref; do case "$new" in 0*) echo "$ref" >> "%s"; exit 1 ;; esac; done\n' "$SEEN/refused" > "$scratch/notes.git/hooks/pre-receive"
+printf '#!/bin/sh\nwhile read old new ref; do case "$new" in *[!0]*) ;; *) echo "$ref" >> "%s"; exit 1 ;; esac; done\n' "$SEEN/refused" > "$scratch/notes.git/hooks/pre-receive"
 chmod +x "$scratch/notes.git/hooks/pre-receive"
 in_cloud 11-2 reviewed
 push_mark 11-2
