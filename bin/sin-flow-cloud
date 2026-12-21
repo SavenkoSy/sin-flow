@@ -87,7 +87,7 @@ epoch_of() {
     date -u -d "$(printf '%s' "$1" | sed -E 's/^(....)(..)(..)T(..)(..)(..)Z$/\1-\2-\3 \4:\5:\6/')" +%s 2>/dev/null || date -u +%s
 }
 
-rows() { [ ! -f "$table" ] || awk -F'\t' -v s="$1" 'NR > 1 && $13 ~ s' "$table"; }
+rows() { [ ! -f "$table" ] || awk -F'\t' -v OFS='\t' -v s="$1" 'NR > 1 && $13 ~ s { for (i = 1; i <= NF; i++) if ($i == "") $i = "-"; print }' "$table"; }
 
 set_row() {
   local ts=$1 col=$2 value=$3 tmp
@@ -466,11 +466,14 @@ after_ship() {
 }
 
 drop_boot_mark() {
-  git -C "$FLOW_HOME" push -q origin --delete "refs/heads/$1-boot" >/dev/null 2>&1 || true
+  local ref="refs/heads/$1-boot"
+  git -C "$FLOW_HOME" ls-remote --exit-code origin "$ref" >/dev/null 2>&1 || return 0
+  git -C "$FLOW_HOME" push -q origin --delete "$ref" >/dev/null 2>&1 || true
+  ! git -C "$FLOW_HOME" ls-remote --exit-code origin "$ref" >/dev/null 2>&1 || echo "MARK kept $1-boot"
 }
 
 watch_pass() {
-  local ts key id stage sid url account route branch notes_branch cwd prompt state work line next nstage ntarget nextra nlevel max live hours age fetched start boot mark pushed
+  local ts key id stage sid url account route branch notes_branch cwd prompt state work line next nstage ntarget nextra nlevel max live hours age fetched start boot mark pushed tab
   max=$(pref cloud_max_live)
   max=${max%%.*}
   hours=${SIN_FLOW_CLOUD_HOURS:-24}
@@ -486,7 +489,8 @@ watch_pass() {
       cmp -s "$plugin/examples/cloud-bootstrap.sh" "$FLOW_HOME/cloud/bootstrap.sh" || cp "$plugin/examples/cloud-bootstrap.sh" "$FLOW_HOME/cloud/bootstrap.sh"
       bootstrap_on_remote && pushed=1
       (push_notes "cloud refresh bootstrap $key $id" cloud) && pushed=1
-      if launch "$route" "$key" "$cwd" "$account" "$stage-$id" "$prompt"; then
+      tab=${stage#-}
+      if launch "$route" "$key" "$cwd" "$account" "${tab:+$tab-}$id" "$prompt"; then
         set_row "$ts" 5 "$session"; set_row "$ts" 6 "${url:--}"; set_row "$ts" 13 open
         [ -z "$pushed" ] || { mkdir -p "$work/cloud" && now > "$work/cloud/started-$ts"; }
         echo "STARTED $key $id: $session ${url:-}"
