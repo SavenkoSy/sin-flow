@@ -91,6 +91,7 @@ upstream_hit() {
     file=${BASH_REMATCH[2]}
     bare=${s/"${BASH_REMATCH[0]}"/}
     case "$file" in \"*\"|\'*\') file=${file#?}; file=${file%?} ;; esac
+    case "$file" in *=@*) file=${file#*=@} ;; esac
     file=${file/#\~/$HOME}
     [ -f "$file" ] && grep -Eq -- "$FLOW_NOTE" "$file" && return 0
   fi

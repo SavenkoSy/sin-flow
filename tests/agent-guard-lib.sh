@@ -61,6 +61,9 @@ echo 'Fixes org/repo#8' > "$scratch/body-bad2.md"
 echo 'Ref #3' > "$scratch/body-ok.md"
 printf '.env\n' > "$scratch/list-bad.txt"
 printf 'src/s.txt\na.txt\n' > "$scratch/list-ok.txt"
+printf '.env' > "$scratch/list-nonl.txt"
+printf 'src/s.txt' > "$scratch/list-ok-nonl.txt"
+printf '.env\0' > "$scratch/list-nul.txt"
 repo=$scratch/repo
 q=$scratch/q
 

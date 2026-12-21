@@ -181,6 +181,9 @@ good1 upstream-writes exec Bash "gh pr create --title t --body-file '$W/7/pr-bod
 good1 upstream-writes exec Bash "gh pr create --title t --body-file=$W/7/pr-body.md" "$P" agent_id=a1
 bad upstream-writes exec Bash "sin-flow-gh pr create --title t --body-file $W/7/leak-body.md" "$P" agent_id=a1
 bad1 upstream-writes exec Bash "gh pr create --title t --body-file $W/7/pr-body.md --body 'see ~/.claude/x'" "$P" agent_id=a1
+bad upstream-writes plan Bash "gh api -X PATCH repos/o/r/issues/comments/9 -F body=@$W/7/leak-body.md" "$P"
+bad1 upstream-writes plan Bash "sin-flow-gh api -X PATCH repos/o/r/issues/comments/9 -F \"body=@$W/7/leak-body.md\"" "$P"
+good upstream-writes plan Bash "gh api -X PATCH repos/o/r/issues/comments/9 -F body=@$W/7/issue-body.md" "$P"
 good1 upstream-writes ingest Bash "gh issue comment 5 --body x" "$P"
 good1 upstream-writes exec Bash "gh issue comment 5 --body x" "$P"
 good1 upstream-writes plan Bash "$HD" "$P"

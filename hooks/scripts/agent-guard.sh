@@ -103,6 +103,7 @@ if [ "$tool" = Bash ]; then
   gdir_re="^git +-C +($qv)"
   re_push='^git( -C [^ ]+)? push( |$)'
   re_commit='^git( -C [^ ]+)? commit( |$)'
+  re_feed='(printf|echo)[^;&|]*\|[[:space:]]*git[^;&|]*--pathspec-from-file'
   secret_re='(^|/)(\.env[^/]*|[^/]*\.pem|[^/]*\.key|[^/]*\.p12|credentials[^/]*|id_[a-z0-9]+)$'
   closing_re='\b(clos(e|es|ed)|fix(es|ed)?|resolv(e|es|ed))\b:?[[:space:]]+([[:alnum:]._-]+/[[:alnum:]._-]+)?#[0-9]+'
   redir_re='(^|[^>])>[[:space:]]*[^>[:space:];|&]*'
@@ -191,22 +192,28 @@ if [ "$tool" = Bash ]; then
   }
 
   pathspec_file_paths() {
-    local f line toks=()
+    local f line tok expanded toks=()
     if [ "$1" = - ]; then
-      [[ $last =~ ^(printf|echo)\  ]] || return 0
+      [[ $last =~ ^(printf|echo)\  ]] && [[ $last != *'$'* && $last != *'`'* && $2 != *'<'* ]] \
+        && [[ $command =~ $re_feed ]] || { unknown=1; return 0; }
       read -ra toks <<<"${last#* }"
-      for line in ${toks[@]+"${toks[@]}"}; do paths+=("$(unquote "$line")"); done
+      for tok in ${toks[@]+"${toks[@]}"}; do
+        expanded=$(printf '%b' "$(unquote "$tok")")
+        while IFS= read -r line || [ -n "$line" ]; do
+          [ -z "$line" ] || paths+=("$line")
+        done <<<"$expanded"
+      done
       return 0
     fi
     f=$(resolve "$(git_dir "$2")" "$1")
     [ -n "$f" ] && [ -r "$f" ] || return 0
-    while IFS= read -r line; do
+    while IFS= read -r line || [ -n "$line" ]; do
       [ -z "$line" ] || paths+=("$line")
     done < "$f"
   }
 
   shipper_add() {
-    local tok seen_add="" paths=() upd="" force="" pf="" skip="" flags=-mo exclude=--exclude-standard hit
+    local tok seen_add="" paths=() upd="" force="" pf="" skip="" nul="" unknown="" flags=-mo exclude=--exclude-standard hit
     [[ $1 =~ ^git(\ -C\ [^\ ]+)?\ add(\ |$) ]] || return 0
     for tok in $1; do
       if [ -z "$seen_add" ]; then
@@ -219,6 +226,7 @@ if [ "$tool" = Bash ]; then
         --force) force=1 ;;
         --pathspec-from-file) skip=1 ;;
         --pathspec-from-file=*) pf=${tok#*=} ;;
+        --pathspec-file-nul) nul=1 ;;
         --*) ;;
         -*u*) upd=1 ;;
         -*f*) force=1 ;;
@@ -227,9 +235,11 @@ if [ "$tool" = Bash ]; then
       esac
     done
     if [ -n "$pf" ]; then
-      pathspec_file_paths "$(unquote "$pf")" "$1"
-      [ ${#paths[@]} -gt 0 ] || return 0
+      [ -z "$nul" ] || unknown=1
+      [ -n "$unknown" ] || pathspec_file_paths "$(unquote "$pf")" "$1"
+      [ -n "$unknown" ] || [ ${#paths[@]} -gt 0 ] || return 0
     fi
+    [ -z "$unknown" ] || paths=()
     [ -z "$upd" ] || flags=-m
     [ -z "$force" ] || exclude=
     hit=$(git -C "$(git_dir "$1")" ls-files $flags $exclude -- ${paths[@]+"${paths[@]}"} 2>/dev/null | grep -E "$secret_re" | head -1)
