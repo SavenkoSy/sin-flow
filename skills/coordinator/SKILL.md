@@ -93,12 +93,14 @@ For each `next` row, take its six values: stage, target, extra, level, cwd and n
 The exec worker runs `sin-flow-automerge` as today. The coordinator runs no merge command.
 
 - A `done` report with `merged <sha>` → set the state `merged` and run `sin-flow-front seen`. Write one line to the owner: the unit, the PR and what changed.
-- A `done` report with no `merged <sha>` and no `next` row for the unit → set the state `done` and run `sin-flow-front seen`.
+- A `done` report with no `merged <sha>` and an open PR in the `pr` column of `sin-flow-front status` → set the state `pr` and run `sin-flow-front seen`. Keep the tab. The exec worker watches the PR for review comments until the merge.
+- A `done` report with no `merged <sha>`, no PR and no `next` row for the unit → set the state `done` and run `sin-flow-front seen`.
+- A unit in the state `pr` → on each wake, run `gh pr view <pr> --json state,mergeCommit,comments,reviews,commits`. A merged PR → set the state `merged` and write one line to the owner. An open PR with a review or a comment that is newer than its last commit, and a worker that reported `done` → send that review or comment to the worker with `orca orchestration send --to dispatch:<dispatch>`.
 - A `blocked` report that names a reason of `sin-flow-automerge` (`gate`, `review`, `human-path`, `ui`, `state`) → set the state `pr`. Show the owner the PR, the reasons and the paths of `look.tsv`. For the reason `ui`, show the screen paths. Send the word of the owner to the worker with `orca orchestration send --to dispatch:<dispatch>`.
 
 ## 8. Close
 
-A unit in the state `merged` or `done` with no later stage → run `sin-flow-front close <front> <unit>`.
+A unit in the state `merged` or `done` with no later stage → run `sin-flow-front close <front> <unit>`. Never close the tab of a unit in the state `pr`.
 
 A unit in the state `tab-only` has an idle tab and no worker. Run `sin-flow-front close <front> <unit>`. Then set the state `planned` with `sin-flow-front set`. Then run `sin-flow-front open <front> <unit>`.
 
