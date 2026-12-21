@@ -10,7 +10,7 @@ Read by ingest, plan, exec and `sin-flow:shipper` whenever the profile is in ups
 - `<fork-owner>` = `repo.fork` up to the `/`.
 
 ## Rules to read
-In the checkout at `origin/<base>`, before step 1 of ingest and in plan Step 3, each that exists:
+In the checkout at `origin/<base>`, before step 1 of ingest and in `skills/plan/reference/rows.md`, each that exists:
 `CONTRIBUTING.md`, `.github/CONTRIBUTING.md`, `docs/CONTRIBUTING.md`; the PR template
 (`.github/pull_request_template.md`, `.github/PULL_REQUEST_TEMPLATE.md`, `.github/PULL_REQUEST_TEMPLATE/*.md`,
 `PULL_REQUEST_TEMPLATE.md`); `.github/ISSUE_TEMPLATE/*` (`.md` and `.yml` forms); `AGENTS.md`; `CLAUDE.md`;
@@ -27,8 +27,6 @@ the line.
   ingest reused an existing issue and opened none: show the user the exact title and body, post only on their "yes",
   then add `upstream.first_issue: <issue or PR URL>` to the profile frontmatter.
 - After that, issues, the PR, PR comments and review replies go out without asking.
-- Never upstream: a plan mirror, evidence comments, board or status moves, `--assignee`, `--milestone`,
-  reviewer requests, closing or approving anything, links to `~/.claude/` or any local path.
 - One logical change per PR, minimal diff, no drive-by reformatting. No ping for review more than once a week.
 
 ## Issue body
@@ -60,8 +58,8 @@ or the whole body where the repo dictates nothing:
 
 - The linked issue uses the closing keyword the repo asks for (`Fixes #<n>` by default).
 - AI disclosure in the form the repo asks for; an `Assisted-by:` commit trailer only when the repo asks for one.
-- Never claim a human reviewed or tested what no human did.
-- Visual proof the template asks for: images uploaded to the PR, never committed; when they cannot be uploaded,
+- Claim only the review and the test that a human did.
+- Visual proof the template asks for: images uploaded to the PR, kept outside the commits; when they cannot be uploaded,
   the section says so and the final message tells the user.
 - In upstream mode only, these override exec's default PR body, the non-closing `Ref #<N>` rule and
   the shipper's AI-attribution strip.
@@ -73,4 +71,4 @@ One per review comment, inline, in English, plain:
     I kept <X> because <concrete reason: test, constraint, link>. Happy to switch to <their option> if you prefer.
     Good catch — I don't know yet; checking <what> and will reply here.
 
-Never argue twice; no praise, no apologies, no restated diff; never "ready to merge".
+Answer each point once. Give the change and the reason, and leave the merge call to the maintainers.

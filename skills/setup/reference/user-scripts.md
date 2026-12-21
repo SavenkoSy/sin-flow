@@ -46,7 +46,7 @@ review goes on without that reviewer, and the other reviewers still run. `/sin-f
 
 `sin-flow-profile <key> mirror` prints the mirror route of a repo: `off`, `github` or the expanded script path. An
 absent `notes.mirror` follows the `## Inferred` notes line. The mirror script gets one of three commands. `<ticket>`
-is the id on the plan's `ticket:` line, and `<file>` is a `sin-flow-mirror` copy, never split.
+is the id on the plan's `ticket:` line, and `<file>` is a `sin-flow-mirror` copy, in one piece.
 
 - `<script> put <ticket> <file>`: keep one copy of the plan on the ticket. Make it the first time, then replace it.
   Print its URL and exit `0`.

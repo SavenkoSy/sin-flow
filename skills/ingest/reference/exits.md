@@ -13,10 +13,10 @@ question: show it in the first message (per unit: title, repo, type, `after: <id
 under `## Decisions`. Same repo: the unit starts at once on the branch of `<id>`. Different repos: every unit starts at
 once in its own plan tab, with no `after:`. The spec carries the shared contract as far as ingest knows it. The unit that
 fixes the contract first sends the final contract to the other tab (`SKILL.md` § 5, a new fact). `after: <id>` across
-repos only when a unit cannot start at all without the merged code of `<id>`. It waits in `sin-flow:plan` Step 1. Then run everything below once per unit, in map order. A unit in
+repos only when a unit cannot start at all without the merged code of `<id>`. It waits by `skills/plan/reference/branches.md`. Then run everything below once per unit, in map order. A unit in
 another repo takes everything from that repo's profile. A unit in a repo with no profile follows `sin-flow:setup`'s
 Onboard step 0 (`skills/setup/reference/onboard.md`). The user's own repo that is not this checkout's `origin` → one line «run /sin-flow:setup inside
-`<slug>`'s checkout», then stop this ingest with every unit of the map. Never onboard that repo from this checkout.
+`<slug>`'s checkout», then stop this ingest with every unit of the map. Onboard that repo only in its own checkout.
 Someone else's repo → onboard it in this session first, then it goes on like every other unit: its own seed,
 `after: <id>` when it waits, and its tab in the same turn as the others.
 
@@ -29,13 +29,13 @@ Someone else's repo → onboard it in this session first, then it goes on like e
   --search "<area terms>" --json number,title,milestone`); none fits → drop it and say so in the report's
   `ticket:` line. English. The body names the
   source, states the problem and the measured cause in a paragraph each, carries the evidence inline;
-  it does not restate the ticket you read. Someone else's ticket is never closed or retitled, and a board
+  it does not restate the ticket you read. Someone else's ticket keeps its state and its title, and a board
   status moves only as § Hand-off says.
 - **`tracker.kind: local`:** no remote unit. The id is `<N-M>` (next free in the owning epic — one
   above the highest id in the backlog and in `work/<key>/*/plan.md`, compared numerically per
   segment so `1-1` never reads as `1-10`) or `<slug>`; `status: ready-for-dev` in the plan header.
-  The owning epic is the one whose stories already touch the surface; never a new epic, never a
-  question — pick the closest and record why.
+  The owning epic is the one whose stories already touch the surface; pick the closest one yourself, and
+  record why.
 
 ## Worktree
 
@@ -57,7 +57,7 @@ and, in the cwd:
 - the count is not 0, but the PR of the current branch is merged: `git switch -c <branch> origin/<base>`, and the old
   branch stays. A squash merge leaves the old commits outside `<base>`, so the count alone does not show it. The check:
   `sin-flow-gh pr list --head "$(git branch --show-current)" --state merged --limit 1 --json number --jq length` prints 1.
-- otherwise: ask the user, never create a second one.
+- otherwise: ask the user, and wait for the answer before any second worktree.
 
 Only the first unit takes it; every other unit gets a new one as below.
 
@@ -76,7 +76,7 @@ append the inbox row SKILL.md § Hard boundaries names.
 For a unit with `after: <id>` in the same repo, pass `--base <branch of the first unit>`: the script does not fetch a
 local base. The seed `base:` names that branch.
 
-Opening a tab in that worktree is the hand-off's job (`sin-flow-handoff --cwd <wt>`), never this step's.
+Opening a tab in that worktree is the hand-off's job (`sin-flow-handoff --cwd <wt>`).
 
 ## Seed (plan, epic)
 
@@ -107,17 +107,17 @@ Sections, in this order; one with nothing to say carries one line saying so:
 4. `## Evidence` — one link per file in `<work>/evidence/`, each with date, base SHA, what it measures.
    An entry with query text, numbers, date and SHA **is** a measurement to `sin-flow:plan`.
 5. `## Decisions (locked with the user, <date>)` — the user's answers, one line each, dated. Binding:
-   `sin-flow:plan` copies them verbatim and never reopens them.
+   `sin-flow:plan` copies them verbatim and keeps them closed.
 6. `## Open decisions` — who decides, what it blocks; `sin-flow:plan` settles each as a `Ruling:` with the
    rejected alternative beside it.
 7. `## Not in scope` — what the user said to leave, in their words; a defect seen on the way goes into
-   the fix, not here; a unit of the map is never here.
+   the fix, not here; a unit of the map goes in the `## Map` of the spec.
 8. `## File clusters` — the files the fix touches, each verified at the base commit, `NOT FOUND`
    otherwise; plus every doc section the fix makes false (heading and line range).
 9. `## Branch and PR skeleton` — the branch, and the PR title by convention (`[<ID>] <title>` when the
    tracker gives an id).
 10. `## Finish line` — one line: *the coding stage commits, pushes and opens the PR itself, in the same
-    session, without asking.* It authorizes the downstream stages, never this skill.
+    session, without asking.* It authorizes the downstream stages only.
 
 **More than one unit → one spec**, `~/.claude/sin-flow/work/<key>/<first id>/spec.md`: a `## Map` table with
 exactly the columns `| id | repo | title | worktree | plan | after |`, one row per unit, then the decisions every
@@ -126,27 +126,27 @@ issue on GitHub.
 
 ## Mirror to the issue
 
-`sin-flow-profile <key> mirror` prints the route; never mirror in upstream mode. `off` → no mirror. A script path
+`sin-flow-profile <key> mirror` prints the route. `off` → no mirror. A script path
 and a unit with a ticket → `<script> put <ticket> <file>` with the `sin-flow-mirror plan.md` copy, and `<script> add
 <ticket> <file>` for each evidence file from its own copy (`skills/setup/reference/user-scripts.md`). `github` →
 the rest of this section, only when the unit is an issue. Nothing from `work/` is ever `git add`ed.
 Every issue body, mirror and comment is self-contained: no local path (`~/`, `/Users/`, a scratchpad),
 code cited as a permalink at the base SHA, a local source or evidence file summarized in the text.
 
-- The plan goes to one comment on the issue, never to the issue body. This also applies to an issue that the user
+- The plan goes to one comment on the issue; the issue body stays as it is. This also applies to an issue that the user
   authored or that this skill created: the body is the ticket text. `sin-flow-mirror --comment plan.md > mirror.md`
   writes the first line `<!-- sin-flow:plan <id> -->`. Create the comment once, then edit in place the comment with
   the same first line (`gh api -X PATCH repos/<slug>/issues/comments/<id> -F body=@mirror.md`).
 - Over 60 000 bytes: `sin-flow-mirror --comment plan.md <dir>` writes `<dir>/plan-mirror-<n>.md`. Part 1 is the
   plan comment, and each next part is one more comment.
 - Each evidence file: one `sin-flow-gh issue comment --body-file` (not in upstream mode), from its own
-  `sin-flow-mirror <file>` copy without `--comment`. Write each copy to its own path, never over the plan copy.
+  `sin-flow-mirror <file>` copy without `--comment`. Write each copy to its own path, apart from the plan copy.
 - `sin-flow-gh issue comment` fails with a `GraphQL:` error → post the same file once through REST:
   `gh api repos/<slug>/issues/<N>/comments -F body=@<file>`.
 
 ## Hand-off (plan, epic, hotfix)
 
-**The next stage never inherits this session's model:** `sin-flow-handoff` takes the model and the effort of the
+`sin-flow-handoff` takes the model and the effort of the
 stage from the model grid, for `--cwd <wt>`. A `hotfix` adds `--level mid`, the level of its one unit.
 
 ```
@@ -154,21 +154,21 @@ sin-flow-handoff --cwd <wt> --name <stage>-<id> [--close-shell <shell>] <sin-flo
 ```
 
 `plan` and `epic` → `sin-flow:plan`; `hotfix` → `sin-flow:exec`. Open one tab for each unit, all in
-this turn, with or without `after:`. A unit with `after:` waits by the rules of `sin-flow:plan` Step 1. A unit with `after:` in another repo always takes exit `plan`, never `hotfix`, because its wait lives in `sin-flow:plan` Step 1. No stage launches another unit later.
+this turn, with or without `after:`. A unit with `after:` waits by the rules of `skills/plan/reference/branches.md`. A unit with `after:` in another repo always takes exit `plan`, because its wait lives in `skills/plan/reference/branches.md`. No stage launches another unit later.
 
 **Read the output and the exit code.** `0` — handed off: `opened: …` (a new tab, from an adapter or
 the user's own script), `paste into a new terminal tab …` or `continue in this session: …` (the user
-runs the printed command; relay it in one line); never start a second one on `0`. Non-zero — no tab
+runs the printed command; relay it in one line); on `0` the one hand-off is final. Non-zero — no tab
 opened: `1` bad path, `2` bad option or `handoff:` setting, anything else the launcher's own code, after
 which the command is printed and copied. Any non-zero:
 one line with the code and the printed command, and the inbox row SKILL.md § Hard boundaries names. Name the row in `mode:` and the first suspect: a worktree path this
 account never opened stops the new tab on Claude Code's folder-trust prompt — tell the user to answer
-«Yes, I trust this folder» in that tab. Never
-kill a started stage without the user's explicit yes.
+«Yes, I trust this folder» in that tab.
+Kill a started stage only with the explicit yes of the user.
 
 **Board status.** `tracker.board` set and `tracker.write.status: on`: when the next stage is confirmed running
 (`opened:` with a new transcript), move each launched unit to `In progress` — the move of `sin-flow:sync` take
-mode (`skills/sync/reference/board-pass.md` § 12). `tracker.adapter` → `<adapter> write status <key> <n> "In
+mode (`skills/sync/reference/board-pass-take.md`). `tracker.adapter` → `<adapter> write status <key> <n> "In
 progress"`. Otherwise the ids come from `profiles/<key>/board/rules.md` § Status field, else from `sin-flow-gh project view
 <n> --owner <o> --format json` and `sin-flow-gh project field-list <n> --owner <o> --format json`; the item id from `sin-flow-gh project
 item-add <n> --owner <o> --url <issue> --format json`; then `sin-flow-gh project item-edit --id <item> --project-id <project>
@@ -200,8 +200,8 @@ the same unit.
 
 ## Exit `data-fix`
 
-The code is right, specific rows are wrong. Recipes live in `~/.claude/sin-flow/profiles/<key>/support/` and in the `support/` of its `extends` profile. Never put
-them in the repo. Read each `README.md` first, every time. A profile with `extends` writes a new recipe to the
+The code is right, specific rows are wrong. Recipes live in `~/.claude/sin-flow/profiles/<key>/support/` and in the `support/` of its `extends` profile.
+Read each `README.md` first, every time. A profile with `extends` writes a new recipe to the
 `support/` of the `extends` profile. If that folder has no `README.md`, create it from the rules below with an index table.
 
 - `<date>_<slug>.<ext>` in the repo's stack (one statement → `.sql`) — code only: ALL-CAPS inputs at
@@ -210,7 +210,7 @@ them in the repo. Read each `README.md` first, every time. A profile with `exten
 - `<date>_<slug>.md` beside it — what and why, in the reporter's words and ours; the verification
   query **before** with expected counts — run it now through the read-only route and paste the result
   with the time; the same query **after** — run it when the user says the script ran; who runs it and where
-  (the person the README names — never this skill, never the user's session); rollback as a query,
+  (the person the README names, in that person's own session); rollback as a query,
   or «none» said out loud. Add the pair to the README index with a run count of 0.
 
 Plus a support reply draft in plain English, five sentences at most: what was wrong, what will

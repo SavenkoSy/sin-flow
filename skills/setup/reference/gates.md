@@ -7,7 +7,7 @@ these lines right under it. A `gates.*` key in the profile wins over them. A com
 (comments skipped) calls a test, lint or security command of the stack, always without options or paths, once per
 entry. Examples per stack:
 - JavaScript: `npm <script>` / `npm run <script>` (not ci or install), `pnpm <script>` / `pnpm run <script>`,
-  `yarn <script>` (not install), eslint, jest, vitest, tsc, written bare, never `npx eslint` or `npx tsc`.
+  `yarn <script>` (not install), eslint, jest, vitest, tsc, written bare; for example `eslint` and `tsc`.
 - Ruby: rspec, rubocop, brakeman, bundle-audit, bundler-audit, i18n-tasks with its subcommand, `rails test`,
   `rake test|spec`, each with its `bundle exec ` / `bin/` / `npx ` prefix.
 - Python: pytest. Go: `go test`. Rust: `cargo test`.

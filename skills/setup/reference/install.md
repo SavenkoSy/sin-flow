@@ -5,7 +5,7 @@ Step 3 shows the current values: `sin-flow-profile user <key>` prints each one, 
 The check cites the steps of this file by number. Keep the numbers.
 
 1. `mkdir -p ~/.claude/sin-flow/{profiles,work,reviews}`; `.gitignore` = `/*`, `!/.gitignore`, `!/work/`, `!/profiles/`;
-   `git init`. `work/` and `profiles/` are one local repo. Setup never creates a remote repository. When `work_remote`
+   `git init`. `work/` and `profiles/` are one local repo. Setup makes the local repository only. When `work_remote`
    is set, setup adds it as `origin`, and the Stop hook `work-commit.sh` pushes to `origin` once a day.
 2. `command -v gh git jq bash`, `gh auth status`. A miss is a row with its fix (`brew install jq`, `gh auth login`).
 3. Run `sin-flow-handoff --detect` first. Then show all settings in one message, with the current values, in this shape:
@@ -67,7 +67,7 @@ The check cites the steps of this file by number. Keep the numbers.
    - Built-in → `limit_guard: off`. No settings change.
    - sin-flow guard → `limit_guard: on`, then the wrapper install:
      1. `S=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json`, `cur=$(jq -r '.statusLine.command // ""' "$S")`.
-     2. When `cur` contains `sin-flow-statusline`, run `mkdir -p ~/.claude/sin-flow/bin`, copy `${CLAUDE_PLUGIN_ROOT}/bin/sin-flow-statusline` there and `chmod +x`. Do not change `S`. Stop.
+     2. When `cur` contains `sin-flow-statusline`, run `mkdir -p ~/.claude/sin-flow/bin`, copy `${CLAUDE_PLUGIN_ROOT}/bin/sin-flow-statusline` there and `chmod +x`. Leave `S` as it is. Stop.
      3. Check each word of `cur` that names a file after `~` expansion. When that file contains both `state/sessions`
         and `limit_5h`, the user's own status line writes the state file. Then leave `S` alone and say so in one line.
      4. Else show the new command and ask "yes?". When `cur` is empty, the new command is
@@ -84,7 +84,7 @@ The check cites the steps of this file by number. Keep the numbers.
    Save the answers as plugin options: `ID` = the first enabled id that starts with `sin-flow@` in
    `claude plugin list --json`. Pipe one JSON object of string values to `claude plugin configure "$ID" --values-stdin`.
    Options left out keep their values. The user may also set them in `/plugin configure` or `/config`.
-4. Terminal, only when `--detect` printed `none` and `handoff` is not a terminal name or a script path. Do not quote
+4. Terminal, only when `--detect` printed `none` and `handoff` is not a terminal name or a script path. Keep to yourself
    the `none — checked: …` line. Ask "Which terminal do you use: tmux, cmux, iTerm, Ghostty, Warp, Orca, or other?".
    A named one → `sin-flow-handoff --check <name>`: `ok` → `handoff: <name>`; anything else → tell the user the printed
    reason in one line and set `handoff: print`.

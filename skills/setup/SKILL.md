@@ -7,24 +7,24 @@ description: 'One idempotent command with four modes. Install: the first run on 
 
 One command, four modes, each idempotent: a second run asks nothing and changes nothing when everything is in place.
 
-Chat with the user in the `chat_language` option (`sin-flow-profile user chat_language`), or in the language the user writes in when it is absent. Fixed phrases defined here (`all good`, the questions, the fixes) are written in ASD-STE100 English and rendered in that language. Every file you write is English. Tell the user what a setting does, never its option key.
+Chat with the user in the `chat_language` option (`sin-flow-profile user chat_language`), or in the language the user writes in when it is absent. Fixed phrases defined here (`all good`, the questions, the fixes) are written in ASD-STE100 English and rendered in that language. Every file you write is English. Describe a setting by what it does.
 
 ## Hard rules
 
-- **Never read a secret into the context.** Variable names only: `grep -o '^[A-Z_0-9]*=' <file>`. A value reaches a
+- **Keep a secret out of the context.** Variable names only: `grep -o '^[A-Z_0-9]*=' <file>`. A value reaches a
   subprocess only as `$VAR` after `set -a; . <file>; set +a` inside a `( … )` subshell; pipe any output that could echo
-  it through `sed -E 's#[a-z]+://[^ ]*#<url>#g'`. Never `cat`, `echo`, `env` or `printenv` a credential file or variable.
+  it through `sed -E 's#[a-z]+://[^ ]*#<url>#g'`. Use `$VAR` in place of `cat`, `echo`, `env` or `printenv` on a credential file or variable.
 - **A credential file stays where the user keeps it**: `.env.<source>_readonly` in the root of the main checkout,
   git-ignored, `chmod 600`. Stages read it by absolute path of the main checkout
-  (`dirname "$(git rev-parse --path-format=absolute --git-common-dir)"`), never from a worktree; nothing is copied or linked.
-- **Never guess a measurement route.** No answer → `measure.doc: none`, and every number stays "not measured".
+  (`dirname "$(git rev-parse --path-format=absolute --git-common-dir)"`); nothing is copied or linked.
+- **Take the measurement route from the answer of the user.** No answer → `measure.doc: none`, and every number stays "not measured".
 - **One question per turn**, in prose, only where the repo and GitHub are silent or contradict each other.
 - **Nothing changes without a yes** after install — a check only reports.
 - Read-only everywhere in the product repo: setup writes only under `~/.claude/sin-flow/` (and project-local settings after a yes).
 
 ## Mode
 
-Find the mode first. Then read the file of that mode. Do not read the file of another mode, except the one install step that a check fix names.
+Find the mode first. Then read the file of that mode. Read only the file of that mode, with one exception: the install step that a check fix names.
 All files are in `${CLAUDE_PLUGIN_ROOT}/skills/setup/reference/`.
 
 - Key: `sin-flow-profile key` (cwd → `git remote get-url origin` → profile whose `repo.slug` matches; else `<repo>/.claude/flow.md`).
@@ -52,7 +52,7 @@ and its meaning. When a mode needs them, print them with one command:
 jq -r '.userConfig | to_entries[] | "\(.key)\t\(.value.default // "")\t\(.value.description)"' "${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json"
 ```
 
-`sin-flow-profile user <key>` prints the value in use. Do not keep a second list of the options in a skill.
+`sin-flow-profile user <key>` prints the value in use. Keep the list of the options in that command only.
 
 ## Files
 
