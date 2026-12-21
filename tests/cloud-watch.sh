@@ -370,7 +370,7 @@ old_row 9-9 "$(minutes_ago 30 900)" open session_9
 old_row 9-10 "$(minutes_ago 30 1000)" open session_9
 rm "$FLOW_HOME/work/demo/9-10/cloud/started-"*
 mkdir "$FLOW_HOME/.autosave.lock"
-out=$(watch_once)
+out=$(SIN_FLOW_CLOUD_BOOT_MINUTES=0 watch_once)
 rmdir "$FLOW_HOME/.autosave.lock"
 expect "an old row with a notes branch stays open when the notes lock is busy" open "$(state_of 9-9)"
 expect "an old open row with no start file and no mark stays open" open "$(state_of 9-10)"
@@ -385,6 +385,9 @@ out=$(watch_once)
 expect "a queued row started a moment ago stays open with no mark" open "$(state_of 9-5)"
 awk -F'\t' -v OFS='\t' 'NR > 1 && $13 ~ /^(open|queued)$/ { $13 = "closed" } { print }' "$table" > "$table.tmp" && mv "$table.tmp" "$table"
 
+echo stale > "$FLOW_HOME/cloud/bootstrap.sh"
+git -C "$FLOW_HOME" commit -q -am "stale bootstrap"
+git -C "$FLOW_HOME" push -q origin HEAD:refs/heads/main
 git clone -q "$scratch/notes.git" "$scratch/other"
 git -C "$scratch/other" commit -q --allow-empty -m diverge
 git -C "$scratch/other" push -q origin main
@@ -394,10 +397,29 @@ out=$(watch_once)
 has "a queued row starts when the remote rejects the refresh push" "$out" "STARTED demo 9-11"
 expect "the queued row is open after a rejected push" open "$(state_of 9-11)"
 [ ! -e "$FLOW_HOME/work/demo/9-11/cloud/started-$rejected_ts" ] && ok || fail "a rejected push still records a start"
-out=$(watch_once)
+out=$(SIN_FLOW_CLOUD_BOOT_MINUTES=0 watch_once)
 expect "a row with no start record stays open with the boot time long past" open "$(state_of 9-11)"
 ! grep -qs '^Plan 9-11: blocked' "$FLOW_HOME/work/demo/9-11/progress.md" && ok || fail "a row with no start record gets a block line"
-git -C "$scratch/notes.git" update-ref refs/heads/main "$(git -C "$FLOW_HOME" rev-parse HEAD)"
+awk -F'\t' -v OFS='\t' 'NR > 1 && $13 == "open" { $13 = "closed" } { print }' "$table" > "$table.tmp" && mv "$table.tmp" "$table"
+echo stale > "$FLOW_HOME/cloud/bootstrap.sh"
+first_ts=$(minutes_ago 30 1300)
+second_ts=$(minutes_ago 30 1400)
+old_row 9-13 "$first_ts" queued
+old_row 9-14 "$second_ts" queued
+out=$(watch_once)
+has "the first of two queued rows starts when the remote rejects every push" "$out" "STARTED demo 9-13"
+has "the second of two queued rows starts when the remote rejects every push" "$out" "STARTED demo 9-14"
+[ ! -e "$FLOW_HOME/work/demo/9-13/cloud/started-$first_ts" ] && ok || fail "the row that copied the bootstrap records a start after a rejected push"
+[ ! -e "$FLOW_HOME/work/demo/9-14/cloud/started-$second_ts" ] && ok || fail "a row that finds the copy already refreshed records a start after a rejected push"
+awk -F'\t' -v OFS='\t' 'NR > 1 && $13 == "open" { $13 = "closed" } { print }' "$table" > "$table.tmp" && mv "$table.tmp" "$table"
+git -C "$FLOW_HOME" update-ref refs/remotes/origin/main HEAD
+unchanged_ts=$(minutes_ago 30 1200)
+old_row 9-12 "$unchanged_ts" queued
+out=$(watch_once)
+has "a queued row starts when the remote rejects the push of a copy it already holds" "$out" "STARTED demo 9-12"
+expect "the queued row is open after a rejected push of a copy the remote holds" open "$(state_of 9-12)"
+[ -f "$FLOW_HOME/work/demo/9-12/cloud/started-$unchanged_ts" ] && ok || fail "a copy the remote holds with a rejected push records no start"
+git -C "$FLOW_HOME" push -q -f origin HEAD:refs/heads/main
 awk -F'\t' -v OFS='\t' 'NR > 1 && $13 ~ /^(open|queued)$/ { $13 = "closed" } { print }' "$table" > "$table.tmp" && mv "$table.tmp" "$table"
 "$cloud" watch
 [ ! -e "$FLOW_HOME/cloud-watch.lock" ] && ok || fail "the watcher keeps its lock after it ends"

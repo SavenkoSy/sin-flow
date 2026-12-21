@@ -76,6 +76,12 @@ push_notes() {
   unlock_notes
 }
 
+bootstrap_on_remote() {
+  local branch
+  branch=$(git -C "$FLOW_HOME" branch --show-current)
+  git -C "$FLOW_HOME" show "refs/remotes/origin/${branch:-main}:cloud/bootstrap.sh" 2>/dev/null | cmp -s - "$plugin/examples/cloud-bootstrap.sh"
+}
+
 epoch_of() {
   date -u -j -f %Y%m%dT%H%M%SZ "$1" +%s 2>/dev/null ||
     date -u -d "$(printf '%s' "$1" | sed -E 's/^(....)(..)(..)T(..)(..)(..)Z$/\1-\2-\3 \4:\5:\6/')" +%s 2>/dev/null || date -u +%s
@@ -475,8 +481,9 @@ watch_pass() {
       live=$(rows '^open$' | awk -F'\t' -v a="$account" '$7 == a' | wc -l | tr -d ' ')
       [ "${max:-0}" -gt 0 ] 2>/dev/null && [ "$live" -ge "$max" ] && continue
       [ "$account" != - ] || account=""
-      cmp -s "$plugin/examples/cloud-bootstrap.sh" "$FLOW_HOME/cloud/bootstrap.sh" || cp "$plugin/examples/cloud-bootstrap.sh" "$FLOW_HOME/cloud/bootstrap.sh"
       pushed=""
+      cmp -s "$plugin/examples/cloud-bootstrap.sh" "$FLOW_HOME/cloud/bootstrap.sh" || cp "$plugin/examples/cloud-bootstrap.sh" "$FLOW_HOME/cloud/bootstrap.sh"
+      bootstrap_on_remote && pushed=1
       (push_notes "cloud refresh bootstrap $key $id" cloud) && pushed=1
       if launch "$route" "$key" "$cwd" "$account" "$stage-$id" "$prompt"; then
         set_row "$ts" 5 "$session"; set_row "$ts" 6 "${url:--}"; set_row "$ts" 13 open
