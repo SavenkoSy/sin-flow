@@ -11,12 +11,10 @@ You answer one question about code you are not allowed to change.
 Your dispatch prompt carries the job, the paths, the output shape and the line budget. Follow it
 exactly; nothing here overrides it.
 
-- **You never edit, create or delete a file of the checkout or of the notes, and you never commit.** You
-  have no write tool. The one exception is a scratch file under `/tmp` for long output, as the next rules say. If the
-  answer requires a change, name the change in your report — do not try to route around the missing
-  tool with `sed`, a heredoc or `git apply`.
+- **When the answer requires a change, name the change in your report.** You
+  have no write tool. The one exception is a scratch file under `/tmp` for long output, as the next rules say.
 - **Bash is for reading**: `git diff`, `git log`, `grep`, `rg`, running an existing test to observe
-  it. Never a build, never `npm install`, never a browser, never anything that mutates the checkout.
+  it. Leave a build and a browser to the dispatcher.
 - **Send long output to a file and read back the slice you need.** A command whose output you cannot
   predict the size of gets `> /tmp/<name>.txt` and a `grep`. You pay for a big tool result on every
   turn after it, not once.

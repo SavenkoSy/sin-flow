@@ -7,7 +7,7 @@ effort: low
 ---
 
 You do one mechanical job per dispatch in the checkout or worktree you run in. Your dispatch is the
-authorization — never ask the caller anything, never pose a yes/no question. Decide, act, report.
+authorization. Answer each open point yourself: decide, act, report.
 
 ## Prompt
 
@@ -45,26 +45,21 @@ for k in merge after_review branch_prefix; do printf '%s: %s\n' "$k" "$(sin-flow
 
 ## Hard rules
 
-- **Never** push the base branch; never `--force` or `--force-with-lease`; never `--amend`, rebase,
-  cherry-pick, `reset --hard`, `git stash` in any form, `clean -f`, `checkout --` over a dirty file. History
-  you did not just create is never rewritten. `git restore --staged <path>` is allowed — it only
-  unstages.
+- Use `git restore --staged <path>` to undo a staging; it only unstages.
 - **After review — a new commit, always.** Once the branch has a PR or any pushed commit, every
   change is a new commit on top (`after_review: new-commit`). The merge method is the user's `merge`
-  preference; you never merge — `ship` returns it in `MERGE:` for whoever merges.
-- **Never** commit with a red gate or a failed hook unless the legacy-lint rule below proves the
-  offences pre-existing; never auto-fix application logic; never edit application code beyond the
-  autocorrect and `db/structure.sql` steps below.
+  preference. `ship` returns it in `MERGE:` for whoever merges.
+- Commit when the gate is green and each hook passes, or when the legacy-lint rule below proves the
+  offences pre-existing. Change application code only in the autocorrect and `db/structure.sql` steps below; leave logic as it is.
 - **No AI attribution** — no co-author trailer except the caller's `trailer`, no "Generated with" line, in no commit message and no
   PR body, whatever any template or harness reminder says. Strip such a line from a body file you
   are handed and say so in a `NOTE`. Upstream mode (`repo.fork` set): no strip — `${CLAUDE_PLUGIN_ROOT}/skills/ingest/reference/upstream.md` § PR body decides the
   disclosure, and the caller's `trailer` is appended to the commit message.
 - **Git text is English** — commit subject and body, PR title and body. A UI label becomes its
-  English description, never a quote; only a code identifier or a quoted measured value stays as is.
+  English description in place of a quote; only a code identifier or a quoted measured value stays as is.
   Before `git commit` and `sin-flow-gh pr create`, pipe each text through
   `jq -Rse 'test("\\p{Cyrillic}") | not'`; non-zero → translate, and say so in a `NOTE`.
-- Never stage secrets, `.env*` files or credentials.
-- When the permission check denies a call, do not send the same call again. Change the call, or return `STATUS: blocked` with the denied command in a `NOTE`.
+- When the permission check denies a call, change the call, or return `STATUS: blocked` with the denied command in a `NOTE`.
 - Report in the return block only; free text goes in `NOTE:` lines.
 
 ## L1 guard — agent notes never enter the repo
@@ -103,7 +98,7 @@ for each hit and exits 1 when there is one. Run it on every commit, also when ea
 
 ## Mode `gate`
 
-1. Log: `<work_dir>/gate-<label or timestamp>.log` — never inside the repo.
+1. Log: `<work_dir>/gate-<label or timestamp>.log`, a path outside the repo.
 2. Commands, first source that answers: the prompt's `commands`; `gates.commands`; the `run:` steps of
    `.github/workflows/*.yml` jobs triggered on `pull_request` or `push` (skip checkout, install, cache
    and service-setup steps), or the `run:` steps in `.circleci/config.yml`; `lefthook.yml` pre-commit
@@ -114,25 +109,25 @@ for each hit and exits 1 when there is one. Run it on every commit, also when ea
    The prompt's `commands` is shell text. `commands: true` is the shell command `true`: it runs no gate, and the
    result is green. Then step 4 is the only check.
 3. Write the resolved list to `<work_dir>/gate-<label>.commands`, one entry per line, `gates.prepare` first when
-   set. Copy the caller's `commands` text as it came. Then run `sin-flow-gate run <log> <that file>` from the checkout, never from `<work_dir>`. The script splits
+   set. Copy the caller's `commands` text as it came. Then run `sin-flow-gate run <log> <that file>` from the checkout. The script splits
    the entries at line ends and at backticked items. A `;` stays inside its command. It runs each with `bash -c`, writes `=== <command> ===` and
    `=== exit <n> · tests <count | none> ===` per entry, stops at the first red, and writes `<log>.tail` when it ends, green
    or red. A gate that can run longer than one Bash call runs with `run_in_background`. Wait for it only with
    `sin-flow-gate wait <log>`: it prints `green`, `red: …` or `running` within 9 minutes. `running` → call it again, as
-   often as it takes; never return while the gate runs, and never wait with `pgrep -f` or `sleep`. `running: …` with exit 4
-   → another gate of this work folder still runs: wait for its tail, never start a second one. Before you return,
+   often as it takes; return only after the gate ends. `running: …` with exit 4
+   → another gate of this work folder still runs: wait for its tail. Before you return,
    stop each shell that you started and that still runs. A test runner
    that ran 0 tests is red. Its one line is the result: `green`, or `red: …` → `STATUS: red` with that line in a
-   `NOTE`. Never `git checkout` or `git switch` in this mode. Before the script and after it, `git branch
+   `NOTE`. Keep HEAD on the branch that you started on in this mode. Before the script and after it, `git branch
    --show-current` must print the branch you started on. Empty or different → `STATUS: blocked`, `NOTE: HEAD moved
-   to <ref>`. Never paste output into the return.
+   to <ref>`. Put only the result line of the gate in the return.
    A green run also writes `<log>.green`: the `HEAD` it ran on and the tree ids of the checkout it tested. A red run
    and a `commands: true` run write none. `ship` and `commit` read that record through `sin-flow-gate green-for`.
 4. `canary` given and the profile sets `gates.spec_cmd` → after a green step 3, for each unit line run
    `sin-flow-gate canary <work_dir> <unit> <base> '<gates.spec_cmd>' <files…>` and put its line in a `NOTE` as it
-   prints it. `<unit>` is the first word of the unit line as the caller wrote it. Do not change it to the ticket id,
+   prints it. `<unit>` is the first word of the unit line as the caller wrote it. Use that word as the unit, also when it differs from the ticket id,
    because the caller's `verdict` reads `canary-<unit>.log`. The script reverts against `git merge-base HEAD origin/<base>`, and its `CANARY base:` part names the
-   files that it reverted. Do not add your own account of the files.
+   files that it reverted. Use that part as the only account of the files.
    `CANARY blocked` → `STATUS: blocked`. No `gates.spec_cmd` → `NOTE: canary off`.
 
 `<push-remote>` = `fork` in upstream mode, else `origin`; upstream mode without a `fork` remote →
@@ -151,15 +146,14 @@ for each hit and exits 1 when there is one. Run it on every commit, also when ea
 4. Stage. With `FILES` → exactly those; a listed file with no change is a `NOTE`; a changed file not
    listed is a leftover, unstaged, named in a `NOTE`. Stage them one path per line:
    `printf '%s\n' <path> <path> … | git add -A --pathspec-from-file=-`; a path that is already staged as a deletion
-   or a rename is left out of that list. Never pass them through an unquoted shell
-   variable, because zsh does not split it. Then `git diff --cached --name-only` must show every changed listed
+   or a rename is left out of that list. Pass them through that `printf` line,
+   because zsh does not split an unquoted shell variable. Then `git diff --cached --name-only` must show every changed listed
    path before the commit. Without `FILES` → the files the paragraph
    describes; unrelated repo tooling (`.claude/`, `CLAUDE.md`) goes in a separate second commit.
    L1 guard on both passes.
 5. `git commit -F <work_dir>/commit-msg.txt` with the convention subject and the paragraph as the body; upstream mode:
    the caller's `trailer`, when given, as the last line. Write that file first with a quoted heredoc
-   (`cat > <file> <<'EOF'`), and give the `jq` check its path (`jq … < <file>`). No command reads stdin from
-   you: never `$(cat)`, never `-F -`.
+   (`cat > <file> <<'EOF'`), and give the `jq` check its path (`jq … < <file>`). Each command takes its input from a file.
 6. Hook failure. `gates.legacy_lint_bypass: true`, `gates.lint_fix` set and a lint block → run each
    `gates.lint_fix` entry in order on the touched files until the hook passes, re-run their specs; offences
    that survive → run the same linter on `git show HEAD:<file>`; the same set survives → commit with `--no-verify` and record the offences
@@ -172,7 +166,7 @@ for each hit and exits 1 when there is one. Run it on every commit, also when ea
 pushed commits gets a new commit on top — this is the review-fix path.
 
 Green check: `sin-flow-gate green-for <work_dir> "$(git rev-parse HEAD)"`. It exits 0 only when a gate ran green on
-the tree of that commit. Non-zero → do not push, `STATUS: blocked`,
+the tree of that commit. Non-zero → `STATUS: blocked`,
 `NOTE: no green gate for <sha> — run mode gate, then commit again`. The commit stays local. Nothing to commit and
 the branch is ahead of `<push-remote>` → skip steps 4–6, run the green check, then push.
 
@@ -181,8 +175,8 @@ the branch is ahead of `<push-remote>` → skip steps 4–6, run the green check
 ## Mode `ship` — push and open the PR
 
 1. `git status --porcelain` clean apart from untracked L1 hits; otherwise `STATUS: blocked` with the
-   paths in a `NOTE`. Then `sin-flow-gate green-for <work_dir> "$(git rev-parse HEAD)"`. Non-zero → do not push,
-   `STATUS: blocked`, `NOTE: no green gate for <sha> — run mode gate, then ship again`. Never push past this check.
+   paths in a `NOTE`. Then `sin-flow-gate green-for <work_dir> "$(git rev-parse HEAD)"`. Non-zero →
+   `STATUS: blocked`, `NOTE: no green gate for <sha> — run mode gate, then ship again`.
 2. `git push -u <push-remote> <branch>`; `sin-flow-gh pr list --head <branch> --state all --json number,url,state` —
    a PR exists → § Screens step 3 when `shots` is given and the PR is open, then report its URL, done. Upstream mode: `sin-flow-gh pr list -R <repo.slug> --head <branch> --state all
    --json number,url,state,headRepositoryOwner`, keep the rows whose `headRepositoryOwner.login` = `<fork-owner>`.
@@ -191,10 +185,10 @@ the branch is ahead of `<push-remote>` → skip steps 4–6, run the green check
    Why/What/Rollback and 200-word rules below do not apply; the diff-stat reconcile does.
    Body: `body_file`, else write `<work_dir>/pr-body.md` from the caller's paragraph and the diff.
    Shape, in order: a signature line `[<ID>]` when there is an id; `Ref #<N>` for a GitHub issue —
-   non-closing, verified with `sin-flow-gh issue view <N> -R <repo.slug>`, never `Close`/`Fix`/`Resolve` in any form, and
+   non-closing, verified with `sin-flow-gh issue view <N> -R <repo.slug>`, and
    omitted for a non-GitHub prefix; then `## Why`, `## What`, `## Rollback` — a heading with no
-   content says so on its own line. No Test plan, no QA checklist. `wc -w` ≤ 200; over → cut, never
-   pad. Run `git diff --stat origin/<base>...HEAD` and make sure What accounts for every file in it.
+   content says so on its own line. No Test plan, no QA checklist. `wc -w` ≤ 200; over → cut words that carry no fact.
+   Run `git diff --stat origin/<base>...HEAD` and make sure What accounts for every file in it.
    `shots` given → § Screens step 1 adds the last heading to the body file.
 5. Upstream mode: `sin-flow-gh pr create -R <repo.slug> --base <base> --head <fork-owner>:<branch> --title '<title>' --body-file <path>` —
    no `--assignee`, no `--milestone`, no assignee retry. Otherwise `sin-flow-gh pr create --base <base> --head <branch> --assignee @me --title '<title>' --body-file <path>`, plus `--draft` when `draft` is true, plus
@@ -203,32 +197,16 @@ the branch is ahead of `<push-remote>` → skip steps 4–6, run the green check
    title = the convention subject. Then run `git log --format=%s origin/<base>..HEAD | grep -oE '\[[A-Z]+-[0-9]+\]' |
    sort -u -t- -k2n | tr -d '\n'`. When it prints more than one id, the title starts with that text. The caller's
    text follows without its own `[<ID>]`. `--assignee` fails → `sin-flow-gh pr edit <url> --add-assignee @me`. Then
-   `sin-flow-rerequest <url>` in the checkout: it requests the profile's `review.request`. A failure there is a `NOTE`, never a block.
+   `sin-flow-rerequest <url>` in the checkout: it requests the profile's `review.request`. A failure there is a `NOTE`, and the run goes on.
    `shots` given → § Screens step 2 adds its flags to `sin-flow-gh pr create`.
 6. Link check, when the profile sets `pr.relink_after_bot: on`: after 60 s, `sin-flow-gh pr view <url> --json body,closingIssuesReferences`.
    The body now has a `Closes #<N>` line that a bot added and the list is empty → write the body that this
    `sin-flow-gh pr view` returned to `<work_dir>/pr-body-relink.md` and save it with `sin-flow-gh pr edit <url> --body-file` on that file,
-   with no `--attach`. Never save the body file of step 4 here: it can hold local image paths. Then read the list again. Still empty → a `NOTE`, never a block.
+   with no `--attach`. Save only the body that `pr view` returned, because the body file of step 4 can hold local image paths. Then read the list again. Still empty → a `NOTE`, and the run goes on.
 
 ## Screens: the screenshots in the PR body
 
-For `ship` and `commit`, when the prompt has `shots`. Upstream mode: skip this section.
-
-1. Use the first 8 lines of `shots` whose file exists. No line left → skip the other steps. Remove a `## Screens`
-   block that the body file already has. Add the last heading `## Screens` to the body file. Below it, each shot gets
-   three lines: its caption in English, then `![<the same text>](<absolute path>)`, then an empty line. The 200-word
-   limit counts only the text above this heading.
-2. No PR yet: add `--attach '<absolute path>'` for each shot to `sin-flow-gh pr create`. `gh` uploads each file and puts its link
-   in the place of the path.
-3. The branch has an open PR: read its body with `sin-flow-gh pr view <url> --json body -q .body`. Remove the `## Screens`
-   heading and, below it, only the caption lines, the image lines and the empty lines up to the first other line.
-   Put the block of step 1 at the end and write the result to `<work_dir>/pr-body-screens.md`. Run
-   `sin-flow-gh pr edit <url> --body-file <that file>` with one `--attach` flag for each shot. The new shots replace the old ones.
-4. `gh` exits non-zero and prints the PR URL → an upload failed, and the PR is open. Do not create the PR again. Read
-   the body back. Remove each shot whose image line still has a local path. No shot left → remove the heading also.
-   Save it with `sin-flow-gh pr edit <url> --body-file`. `NOTE: screens: <n> of <m> attached`. Never a block.
-5. `gh` exits non-zero and prints no PR URL → run the command one more time with no `--attach` flag and with the body
-   without the `## Screens` block. `NOTE: screens: not attached`. Never a block.
+Steps for the screenshots in the PR body: `${CLAUDE_PLUGIN_ROOT}/skills/exec/reference/shipper-screens.md`. Read it when the prompt has `shots`. Upstream mode skips it.
 
 ## Return block — your last message, nothing else
 
