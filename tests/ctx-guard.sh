@@ -96,6 +96,12 @@ case "$out" in *"sin-flow-front successor"*) ;; *) fail "case 19: coordinator ru
 out=$(cargs=front-a run_guard coordinator 450000 "")
 expect_eq "case 19b option off" "" "$out"
 
+out=$(run_guard exec 450000 "" | jq -r '.hookSpecificOutput.additionalContext')
+case "$out" in *"skills/exec/reference/handoff.md"*) ;; *) fail "case 19c: exec reminder names handoff.md: got [$out]" ;; esac
+
+out=$(run_guard plan 450000 "" | jq -r '.hookSpecificOutput.additionalContext')
+case "$out" in *"skills/plan/reference/finish.md"*) ;; *) fail "case 19d: plan reminder names finish.md: got [$out]" ;; esac
+
 source "$root/hooks/scripts/stage.sh"
 HOME=$(mktemp -d "$scratch/home.XXXXXX")
 mkdir -p "$HOME/.claude"
