@@ -111,6 +111,7 @@ lacks "no local tab line after a cloud start" "$out" "opened:"
 row=$(tail -1 "$FLOW_HOME/cloud-sessions.tsv")
 has "the session id is in the run table" "$row" "	demo	12-3	exec	session_1	https://claude.ai/code/session_1	"
 has "the row is open" "$row" "	open"
+[ -f "$FLOW_HOME/work/demo/12-3/cloud/started-$(cut -f1 <<<"$row")" ] && ok || fail "a start writes the start time of the row it adds"
 prompt=$(cut -f12 <<<"$row")
 has "the request carries only the prompt path" "$(grep '^curl ' "$CALLS")" "{\"text\":\"$prompt\"}"
 lacks "the token is not an argument" "$(grep '^curl ' "$CALLS")" "tok-secret-1"
@@ -120,10 +121,15 @@ has "the notes repository holds the plan" "$(git -C "$scratch/notes.git" show ma
 [ "$(git -C "$scratch/product.git" rev-parse feat/12-3)" = "$(git -C "$product" rev-parse HEAD)" ] || fail "the work branch was not pushed"
 ok
 
+printf 'Plan 12-3: blocked: the cloud session ran no bootstrap in 20 min. Probable causes: x\nPlan 12-3: blocked: the gate needs a local file\n' > "$FLOW_HOME/work/demo/12-3/progress.md"
 options '{"handoff":"cloud","cloud_max_live":1}'
 : > "$CALLS"
 out=$(run --name exec-12-3 exec "$plan")
 has "the cap queues the start" "$out" "queued: 1 cloud sessions are live, the cap is 1"
+pushed=$(git -C "$scratch/notes.git" show main:work/demo/12-3/progress.md)
+lacks "a start drops the no-bootstrap block line from the pushed notes" "$pushed" "ran no bootstrap"
+has "a start keeps the other block lines in the pushed notes" "$pushed" "the gate needs a local file"
+lacks "a start drops the no-bootstrap block line from the local notes" "$(cat "$FLOW_HOME/work/demo/12-3/progress.md")" "ran no bootstrap"
 [ ! -s "$CALLS" ] || fail "a queued start called the trigger"
 has "the queued row" "$(tail -1 "$FLOW_HOME/cloud-sessions.tsv")" "	queued"
 

@@ -248,7 +248,7 @@ prompt_text() {
 cmd_start() {
   local probe=${1:-} cwd=${FLOW_CWD:?FLOW_CWD is not set} tab=${FLOW_NAME:?FLOW_NAME is not set}
   local stage=${FLOW_STAGE:-} target=${FLOW_TARGET:-} extra=${FLOW_EXTRA:-} task=${FLOW_TASK:-} goal=${FLOW_GOAL:-}
-  local key slug id work route branch ts notes_branch prompt account flow_real rel max live text parent root
+  local key slug id work route branch ts notes_branch prompt account flow_real rel max live text parent root tmp
   key=$("$prof" key "$cwd" 2>/dev/null) || fail 3 "no profile for $cwd. A cloud start needs a profile"
   slug=$(field "$key" repo.slug)
   [ -n "$slug" ] || fail 3 "the profile $key has no repo.slug"
@@ -293,6 +293,12 @@ cmd_start() {
 
   mkdir -p "$FLOW_HOME/cloud/prompts" "$work/cloud"
   rm -f "$work/cloud/done" "$work/cloud/next"
+  if [ -f "$work/progress.md" ]; then
+    tmp=$(mktemp)
+    grep -v '^Plan [^ ]*: blocked: the cloud session ran no bootstrap in ' "$work/progress.md" > "$tmp" || true
+    cat "$tmp" > "$work/progress.md"
+    rm -f "$tmp"
+  fi
   printf '%s\n' "$text" > "$FLOW_HOME/$prompt"
   parent=$(sed -n 's/^extends:[[:space:]]*//p' "$FLOW_HOME/profiles/$key/profile.md" 2>/dev/null | head -1)
   cmp -s "$plugin/examples/cloud-bootstrap.sh" "$FLOW_HOME/cloud/bootstrap.sh" || cp "$plugin/examples/cloud-bootstrap.sh" "$FLOW_HOME/cloud/bootstrap.sh"
@@ -308,6 +314,7 @@ cmd_start() {
     exit 0
   fi
   launch "$route" "$key" "$cwd" "$account" "$tab" "$prompt" "${FLOW_MODEL:-}" || exit $?
+  now > "$work/cloud/started-$ts"
   add_row "$ts" "$key" "$id" "${stage#sin-flow:}" "$session" "${url:--}" "${account:--}" "$route" "$branch" "$notes_branch" "$cwd" "$prompt" open
   echo "started: cloud session $session ${url:-} for \"$tab\" ($key $id). The local watcher reads its result."
   open_tab "$session" "$cwd" "$account" "$tab"
@@ -451,8 +458,12 @@ after_ship() {
     "continue: the cloud run shipped $url and the watcher merged it as $sha. Run only the steps after the merge." || true
 }
 
+drop_boot_mark() {
+  git -C "$FLOW_HOME" push -q origin --delete "refs/heads/$1-boot" >/dev/null 2>&1 || true
+}
+
 watch_pass() {
-  local ts key id stage sid url account route branch notes_branch cwd prompt state work line next nstage ntarget nextra nlevel max live hours age fetched start boot mark
+  local ts key id stage sid url account route branch notes_branch cwd prompt state work line next nstage ntarget nextra nlevel max live hours age fetched start boot mark pushed
   max=$(pref cloud_max_live)
   max=${max%%.*}
   hours=${SIN_FLOW_CLOUD_HOURS:-24}
@@ -464,9 +475,12 @@ watch_pass() {
       live=$(rows '^open$' | awk -F'\t' -v a="$account" '$7 == a' | wc -l | tr -d ' ')
       [ "${max:-0}" -gt 0 ] 2>/dev/null && [ "$live" -ge "$max" ] && continue
       [ "$account" != - ] || account=""
+      cmp -s "$plugin/examples/cloud-bootstrap.sh" "$FLOW_HOME/cloud/bootstrap.sh" || cp "$plugin/examples/cloud-bootstrap.sh" "$FLOW_HOME/cloud/bootstrap.sh"
+      pushed=""
+      (push_notes "cloud refresh bootstrap $key $id" cloud) && pushed=1
       if launch "$route" "$key" "$cwd" "$account" "$stage-$id" "$prompt"; then
         set_row "$ts" 5 "$session"; set_row "$ts" 6 "${url:--}"; set_row "$ts" 13 open
-        mkdir -p "$work/cloud" && now > "$work/cloud/started-$ts"
+        [ -z "$pushed" ] || { mkdir -p "$work/cloud" && now > "$work/cloud/started-$ts"; }
         echo "STARTED $key $id: $session ${url:-}"
       else
         set_row "$ts" 13 failed
@@ -496,6 +510,7 @@ watch_pass() {
     if [ -n "$line" ]; then
       echo "BLOCKED $key $id: $line · ${url}"
       set_row "$ts" 13 blocked
+      drop_boot_mark "$notes_branch"
       continue
     fi
     if [ -n "$fetched" ] && [ -f "$work/cloud/done" ]; then
@@ -503,10 +518,10 @@ watch_pass() {
       set_row "$ts" 13 closed
       continue
     fi
-    start=$(cat "$work/cloud/started-$ts" 2>/dev/null || echo "$ts")
+    start=$(cat "$work/cloud/started-$ts" 2>/dev/null || true)
     mark=0
-    if [ -z "$fetched" ] && [ $(( $(date -u +%s) - $(epoch_of "$start") )) -ge $(( boot * 60 )) ]; then
-      git -C "$FLOW_HOME" ls-remote --exit-code origin "refs/heads/$notes_branch-boot" >/dev/null 2>&1 || mark=$?
+    if [ -z "$fetched" ] && [ -n "$start" ] && [ $(( $(date -u +%s) - $(epoch_of "$start") )) -ge $(( boot * 60 )) ]; then
+      git -C "$FLOW_HOME" ls-remote --exit-code origin "refs/heads/$notes_branch" "refs/heads/$notes_branch-boot" >/dev/null 2>&1 || mark=$?
     fi
     if [ "$mark" -eq 2 ]; then
       printf 'Plan %s: blocked: the cloud session ran no bootstrap in %s min. Probable causes: FLOW_NOTES_URL is not set in the cloud environment, a dialog waits in %s, or GitHub is not connected for the organization of the repository\n' "$id" "$boot" "$url" >> "$work/progress.md"
@@ -518,6 +533,7 @@ watch_pass() {
     if [ "$age" -ge "$hours" ]; then
       echo "STALE $key $id: no result in $hours h · ${url}"
       set_row "$ts" 13 stale
+      drop_boot_mark "$notes_branch"
     fi
   done < <(rows '^(open|queued)$')
 }
