@@ -57,6 +57,11 @@ cat >/dev/null
 echo "curl" >> "$SEEN/curl"
 echo '{"claude_code_session_id":"session_q1","claude_code_session_url":"https://claude.ai/code/session_q1"}'
 EOF
+cat > "$scratch/stub/claude" <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >> "$SEEN/claude"
+printf 'View: https://claude.ai/code/session_01AbC?from=cli\nResume with: claude --teleport session_01AbC\n'
+EOF
 mv "$plug/bin/sin-flow-front" "$plug/bin/sin-flow-front.real"
 printf '#!/usr/bin/env bash\nexec "$(dirname "${BASH_SOURCE[0]}")/sin-flow-front.real" "$@" 2>>"$SEEN/front.err"\n' > "$plug/bin/sin-flow-front"
 chmod +x "$plug/bin/"* "$scratch/stub/"*
@@ -305,6 +310,46 @@ expect "the queued row is open with its session" "open session_q1" "$(state_of 7
 cmp -s "$root/examples/cloud-bootstrap.sh" "$FLOW_HOME/cloud/bootstrap.sh" && ok || fail "a queued start refreshes the local bootstrap copy"
 [ "$(git -C "$scratch/notes.git" show main:cloud/bootstrap.sh)" = "$(cat "$root/examples/cloud-bootstrap.sh")" ] && ok || fail "a queued start pushes the current bootstrap copy before it launches"
 
+mkdir -p "$product/.claude"
+printf -- '---\nkey: demo\n---\n' > "$product/.claude/flow.md"
+FLOW_CWD="$product" FLOW_NAME=probe-d1 FLOW_STAGE="" FLOW_TARGET="" FLOW_EXTRA="" FLOW_GOAL="" FLOW_TASK="say hi" "$cloud" start >/dev/null
+probe_notes_branch=$(awk -F'\t' '$3 == "probe-d1" { print $10 }' "$table")
+expect "a start with no stage writes a row of 13 columns" 13 "$(awk -F'\t' '$3 == "probe-d1" { print NF }' "$table")"
+expect "an empty stage is written as a dash" - "$(awk -F'\t' '$3 == "probe-d1" { print $4 }' "$table")"
+(
+  cd "$scratch/vmnotes"
+  git fetch -q origin
+  git checkout -q -B "$probe_notes_branch" origin/main
+  mkdir -p work/demo/probe-d1/cloud
+  date > work/demo/probe-d1/cloud/done
+  git add -A
+  git commit -q -m cloud
+  git push -q origin HEAD
+)
+out=$(watch_once)
+has "a row of a start with no stage is read with its columns in place" "$out" "DONE demo probe-d1"
+expect "a row of a start with no stage is closed" closed "$(state_of probe-d1)"
+
+in_cloud 10-1 reviewed
+push_mark 10-1
+row 10-1 review open
+watch_once >/dev/null
+expect "a finished row loses its boot mark on the notes remote" "" "$(mark_on_remote 10-1)"
+[ -n "$(git -C "$scratch/notes.git" branch --list cloud/demo/10-1/t1)" ] && ok || fail "the notes branch of a finished row stays on the notes remote"
+
+in_cloud 10-2 again
+push_mark 10-2
+row 10-2 exec open
+watch_once >/dev/null
+expect "a row with a next session loses its boot mark on the notes remote" "" "$(mark_on_remote 10-2)"
+
+in_cloud 10-3 shipped
+push_mark 10-3
+row 10-3 exec open
+verdict 3 "AUTOMERGE on · human · ui"
+watch_once >/dev/null
+expect "a shipped row loses its boot mark on the notes remote" "" "$(mark_on_remote 10-3)"
+
 minutes_ago() {
   local epoch=$(( $(date -u +%s) - $1 * 60 - ${2:-0} ))
   date -u -r "$epoch" +%Y%m%dT%H%M%SZ 2>/dev/null || date -u -d "@$epoch" +%Y%m%dT%H%M%SZ
@@ -388,7 +433,7 @@ awk -F'\t' -v OFS='\t' 'NR > 1 && $13 ~ /^(open|queued)$/ { $13 = "closed" } { p
 echo stale > "$FLOW_HOME/cloud/bootstrap.sh"
 git -C "$FLOW_HOME" commit -q -am "stale bootstrap"
 git -C "$FLOW_HOME" push -q origin HEAD:refs/heads/main
-git clone -q "$scratch/notes.git" "$scratch/other"
+git clone -q --no-hardlinks "$scratch/notes.git" "$scratch/other"
 git -C "$scratch/other" commit -q --allow-empty -m diverge
 git -C "$scratch/other" push -q origin main
 rejected_ts=$(minutes_ago 30 1100)
@@ -420,6 +465,51 @@ has "a queued row starts when the remote rejects the push of a copy it already h
 expect "the queued row is open after a rejected push of a copy the remote holds" open "$(state_of 9-12)"
 [ -f "$FLOW_HOME/work/demo/9-12/cloud/started-$unchanged_ts" ] && ok || fail "a copy the remote holds with a rejected push records no start"
 git -C "$FLOW_HOME" push -q -f origin HEAD:refs/heads/main
+awk -F'\t' -v OFS='\t' 'NR > 1 && $13 ~ /^(open|queued)$/ { $13 = "closed" } { print }' "$table" > "$table.tmp" && mv "$table.tmp" "$table"
+
+old_probe_ts=$(minutes_ago 30 1300)
+mkdir -p "$FLOW_HOME/work/demo/11-1/cloud"
+echo "$old_probe_ts" > "$FLOW_HOME/work/demo/11-1/cloud/started-$old_probe_ts"
+printf '%s\tdemo\t11-1\t\tsession_11\thttps://claude.ai/code/s11\t-\ttrigger\tfeat\tcloud/demo/11-1/t1\t%s\tcloud/prompts/p.txt\topen\n' "$old_probe_ts" "$product" >> "$table"
+in_cloud 11-1 reviewed
+out=$(SIN_FLOW_CLOUD_BOOT_MINUTES=0 watch_once)
+has "an old row with an empty stage is read with its columns in place" "$out" "DONE demo 11-1"
+expect "an old row with an empty stage is closed" closed "$(state_of 11-1)"
+lacks "an old row with an empty stage gets no block line" "$(cat "$FLOW_HOME/work/demo/11-1/progress.md" 2>/dev/null || true)" "ran no bootstrap"
+
+printf '#!/bin/sh\nwhile read old new ref; do case "$new" in *[!0]*) ;; *) echo "$ref" >> "%s"; exit 1 ;; esac; done\n' "$SEEN/refused" > "$scratch/notes.git/hooks/pre-receive"
+chmod +x "$scratch/notes.git/hooks/pre-receive"
+in_cloud 11-2 reviewed
+push_mark 11-2
+row 11-2 review open
+out=$(watch_once)
+has "a refused delete of the boot mark prints a line" "$out" "MARK kept cloud/demo/11-2/t1-boot"
+expect "the refused mark is still on the notes remote" "  cloud/demo/11-2/t1-boot" "$(mark_on_remote 11-2)"
+in_cloud 11-3 reviewed
+row 11-3 review open
+out=$(watch_once)
+lacks "a missing boot mark prints no line" "$out" "MARK kept"
+rm "$scratch/notes.git/hooks/pre-receive"
+printf '20200102T000000Z\tdemo\t11-5\texec\tsession_8\thttps://claude.ai/code/s8\t-\ttrigger\tfeat\tcloud/demo/11-5/t1\t%s\tcloud/prompts/p.txt\topen\n' "$product" >> "$table"
+git -C "$FLOW_HOME" remote set-url origin "$scratch/missing.git"
+out=$(watch_once)
+git -C "$FLOW_HOME" remote set-url origin "$scratch/notes.git"
+has "an unreachable notes remote prints the unknown line" "$out" "MARK unknown cloud/demo/11-5/t1-boot"
+lacks "an unreachable notes remote does not claim a kept mark" "$out" "MARK kept"
+
+printf '%s\tdemo\t11-4\t-\t-\t-\t-\tcli\tfeat\tcloud/demo/11-4/t1\t%s\tcloud/prompts/p.txt\tqueued\n' "$(minutes_ago 30 1400)" "$product" >> "$table"
+mkdir -p "$FLOW_HOME/work/demo/11-4" "$FLOW_HOME/cloud/prompts"
+echo prompt > "$FLOW_HOME/cloud/prompts/p.txt"
+out=$(watch_once)
+has "a queued row with no stage starts" "$out" "STARTED demo 11-4: session_01AbC"
+expect "a queued row with no stage gives the session name of its id" "-n 11-4 --permission-mode auto --cloud prompt" "$(tail -1 "$SEEN/claude")"
+
+printf '%s\tdemo\t11-6\texec\t-\t-\t-\tcli\tfeat\tcloud/demo/11-6/t1\t%s\tcloud/prompts/p.txt\tqueued\n' "$(minutes_ago 30 1500)" "$product" >> "$table"
+mkdir -p "$FLOW_HOME/work/demo/11-6"
+out=$(watch_once)
+has "a queued row with a stage starts" "$out" "STARTED demo 11-6: session_01AbC"
+expect "a queued row with a stage gives the session name of stage and id" "-n exec-11-6 --permission-mode auto --cloud prompt" "$(tail -1 "$SEEN/claude")"
+
 awk -F'\t' -v OFS='\t' 'NR > 1 && $13 ~ /^(open|queued)$/ { $13 = "closed" } { print }' "$table" > "$table.tmp" && mv "$table.tmp" "$table"
 "$cloud" watch
 [ ! -e "$FLOW_HOME/cloud-watch.lock" ] && ok || fail "the watcher keeps its lock after it ends"
