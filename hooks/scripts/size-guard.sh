@@ -26,6 +26,8 @@ sep=$'\001'
 toks=()
 add_dirs=()
 add_segs=()
+add_pfs=()
+noseen="" pf="" pf_next=""
 
 unquote() {
   local v=$1
@@ -35,10 +37,10 @@ unquote() {
 
 resolve() {
   case "$2" in
-    *'$'*) printf '%s' "$1" ;;
+    *'$'*) ;;
     '~'|'~/'*) printf '%s%s' "${HOME:-}" "${2#\~}" ;;
     /*) printf '%s' "$2" ;;
-    *) printf '%s/%s' "$1" "$2" ;;
+    *) [ -z "$1" ] || printf '%s/%s' "$1" "$2" ;;
   esac
 }
 
@@ -98,7 +100,7 @@ parse_commit() {
 }
 
 is_binary() {
-  [ "$(head -c 8000 "$1" | wc -c)" != "$(head -c 8000 "$1" | LC_ALL=C tr -d '\000' | wc -c)" ]
+  [ "$(head -c 8000 "$1" 2>/dev/null | wc -c)" != "$(head -c 8000 "$1" 2>/dev/null | LC_ALL=C tr -d '\000' | wc -c)" ]
 }
 
 skipped() {
@@ -125,12 +127,12 @@ scan() {
   fi
   if [ "$mode" = work ]; then
     while IFS= read -r -d '' path; do
-      seen+="$sep$path$sep"
+      [ -n "$noseen" ] || seen+="$sep$path$sep"
     done < <(git -C "$cdir" diff --name-only --diff-filter=D --no-renames -z "$@" 2>/dev/null)
   fi
   while IFS= read -r -d '' path; do
     [[ $seen == *"$sep$path$sep"* ]] && continue
-    seen+="$sep$path$sep"
+    [ -n "$noseen" ] || seen+="$sep$path$sep"
     [[ $binaries == *"$sep$path$sep"* ]] && continue
     skipped "$path" && continue
     if [ "$mode" = cached ]; then
@@ -138,10 +140,11 @@ scan() {
     else
       [ -f "$top/$path" ] && [ ! -L "$top/$path" ] || continue
       [ "$mode" != new ] || ! is_binary "$top/$path" || continue
-      size=$(wc -c < "$top/$path" 2>/dev/null) || continue
+      size=$(wc -c 2>/dev/null < "$top/$path") || continue
       size=${size##* }
     fi
     [ "$size" -gt "$limit" ] 2>/dev/null || continue
+    [[ ", $names, " == *", $path, "* ]] && continue
     count=$((count + 1))
     names="${names:+$names, }$path"
     lines+=$'\n'"- $path: $size bytes"
@@ -153,7 +156,7 @@ scan() {
 }
 
 scan_add() {
-  local saved=$cdir adir=$1 whole="" upd="" unread="" dd="" i c tok apaths spec
+  local saved=$cdir adir=$1 whole="" upd="" unread="" from="" dd="" i c tok apaths spec f
   apaths=()
   spec=()
   [ -d "$adir" ] || return 0
@@ -166,7 +169,9 @@ scan_add() {
       --) dd=1 ;;
       --all) whole=1 ;;
       --update) upd=1 ;;
-      --pathspec-from-file|--pathspec-from-file=*) unread=1 ;;
+      --pathspec-file-nul) unread=1 ;;
+      --pathspec-from-file) from=${toks[i + 1]:-}; i=$((i + 1)); [ -n "$from" ] || unread=1 ;;
+      --pathspec-from-file=*) from=${tok#*=}; [ -n "$from" ] || unread=1 ;;
       --*) ;;
       -?*)
         for ((c = 1; c < ${#tok}; c++)); do
@@ -178,13 +183,27 @@ scan_add() {
       *) apaths+=("$tok") ;;
     esac
   done
-  [ -z "$unread" ] || { apaths=(); whole=1; }
+  if [ -n "$from" ] && [ -z "$unread" ]; then
+    apaths=()
+    f=$(resolve "$adir" "$from")
+    if [ "$from" = - ]; then
+      f=${3#P}
+      [ -n "$3" ] && [[ $f != *'$'* ]] || unread=1
+    elif [[ $from != *'$'* && -f $f && -r $f ]]; then
+      f=$(<"$f")
+    else
+      unread=1
+    fi
+    [ -n "$unread" ] || IFS=$'\n' read -d '' -ra apaths <<<"$f"
+  fi
+  [ -z "$unread" ] || { apaths=(); whole=1; noseen=1; }
   [ -n "$whole$upd" ] || [ ${#apaths[@]} -gt 0 ] || return 0
   [ ${#apaths[@]} -eq 0 ] || spec=(-- "${apaths[@]}")
   cdir=$adir
   scan work ${spec[@]+"${spec[@]}"}
   [ -n "$upd" ] || scan new ${spec[@]+"${spec[@]}"}
   cdir=$saved
+  noseen=""
 }
 
 deny() {
@@ -228,6 +247,18 @@ while IFS= read -r -u 3 seg; do
   done
   while [[ $seg == *")" && $seg != *'$('* ]]; do seg=${seg%?}; pop=$((pop + 1)); done
   while [[ $seg =~ $env_re ]]; do seg=${seg#"${BASH_REMATCH[0]}"}; done
+  pf=$pf_next pf_next=""
+  if [[ $seg =~ ^printf\  ]]; then
+    tokenize "$seg"
+    if [[ ${toks[1]:-} != *%* ]]; then
+      pf_next=P$'\n'${toks[1]:-}
+      pf_next=${pf_next//\\n/$'\n'}
+    elif [ "${toks[1]}" = '%s\n' ]; then
+      pf_next=P
+      for ((n = 2; n < ${#toks[@]}; n++)); do pf_next+=$'\n'"${toks[n]}"; done
+    fi
+    continue
+  fi
   if [[ $seg =~ $cd_re ]]; then
     dir=$(resolve "$dir" "$(unquote "${BASH_REMATCH[1]}")")
     continue
@@ -236,6 +267,7 @@ while IFS= read -r -u 3 seg; do
   if [ "$gsub" = add ]; then
     add_dirs+=("$gdir")
     add_segs+=("$grest")
+    add_pfs+=("$pf")
     continue
   fi
   cdir=$gdir
@@ -250,7 +282,7 @@ while IFS= read -r -u 3 seg; do
   parse_commit "$grest"
   count=0 names="" lines="" seen=""
   for ((n = 0; n < ${#add_segs[@]}; n++)); do
-    scan_add "${add_dirs[n]}" "${add_segs[n]}"
+    scan_add "${add_dirs[n]}" "${add_segs[n]}" "${add_pfs[n]}"
   done
   if [ -n "$all" ]; then
     scan work

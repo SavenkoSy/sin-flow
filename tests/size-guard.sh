@@ -185,8 +185,11 @@ ln -sfn "$repo" "$scratch/sp ace/repo"
 fresh; mkfile big.md 25000; stage
 denied "cd with a ~ dir" "$(run "$elsewhere" 'cd ~/repo && git commit -m x')"
 denied "git -C with a ~ dir" "$(run "$elsewhere" 'git -C ~/repo commit -m x')"
-denied "git -C with a variable dir uses the current directory" "$(run "$repo" 'git -C "$WT" commit -m x')"
-denied "cd with a variable dir uses the current directory" "$(run "$repo" 'cd "$WT" && git commit -m x')"
+allowed "git -C with a variable dir is skipped" "$(run "$repo" 'git -C "$WT" commit -m x')"
+allowed "cd with a variable dir is skipped" "$(run "$repo" 'cd "$WT" && git commit -m x')"
+allowed "cd with a variable dir skips the add and the commit" "$(run "$repo" 'cd $WT && git add big.md && git commit -m x')"
+allowed "a relative cd after an unknown dir stays unknown" "$(run "$repo" 'cd $WT && cd sub && git commit -m x')"
+denied "a cd to a known dir after an unknown dir" "$(run "$elsewhere" "cd \$WT && cd $repo && git commit -m x")"
 denied "git -C with a quoted dir that has a space" "$(run "$elsewhere" "git -C \"$scratch/sp ace/repo\" commit -m x")"
 denied "cd with a quoted dir that has a space" "$(run "$elsewhere" "cd \"$scratch/sp ace/repo\" && git commit -m x")"
 denied "git -c before commit" "$(run "$repo" 'git -c k=v commit -m x')"
@@ -236,6 +239,45 @@ fresh; mkfile package-lock.json 25000
 allowed "git add of a file that a default glob skips" "$(run "$repo" 'git add package-lock.json && git commit -m x')"
 fresh; head -c 25000 /dev/zero > "$repo/blob.dat"
 allowed "git add of a binary file" "$(run "$repo" 'git add blob.dat && git commit -m x')"
+
+fresh; mkfile big.md 25000; mkfile a.rb 10; mkfile b_spec.rb 10
+allowed "git add from a printf list skips a file that is not listed" "$(run "$repo" $'printf \'%s\\n\' a.rb b_spec.rb | git add --pathspec-from-file=-\ngit diff --cached --name-only | sin-flow-gate notes core && git commit -q -F $W/commit-msg.txt')"
+denied "git add from a printf list measures a listed file" "$(run "$repo" $'printf \'%s\\n\' a.rb big.md | git add --pathspec-from-file=-\ngit commit -q -F $W/commit-msg.txt')"
+allowed "git add from a printf list with a separate flag value" "$(run "$repo" $'printf \'%s\\n\' a.rb | git add --pathspec-from-file - && git commit -m x')"
+denied "git add from a printf format that names a listed file" "$(run "$repo" $'printf \'big.md\\n\' | git add --pathspec-from-file=-\ngit commit -m x')"
+allowed "git add from a printf format that names a file that is not big" "$(run "$repo" $'printf \'a.rb\\n\' | git add --pathspec-from-file=-\ngit commit -m x')"
+allowed "git add from a printf format with two names" "$(run "$repo" $'printf \'a.rb\\nb_spec.rb\\n\' | git add --pathspec-from-file=-\ngit commit -m x')"
+denied "git add from a printf format with another % keeps the scan of the work tree" "$(run "$repo" $'printf \'%s %s\\n\' a.rb b_spec.rb | git add --pathspec-from-file=-\ngit commit -m x')"
+printf 'a.rb\nb_spec.rb\n' > "$scratch/list-small.txt"
+printf 'a.rb\nbig.md\n' > "$scratch/list-big.txt"
+allowed "git add from a list file skips a file that is not listed" "$(run "$repo" "git add --pathspec-from-file=$scratch/list-small.txt && git commit -m x")"
+denied "git add from a list file measures a listed file" "$(run "$repo" "git add --pathspec-from-file=$scratch/list-big.txt && git commit -m x")"
+denied "git add from a list file with a variable name keeps the scan of the work tree" "$(run "$repo" 'git add --pathspec-from-file=$W/f1.txt && git commit -m x')"
+denied "git add from a list file that does not exist keeps the scan of the work tree" "$(run "$repo" "git add --pathspec-from-file=$scratch/none.txt && git commit -m x")"
+denied "git add from stdin with no printf keeps the scan of the work tree" "$(run "$repo" 'cat list | git add --pathspec-from-file=- && git commit -m x')"
+fresh; mkfile big.md 25000; stage; mkfile big.md 100
+reason=$(reason_of "$(run "$repo" 'git add --pathspec-from-file=$W/f1.txt && git commit -m x')")
+names "an unreadable list measures the staged version" "- big.md: 25000 bytes" "$reason"
+fresh; mkfile big.md 25000; stage; mkfile big.md 26000
+reason=$(reason_of "$(run "$repo" 'git add --pathspec-from-file=$W/f1.txt && git commit -m x')")
+names "an unreadable list names a file once" "File size check: 1 staged file is above 20000 bytes" "$reason"
+fresh; mkfile big.md 100; stage; git -C "$repo" commit -q -m tracked
+mkfile big.md 25000; stage; mkfile big.md 100
+allowed "a printf list measures the work tree version of a listed file" "$(run "$repo" $'printf \'%s\\n\' big.md | git add --pathspec-from-file=- && git commit -m x')"
+
+fresh; mkfile big.md 25000
+secret_err="$scratch/secret.err"
+chmod 000 "$repo/big.md"
+out=$(run "$repo" 'git add -A && git commit -m x' 2>"$secret_err")
+chmod 644 "$repo/big.md"
+allowed "an unreadable untracked file" "$out"
+eq "an unreadable untracked file prints nothing to stderr" "" "$(cat "$secret_err")"
+fresh; mkfile big.md 100; stage; git -C "$repo" commit -q -m tracked
+mkfile big.md 25000; chmod 000 "$repo/big.md"
+out=$(run "$repo" 'git commit -am x' 2>"$secret_err")
+chmod 644 "$repo/big.md"
+allowed "an unreadable tracked file" "$out"
+eq "an unreadable tracked file prints nothing to stderr" "" "$(cat "$secret_err")"
 
 fresh; mkfile big.md 100; stage; git -C "$repo" commit -q -m tracked
 mkfile big.md 25000; stage; rm -f "$repo/big.md"
