@@ -487,11 +487,14 @@ has "a refused delete of the boot mark prints a line" "$out" "MARK kept cloud/de
 expect "the refused mark is still on the notes remote" "  cloud/demo/11-2/t1-boot" "$(mark_on_remote 11-2)"
 in_cloud 11-3 reviewed
 row 11-3 review open
-refused_before=$(wc -l < "$SEEN/refused" | tr -d ' ')
 out=$(watch_once)
 lacks "a missing boot mark prints no line" "$out" "MARK kept"
-expect "a missing boot mark makes no delete push" "$refused_before" "$(wc -l < "$SEEN/refused" | tr -d ' ')"
 rm "$scratch/notes.git/hooks/pre-receive"
+printf '20200101T000000Z11-5\tdemo\t11-5\texec\tsession_8\thttps://claude.ai/code/s8\t-\ttrigger\tfeat\tcloud/demo/11-5/t1\t%s\tcloud/prompts/p.txt\topen\n' "$product" >> "$table"
+git -C "$FLOW_HOME" remote set-url origin "$scratch/missing.git"
+out=$(watch_once)
+git -C "$FLOW_HOME" remote set-url origin "$scratch/notes.git"
+has "an unreachable notes remote prints the kept line" "$out" "MARK kept cloud/demo/11-5/t1-boot"
 
 printf '%s\tdemo\t11-4\t-\t-\t-\t-\tcli\tfeat\tcloud/demo/11-4/t1\t%s\tcloud/prompts/p.txt\tqueued\n' "$(minutes_ago 30 1400)" "$product" >> "$table"
 mkdir -p "$FLOW_HOME/work/demo/11-4" "$FLOW_HOME/cloud/prompts"

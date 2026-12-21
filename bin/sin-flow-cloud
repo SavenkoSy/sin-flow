@@ -466,10 +466,10 @@ after_ship() {
 }
 
 drop_boot_mark() {
-  local ref="refs/heads/$1-boot"
-  git -C "$FLOW_HOME" ls-remote --exit-code origin "$ref" >/dev/null 2>&1 || return 0
+  local ref="refs/heads/$1-boot" rc=0
   git -C "$FLOW_HOME" push -q origin --delete "$ref" >/dev/null 2>&1 || true
-  ! git -C "$FLOW_HOME" ls-remote --exit-code origin "$ref" >/dev/null 2>&1 || echo "MARK kept $1-boot"
+  git -C "$FLOW_HOME" ls-remote --exit-code origin "$ref" >/dev/null 2>&1 || rc=$?
+  [ "$rc" -eq 2 ] || echo "MARK kept $1-boot"
 }
 
 watch_pass() {
