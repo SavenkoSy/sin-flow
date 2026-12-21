@@ -397,6 +397,20 @@ eq "case 13b: the next row is added" "$(awk -F'\t' 'NR > 1' "$(mail front-i)" | 
 eq "case 13b: no temporary name is built from BASHPID" "$(grep -c 'tmp\.\${BASHPID' "$root/bin/sin-flow-front" || true)" 0
 case_done
 
+mkdir "$scratch/liarstub"
+printf '#!/usr/bin/env bash\n/bin/mkdir "$@" 2>/dev/null\nexit 0\n' > "$scratch/liarstub/mkdir"
+chmod +x "$scratch/liarstub/mkdir"
+mkdir "$FLOW_HOME/fronts/front-i/.lock"
+: > "$FLOW_HOME/fronts/front-i/.lock/claim"
+echo 999999 > "$FLOW_HOME/fronts/front-i/.lock/owner"
+run env PATH="$scratch/liarstub:$PATH" FLOW_FRONT=front-i FLOW_UNIT=u1 sin-flow-front report note "a mkdir that lies"
+eq "case 13c: a mkdir that exits 0 on a held lock admits no second writer" "$rc" 1
+has "case 13c: the message" "$out" "is held, nothing written"
+eq "case 13c: no row is added" "$(awk -F'\t' 'NR > 1' "$(mail front-i)" | wc -l | tr -d ' ')" 6
+eq "case 13c: the foreign lock stays" "$(cat "$FLOW_HOME/fronts/front-i/.lock/owner")" 999999
+rm -rf "$FLOW_HOME/fronts/front-i/.lock"
+case_done
+
 reset
 runrun
 printf '{"ok":true,"result":{"messageId":"msg_a1"}}' > "$FAKE/ask.json"
