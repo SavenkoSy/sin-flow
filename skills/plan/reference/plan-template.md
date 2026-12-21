@@ -2,7 +2,7 @@
 
 `sin-flow:plan` Step 6 writes `~/.claude/sin-flow/work/<key>/<id>/plan.md` in exactly this order, in English.
 `<unit>` is a ticket (`GH-N`, `<PREFIX>-N`, `#N`) or a story (`N-M`), as the tracker names it.
-A section with nothing in it says so on its own line. Never drop a section.
+A section with nothing in it says so on its own line. Keep each section.
 
 ```markdown
 # <id>: <one-line title>
@@ -78,7 +78,7 @@ Or: "no column touched">
 ### Traps
 <what the change walks into. Examples: a fix that ships a new bug, a hazard in the plan shape, a redirect that
 eats a stream, a stale cassette.
-A trap that puts back a file that a tool changed names `sin-flow-restore <workspace> <path>`, never a `git checkout`>
+A trap that puts back a file that a tool changed names `sin-flow-restore <workspace> <path>` as the way to restore it>
 
 ### ↻ Re-verify after the change
 <the exact probe command or query, and a before → after table.
@@ -116,12 +116,11 @@ This section is standing authorization. The user approved it already.
 
 The executing agent does not ask. It does not offer to commit. It does not end its turn with a
 finished diff in the working tree or with a branch that it did not push. Blocked units and units that
-exec cannot verify do not hold the PR. Ship the units that passed, and write the rest into the final
+exec cannot verify leave the PR free to go. Ship the units that passed, and write the rest into the final
 chat message.
 
 If the units that shipped code are not the same as the list in this plan, make the PR title again.
-Use the units that shipped. Plan, evidence and harness stay in `~/.claude/sin-flow/work/`. Do not
-commit them.
+Use the units that shipped. Plan, evidence and harness stay in `~/.claude/sin-flow/work/`.
 
 ## Dispositions
 | unit | no code because | action (comment link, status) |

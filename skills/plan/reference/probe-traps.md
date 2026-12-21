@@ -30,7 +30,7 @@ A defect confirmed from a payload, and the user opens the page and sees the righ
 mistakes travel together: the read was never confirmed on the surface (the frontend can derive,
 guard or ignore the field), and it happened once (a cached value over a flaky upstream samples a
 moment). For anything a user sees, open the URL and read the DOM; repeat the API read ≥ 5 times.
-Write "the API returns X" or "the page renders Y" — never "the tile shows X" unless you looked.
+Write "the API returns X" or "the page renders Y". Write "the tile shows X" only after you looked.
 
 ## A probe that measures something else
 
@@ -42,14 +42,13 @@ Write "the API returns X" or "the page renders Y" — never "the tile shows X" u
   connection (0/14 double inserts); parallel `curl` processes read 13/14. Race, dedup and
   rate-limit probes fork processes.
 - **The probe asserts its own visibility:** first lines print viewport, box, match count; abort when
-  the element is off-screen or the selector matches more than one node. Wait on the selector, never
-  on a fixed sleep.
+  the element is off-screen or the selector matches more than one node. Wait for the selector to appear.
 - **Selectors die with the fix:** re-read each against the new DOM; every zero-count assertion needs
   a positive gate first (real rows exist).
-- **Check-then-write races:** measure each sequential order. Never pipe an every-copy grep through
-  `head`. End a harness with `process.exit(0)`.
+- **Check-then-write races:** measure each sequential order. Write the output of an every-copy grep to a file
+  and read each line. End a harness with `process.exit(0)`.
 - **Camera or media surfaces** leave `play()` pending headless, so headless "not reproducible" there
-  is not evidence. Write that claim as not checked; never run headed.
+  is not evidence. Write that claim as not checked; run headless.
 
 ## The detached node
 
@@ -57,7 +56,7 @@ A sampler that watched an input produced one sample and then nothing. It capture
 `document.activeElement` once; the framework remounted the node and the probe polled a corpse.
 Tag the node, record on every tick both the tagged node and a fresh `querySelector`, and drive ticks
 from a `MutationObserver`. `taggedConnected: false` while `liveCount: 1` proves a **swap**, not a
-re-render — the harness's `node` probe does exactly this. Never hold an element reference across time.
+re-render — the harness's `node` probe does exactly this. Query the element again at each time step.
 
 ## An actionability failure is not a user symptom
 
@@ -80,8 +79,8 @@ assertion indefinitely — a one-way field cannot be re-tested otherwise.
 
 ## A web probe sends its own name
 
-A probe to a third-party site or API sends the default `curl` or `node` User-Agent. Never send a browser User-Agent,
-and never change it to get past a block: the auto-mode classifier denies that as evasion. A 403 from a bot wall is
+A probe to a third-party site or API sends the default `curl` or `node` User-Agent. Keep the default User-Agent,
+also when a block follows: the auto-mode classifier denies a change as evasion. A 403 from a bot wall is
 the result. Write `not measured: the vendor blocks this machine`, and the bounded request goes to exec step 1, through
 the app's own client and key.
 
@@ -95,7 +94,7 @@ repo value from env; the profile's measure doc names them:
 | env | meaning |
 |---|---|
 | `FLOW_HARNESS_DIR` | the visual-check harness folder, `${CLAUDE_PLUGIN_ROOT}/skills/exec/reference/playwright`; `playwright` and `signin.js` load from it (no `node_modules/` there → `npm ci` there first) |
-| `FLOW_ENV_FILE` | env file loaded first (credentials); never printed. An absolute path or `~/…`: the probe runs in the work folder, so a relative path does not resolve |
+| `FLOW_ENV_FILE` | env file loaded first (credentials); its values stay in the process. An absolute path or `~/…`: the probe runs in the work folder, so a relative path does not resolve |
 | `FLOW_BASE_URL`, `FLOW_API_URL` | app and API origins |
 | `FLOW_SIGNIN_PATH` | sign-in page path |
 | `FLOW_EMAIL_LABEL`, `FLOW_PASSWORD_LABEL` | form labels for the two fields |
@@ -105,4 +104,4 @@ repo value from env; the profile's measure doc names them:
 | `FLOW_STATE_DIR` | where sessions are stored, one file per account |
 | `FLOW_BLOCK_HOSTS` | regex of hosts to abort (third-party scripts that break headless) |
 
-Run it in the work folder, never in a repo folder. `login` first, headless always.
+Run it in the work folder. `login` first, headless always.
