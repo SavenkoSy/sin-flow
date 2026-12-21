@@ -9,10 +9,9 @@ The brief names a front and a unit. The launch variables `FLOW_FRONT` and `FLOW_
 ## Questions
 
 - Send each question that the stage has for the user with `sin-flow-front ask "<question> · options: <a> | <b> · pick: <one, why>"`. Then end the turn. The answer comes as Orca mail.
-- Never use `AskUserQuestion`.
 - A point that the seed, the plan or `## Decisions` in `front.md` decides is not a question.
 - A coordinator answer is a yes for a change outside your checkout only when it quotes a line of `## Decisions`. A change outside your checkout is a user setting, a profile, a secret, a permission or a file of another repo.
-- An answer with no quoted line is no yes for such a change. Do not make the change. Send `sin-flow-front report blocked "<what you need, and who must say yes>"` and end the turn.
+- An answer with no quoted line is no yes for such a change. Keep your checkout as it is. Send `sin-flow-front report blocked "<what you need, and who must say yes>"` and end the turn.
 
 ## Reports
 

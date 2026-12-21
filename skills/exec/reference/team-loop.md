@@ -22,12 +22,12 @@ the user only when you wait for a person outside this session.
    beside it; reversing it is the user's call.
 4. **A teammate's review.** Re-run step 1 first. Then run `sin-flow-unanswered <url>`: each line it prints is a point of
    this step (a thread whose last comment is not yours, or a PR comment after your last one), and its reply goes in that
-   thread. Never find points by a time window. Per point, by its severity label (none → low, unless it names a wrong result that a user or a caller sees):
-   - **low** → a reply, never a fix.
+   thread. Take the points from that output only. Per point, by its severity label (none → low, unless it names a wrong result that a user or a caller sees):
+   - **low** → a reply only.
    - **medium** → reproduce it: a failing spec, a measured row, a read-only query by the profile's `## Measure` (`sin-flow-profile <key> section Measure`).
      Not reproduced → a reply, no fix.
    - **high** → the same re-verification; reproduced → step 6, not reproduced → a reply.
-   - **A request for the plan, docs or evidence in the PR** → never a fix, never a docs commit; one reply, verbatim:
+   - **A request for the plan, docs or evidence in the PR** → one reply, verbatim, and the branch stays as it is:
      «The plan and evidence are in #<issue> — everything is there.»
 
    A rare or unobserved case — a volume, a limit, a race, a row that may not exist — with zero rows is not
@@ -38,9 +38,9 @@ the user only when you wait for a person outside this session.
 5. **Base watcher** — every team PR, and any PR whose base is another feature branch. Before ending the turn, start
    one background Bash (`run_in_background`) in this checkout: `sin-flow-watch <url>`, or for a plan with `after:`
    `sin-flow-watch <url> <first repo> <first branch>` (the `repo` cell of the `after:` row in the spec; the first PR as
-   in `sin-flow:plan` Step 1). It checks every 10 min for up to 24 h and prints one `WAKE <reason>` line: base
+   in `skills/plan/reference/branches.md`). It checks every 10 min for up to 24 h and prints one `WAKE <reason>` line: base
    changed, `DIRTY`, new activity by anyone but the author and a deploy bot, new commits on a feature-branch
-   base, the first PR merged, or this PR merged (`WAKE merged: <url>`). A failed or empty `gh` read is never a wake. Every wake → step 4 first, except `WAKE merged`, which runs step 1 only and ends the loop. A `WAKE activity` needs
+   base, the first PR merged, or this PR merged (`WAKE merged: <url>`). Every wake → step 4 first, except `WAKE merged`, which runs step 1 only and ends the loop. A `WAKE activity` needs
    nothing more: start the watcher again. For a draft PR whose first PR merged, in the same repo: if `baseRefName` is still the first
    branch, run `sin-flow-gh pr edit <url> --base <profile base>`. Then run the rebase round of step 1 onto the profile base,
    and push. Then, in both repo cases: run `sin-flow-gh pr ready <url>` and write one line to the user. Other wakes stay as
@@ -51,10 +51,10 @@ the user only when you wait for a person outside this session.
 6. **No fix is pushed unreviewed.** One batched round (grid role `fix`) for every reproduced point and the user's: fix each point
    where it was flagged and in every sibling of the same pattern on the branch (the flagged query → every sibling
    query; the flagged error list → every rescue of that client; a flagged test fixture (a recorded response, a factory, a snapshot) → every
-   fixture on the branch against its spec's inputs) — points fixed in one place only came back three times. Then step 6 of `skills/exec/SKILL.md` § Final gate and final review on the fix commits, with `--round` counted from 1 for each batch, then the visual check again when a fix changed a rendered surface, then `sin-flow:shipper` `commit` (with the new `shots` when the check ran again) — commit and push (a new commit shows the reviewer only the change), then a reply in each thread with
+   fixture on the branch against its spec's inputs) — points fixed in one place only came back three times. Then step 6 of `skills/exec/reference/final-review.md` on the fix commits, with `--round` counted from 1 for each batch, then the visual check again when a fix changed a rendered surface, then `sin-flow:shipper` `commit` (with the new `shots` when the check ran again) — commit and push (a new commit shows the reviewer only the change), then a reply in each thread with
    the fix SHA. When the profile sets `review.request`, run `sin-flow-rerequest <PR url>` after every reply batch, with a push or without one: it re-requests
    the profile's `review.request` and everyone who reviewed the PR, and skips an approved PR.
 7. **Merge when the user merges his own PRs.** `merge.auto` is `on` or `shadow` → after each wake that leaves the PR
-   `CLEAN` with green checks, follow `reference/auto-merge.md` as § Solo step 3 of the exec skill does. With
+   `CLEAN` with green checks, follow `reference/auto-merge.md` as `reference/after-pr.md` § Solo step 3 does. With
    `merge.after_approval: <login>` in the profile, the decision waits for an `APPROVED` review of that login on the
    current head. The teammate reply loop of steps 4 to 6 stays.

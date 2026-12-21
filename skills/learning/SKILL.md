@@ -42,7 +42,7 @@ column, not a separate flow.
 ## Paths and models
 
 - `S=${CLAUDE_PLUGIN_ROOT}/skills/learning/scripts`. `LD` is the folder that `$S/learning-dir.sh` prints. Every file
-  of this stage lives there, never in the plugin.
+  of this stage lives there only.
 - `D=LD/<YYYY-MM-DD>`. A second run on the same day uses `LD/<YYYY-MM-DD>-2`. Every file inside keeps its plain name.
 - The run log is `~/.claude/sin-flow/runs.tsv`: `date repo stage n session_id account model start end turns
   user_turns ctx_first_k ctx_last_k handoff limit_hits skill`.
@@ -106,7 +106,7 @@ user's value under «your settings».
 
 Inside each list, show the proposals as one block «today → after the change». Group them by what the user sees, with
 one short bold topic for each group. Each topic gives what happens today and what changes against today, in plain
-words, with no file name. Do not give one line for each proposal or each file. Each list ends with the sum of the
+words, with no file name. Give one line for each group of proposals. Each list ends with the sum of the
 **size** field of its proposals. In user mode, one more line names
 `proposals-for-author.md` and the count of blocks added. After the lists, give one inbox block: one line for each
 `P<n>` with the row numbers it takes or covers, then each declined row with its reason. The 15 lines do not count
@@ -121,7 +121,7 @@ question is not approval.
 ## Close
 
 - The run ends with no open `inbox.md` row of a stage it covered. A row of a skipped stage stays open, and the ledger
-  entry names it. Never walk the open rows with the user one at a time. Decide each open row yourself: take it into
+  entry names it. Decide each open row yourself: take it into
   a numbered proposal with its layer, mark it covered by `P<n>`, or decline it with a one-line reason. A taken row
   goes through the apply scripts like every other proposal.
 - After the applies, follow `reference/close.md`: the scorecard rows, the ledger entry and the inbox marks.
@@ -136,8 +136,8 @@ question is not approval.
 - Runs outside every product repo. It reads the `.ledger-paths` files. It can also read any repo that has a flow
   profile, read-only. It finds the checkout with `sin-flow-profile <key> get repo.path`. A claim that needs more says
   "not checked" and names the path to check.
-- Never writes to an external system or a product repo except the author-mode plugin PR, and never merges that PR.
+- Writes to an external system or a product repo only for the author-mode plugin PR.
   A check seed in `~/.claude/sin-flow/work/` is the one file that this stage writes for a product repo.
-- Never edits a skill, agent, hook, profile, plugin option or launcher without the user's approval and a backup made
-  first. In user mode never edits the flow layer.
-- Never turns on a hook that can deny or stop a session before the live probe named in the proposal has run.
+- Edits a skill, agent, hook, profile, plugin option or launcher only with the user's approval and a backup made
+  first.
+- Turns on a hook that can deny or stop a session only after the live probe named in the proposal has run.

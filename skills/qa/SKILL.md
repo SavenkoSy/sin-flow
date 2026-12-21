@@ -17,8 +17,7 @@ selects the items and gives each item its values. It does not hold a second copy
 
 A flaw of the flow (a tool, script, hook or rule of this plugin fails, or a different rule of the user conflicts
 with this skill) goes to the inbox in the same turn: `sin-flow-inbox add qa "<exact error or the two rules>; <what
-you did>"`. Then go on. Never offer a change to the plugin, a profile or memory in
-this chat.
+you did>"`. Then go on. The inbox row is the only route for a change to the plugin, a profile or memory.
 
 **Cloud session.** `CLAUDE_CODE_REMOTE` is `true` and the `handoff` option is `cloud` → read
 `${CLAUDE_PLUGIN_ROOT}/skills/exec/reference/cloud.md` first and follow it. In each other session, skip this line.

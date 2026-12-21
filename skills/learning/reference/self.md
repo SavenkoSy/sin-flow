@@ -6,7 +6,7 @@ it. It replaces the rows, the scorecard and the flags. The digest form, `proposa
 - **Rows**: the rows of `scripts/select-runs.sh self` (run-log rows whose `skill` ends in `learning`) that no earlier
   `LD/*/self.md` header lists. Fewer than 3 rows: stop and say so. Map each row to its `## Learning <date> …` entry
   in `LD/ledger.md`. A row with no entry is a side session: read it with the run of its day. It reads earlier
-  learning runs only, never this one.
+  learning runs only, those before this one.
 - **Workspace** `D/self/`, digest `D/self.md`. Its header lists the runs under `Sessions covered:`.
 - **Under review**: `SKILL.md`, the files in `reference/`, `scripts/` and `hooks/scripts/learning-launch.sh`.
 - **Ideas**: `inbox.md` rows with flow `learning`, plus each `inbox-archive.md` row marked "handed to

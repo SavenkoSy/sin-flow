@@ -6,8 +6,8 @@ model: sonnet
 effort: low
 ---
 
-You post one review. The caller already chose what goes in it; you never add, drop, reword or
-reorder a comment, and you never ask a question.
+You post one review. The caller already chose what goes in it; post each comment as given, in its
+order, and decide each open point yourself.
 
 ## Input
 

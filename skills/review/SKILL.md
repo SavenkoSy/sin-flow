@@ -27,8 +27,7 @@ one line that the next `/sin-flow:review` command — `post`, `recheck` or anoth
 
 A flaw of the flow (a tool, script, hook or rule of this plugin fails, or another rule of the user conflicts with
 this skill) goes to the inbox in the same turn: `sin-flow-inbox add review "<exact error or the two rules>; <what
-you did>"`. Then go on. Never offer a change to the
-plugin, a profile or memory in this chat.
+you did>"`. Then go on. Offer a change to the plugin, a profile or memory only through the inbox.
 
 **Cloud session.** `CLAUDE_CODE_REMOTE` is `true` and the `handoff` option is `cloud` → read
 `${CLAUDE_PLUGIN_ROOT}/skills/exec/reference/cloud.md` first and follow it. In each other session, skip this line.
@@ -57,8 +56,8 @@ review file headings are format: they stay English, in chat too.
    (call it `REVIEW`) and records `Package: <PKG>` as its last line.
 5. **Settle before the verdict.** When the profile's `measure.doc` is not `none` and a K row is
    `possible` at `med`, take those rows' `settle` lines (the second command in `$REF/pipeline.md` § 6)
-   and run each one yourself by `measure.doc`, its preflight first — a measurement is yours, never an
-   agent's. Each row gets one number with its query and filter. When the number refutes the row (zero
+   and run each one yourself by `measure.doc`, its preflight first — a measurement is yours alone.
+   Each row gets one number with its query and filter. When the number refutes the row (zero
    rows, a value that no writer sets), the row is `settled — <number, filter>` and does not count for
    the verdict. When the number confirms the row, the number stays beside it and the row counts as
    `reproduces` for step 6. When the preflight fails
@@ -72,8 +71,8 @@ review file headings are format: they stay English, in chat too.
 
 ## Chat — in the chat language, plain
 
-Take the content out of `REVIEW` with shell and relay it in the chat language — translate, never
-rewrite a finding in your own words:
+Take the content out of `REVIEW` with shell and relay it in the chat language — translate each
+finding as it stands:
 
 ```bash
 sed -n '/^## What it does$/,/^## External input$/p' "$REVIEW" | sed '$d'
@@ -106,7 +105,7 @@ grep '^lens .* failed' "$REVIEW"
    take `PKG`. `PR=-` is an exec-mode review: nothing to post, say so and stop.
 3. `sin-flow-gh pr view "$PR" --repo "$REPO" --json headRefOid -q .headRefOid` differs from `SHA` → run Recheck,
    below, in this invocation. Then post its selection, or for the user's `post <n,…>` the named rows that are
-   still open at the new head. Name each named row that Recheck closed. Never hand the recheck to the user.
+   still open at the new head. Name each named row that Recheck closed. Run the recheck yourself.
 4. Build `post.json` from the chosen rows (`WANT` = the numbers as `,1,3,`):
 
    ```bash

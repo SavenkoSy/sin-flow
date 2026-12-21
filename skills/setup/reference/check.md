@@ -29,13 +29,13 @@ The script cannot do these. It prints a `?` row for each of the first two. Chang
 - **Gates.** Read `gates.md`. Name the gates again from the files on the `gate files:` line. Compare them with the
   stored `gates` lines of `## Inferred`. Changed → a `!` row, fix: `sin-flow-infer --write <key>`, then name the gates.
 - **Sources.** Run each source's preflight/verify, as the profile gives them. Fix: "open the tunnel: <tunnel>".
-  A source that is unreachable now (tunnel closed, VPN off, SSO expired) is a `!` row with its human step, never a failure.
+  A source that is unreachable now (tunnel closed, VPN off, SSO expired) is a `!` row with its human step.
 - **Map.** The profile sets `qa.map` → run `sin-flow-map check <map file> <checkout>`. Each `MAP` line is a `!` row, fix: read `feature-map.md`.
 
 ## Fixes
 
 Offer the fix of each row. Apply a fix only after a "yes". A fix that starts with `owner:` is a step that only the user
-can do. Print it as a numbered step. Never run it. A fix that names a step of `reference/install.md` is a
+can do. Print it as a numbered step for the user to run. A fix that names a step of `reference/install.md` is a
 question of the install: read only that step, ask its question, then save the answer as that step says.
 
 ## Output

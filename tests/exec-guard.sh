@@ -40,7 +40,21 @@ allowed() {
   [ -z "$2" ] || fail "$1: want no output, got $2"
 }
 
+run_skill() {
+  echo "ingest 7 sin-flow:ingest" > "$scratch/home/.claude/state/sessions/s1.flow-stage"
+  jq -cn --arg c "$scratch/product" --arg s "$1" \
+    '{session_id: "s1", tool_name: "Skill", cwd: $c, tool_input: {skill: $s}}' \
+    | HOME="$scratch/home" CLAUDE_PLUGIN_ROOT="$plugin" bash "$plugin/hooks/scripts/exec-guard.sh"
+}
+
+reason_is() {
+  cases=$((cases + 1))
+  [ "$(jq -r '.hookSpecificOutput.permissionDecisionReason // empty' <<<"$2")" = "$3" ] || fail "$1: reason is $(jq -r '.hookSpecificOutput.permissionDecisionReason // empty' <<<"$2")"
+}
+
 brief="work_dir: /h/.claude/sin-flow/work/flow/fix-1"
+missing_brief='~/.claude/sin-flow/work/shop/7/briefs/unit-U1.md'
+ingest_text='sin-flow:ingest ends with an exit. Write the seed, then run sin-flow-handoff as skills/ingest/reference/exits.md says. The next stage starts in its own session.'
 
 denied "an implementer for the plugin from a product run" "$(run exec "$scratch/product" sin-flow:implementer "$brief")"
 denied "a shipper for the plugin from a product run" "$(run exec "$scratch/product" sin-flow:shipper "mode: local $brief")"
@@ -51,5 +65,21 @@ allowed "a run of the plugin repo" "$(run exec "$plugin" sin-flow:implementer "$
 allowed "a folder with no profile" "$(run exec "$scratch/bare" sin-flow:implementer "$brief")"
 allowed "the plan stage" "$(run plan "$scratch/product" sin-flow:implementer "$brief")"
 allowed "no profile for the plugin" "$(NO_PLUGIN_KEY=1 run exec "$scratch/product" sin-flow:implementer "$brief")"
+
+reason_is "ingest runs plan in-session" "$(run_skill sin-flow:plan)" "$ingest_text"
+reason_is "ingest runs exec in-session" "$(run_skill sin-flow:exec)" "$ingest_text"
+reason_is "ingest dispatches an implementer" "$(run ingest "$scratch/product" sin-flow:implementer "$brief")" "$ingest_text"
+reason_is "a brief is missing" "$(run exec "$scratch/product" sin-flow:implementer "read $missing_brief")" "The brief $scratch/home/.claude/sin-flow/work/shop/7/briefs/unit-U1.md does not exist. Write it in its own message, check it with test -s, then dispatch again."
+reason_is "the plugin work folder in a product run" "$(run exec "$scratch/product" sin-flow:implementer "$brief")" 'This exec works on one repo, and the prompt names the work folder of the flow plugin. Record the plugin defect with sin-flow-inbox add exec "<defect>", take that part out of the prompt, and dispatch again.'
+
+hooks_json="$root/hooks/hooks.json"
+cases=$((cases + 1))
+jq -e '[.hooks.PreToolUse[].hooks[].command] | (map(test("stage-guard\\.sh")) | any) and (map(test("agent-guard\\.sh")) | any)' "$hooks_json" >/dev/null || fail "hooks.json lacks stage-guard.sh or agent-guard.sh"
+cases=$((cases + 1))
+jq -e '.hooks.PreToolUse | map(select(.hooks[0].command | test("rule-guard\\.sh|stage-guard\\.sh|agent-guard\\.sh")) | .hooks[0].command | capture("(?<n>[a-z-]+)\\.sh").n) == ["rule-guard","stage-guard","agent-guard"]' "$hooks_json" >/dev/null || fail "stage-guard.sh and agent-guard.sh do not follow rule-guard.sh"
+cases=$((cases + 1))
+jq -e '.hooks.PreToolUse[] | select(.hooks[0].command | test("stage-guard\\.sh")) | .matcher == "Bash|Skill|Agent|AskUserQuestion|EnterWorktree|Edit|Write|MultiEdit|NotebookEdit|Read|Artifact" and .hooks[0].timeout == 15' "$hooks_json" >/dev/null || fail "stage-guard.sh entry matcher or timeout"
+cases=$((cases + 1))
+jq -e '.hooks.PreToolUse[] | select(.hooks[0].command | test("agent-guard\\.sh")) | .matcher == "Bash|Edit|Write|MultiEdit|NotebookEdit|Read|Grep|Glob|Artifact" and .hooks[0].timeout == 15' "$hooks_json" >/dev/null || fail "agent-guard.sh entry matcher or timeout"
 
 echo "ok: $cases cases"

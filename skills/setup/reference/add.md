@@ -6,11 +6,11 @@ For a source without a `.env.<source>_readonly` file the user already keeps, or 
 
 1. Ask only: where the credential lives (file) and the variable name, plus one sentence on what it is for. Default file
    name `.env.<source>_readonly` in the main checkout root.
-   When the file does not exist yet, give the user one line to run in their own terminal, never through `!`, because
+   When the file does not exist yet, give the user one line to run in their own terminal, because
    the `!` shell cannot read input: `( umask 077; read -rs v; printf '<VAR>=%s\n' "$v" > <abs file> )`, then paste the
    value and press Enter. For a new database role, the user runs `openssl rand -hex 24` in that terminal and uses the output for the role and the file.
 2. `git check-ignore -q <file>` in the repo; not ignored → fix "add to `.gitignore`" after a yes. `chmod 600` after a yes.
-3. One harmless call, never a write — the provider table:
+3. One harmless read-only call — the provider table:
 
 | provider | call | records |
 |---|---|---|
@@ -21,10 +21,10 @@ For a source without a `.env.<source>_readonly` file the user already keeps, or 
 | GitHub | `gh auth status` | scopes when shown |
 | other HTTP API | one `GET` of a small read endpoint the user names | `status: "active <date> (HTTP <code>)"` |
 
-   The call shows write rights → say so and do not record the source until the user confirms.
+   The call shows write rights → say so and record the source after the user confirms.
 4. Write to the profile:
    `sources.<name>.{kind, env_file, var, base_url, tunnel, preflight, verify, readonly|status, purpose}` — `env_file` is
-   a file name, never a value. In a profile with no `extends`, the name is relative to the main checkout. Add one
+   a file name. In a profile with no `extends`, the name is relative to the main checkout. Add one
    `## Measure` line naming when to use the source, in the same profile as the source.
    If the profile has `extends`, write the source to the `extends` profile. Write `env_file` as an absolute or `~`
    path. Write `preflight` as an absolute path, and write `tunnel` as an absolute path when it names a script of the

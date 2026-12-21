@@ -72,9 +72,9 @@ level=$(( used_i / 5 * 5 ))
 mkdir -p "$dir"
 printf '%s\n' "$level" > "$guard"
 case "$skill" in
-  sin-flow:exec) rule="hand off now per the skill's Hand-off section, trigger 2: let the in-flight implementer finish, write the ledger's hand-off section, run sin-flow-handoff with sin-flow:exec, the same plan path and \"continue: <remaining> PR: <url | none>\", then end the turn." ;;
+  sin-flow:exec) rule="hand off now per the Hand-off section of skills/exec/reference/handoff.md, trigger 2: let the in-flight implementer finish, write the ledger's hand-off section, run sin-flow-handoff with sin-flow:exec, the same plan path and \"continue: <remaining> PR: <url | none>\", then end the turn." ;;
   sin-flow:ingest) rule="hand off now per the skill's Context discipline rule: verdict plan, seed with what is verified and every open point under ## Open decisions, then the hand-off to sin-flow:plan." ;;
-  sin-flow:plan) rule="hand off now: let the in-flight dispatch finish, put every measured number in evidence/<unit>.md with its query, run sin-flow-handoff --cwd <worktree> --name plan-<id> sin-flow:plan <absolute plan path> \"continue: from Step <n>\", read its output as Step 10 says and end the turn; never hand a half-measured plan to sin-flow:exec." ;;
+  sin-flow:plan) rule="hand off now: let the in-flight dispatch finish, put every measured number in evidence/<unit>.md with its query, run sin-flow-handoff --cwd <worktree> --name plan-<id> sin-flow:plan <absolute plan path> \"continue: from Step <n>\", read its output as Step 10 of skills/plan/reference/finish.md says and end the turn; never hand a half-measured plan to sin-flow:exec." ;;
   sin-flow:sync) rule="follow the skill's CTX GUARD rule: finish the in-flight dispatch; a batch already taken gets its hand-off to sin-flow:plan now; otherwise tell the user in one line that the talk continues in a new /sin-flow:sync <key> session, then stop." ;;
   sin-flow:review) rule="follow the skill's CTX GUARD rule: finish the step in flight and its chat (the review file is the trail), then tell the user in one line that the next /sin-flow:review command belongs in a new session, then stop." ;;
   sin-flow:learning) rule="follow the skill's CTX GUARD rule: let the in-flight readers finish, write the files that rule names, hand off with sin-flow-handoff as that rule says, then stop." ;;

@@ -9,7 +9,7 @@
   `skills/`, `agents/`, `hooks/` and `bin/` of that checkout, as well as the plugin options and `profiles/<key>/`.
 - **user**: the plugin runs from the plugin cache, which an update overwrites. Proposals are applied only to the
   plugin options (`claude plugin configure <id> --values-stdin`) and `~/.claude/sin-flow/profiles/<key>/`. A proposal
-  with a target in the flow layer is never applied. It goes to `LD/proposals-for-author.md` as one block that the
+  with a target in the flow layer waits for the author. It goes to `LD/proposals-for-author.md` as one block that the
   author can act on without the digest: `## <YYYY-MM-DD> <target below the plugin root>`, the version (`basename
   ${CLAUDE_PLUGIN_ROOT}`), the problem in the two numbers, counts with their filter set and repos, **now**,
   **proposed**, **effect**. These blocks need no approval.
@@ -21,13 +21,13 @@ finding also ask whether the mechanism itself failed.
 ## When a proposal is due
 
 A proposal needs a mode counted on 2 or more sessions, or the user's explicit ask. An open inbox row is an ask. When
-a hook, a script or a check can carry the fix, propose that first and a text line second. A proposal never stops or
-blocks a stage to enforce a precondition that the flow could set up itself. It fixes how the stage is opened, and a
+a hook, a script or a check can carry the fix, propose that first and a text line second. When the flow could set up
+a precondition itself, the proposal fixes how the stage is opened, and a
 stage in the wrong state keeps its work.
 
 Every run carries one **Deletions** entry, with the same evidence as an addition: lines of the stage skill that no
 read session followed, lines that a hook or another line contradicts, lines that a newer rule supersedes, and pairs
-of lines that say the same thing, merged into one. A run that adds and never deletes is incomplete.
+of lines that say the same thing, merged into one. A complete run adds and deletes.
 
 A **Rewrite** proposal is due when the stage skill grew in each of the last 3 digests of that stage and no Rewrite of
 that stage was carried within those 3 digests. It is the whole skill from scratch, with only what a read
@@ -51,13 +51,13 @@ One proposal for each numbered entry, each with:
 - **switch**: the plugin option or profile key that turns the behaviour on, read from the proposed text. `author`
   when it acts only in author mode or only in this user's own setup (the apply scripts, a step that only the plugin
   author runs, this user's terminal, account or bot). `none` when it acts for every user. With a key, say what a user
-  without that key gets. The chat report sorts the proposals by this field, never by the target file.
+  without that key gets. The chat report sorts the proposals by this field.
 - **target**: a `file:line` in `${CLAUDE_PLUGIN_ROOT}/skills/<stage>/SKILL.md`,
   `${CLAUDE_PLUGIN_ROOT}/agents/<name>.md` or `${CLAUDE_PLUGIN_ROOT}/skills/review/reference/lenses/<lens>.md`, a hook
   path, `${CLAUDE_PLUGIN_ROOT}/bin/…`, `~/.claude/sin-flow/profiles/<key>/profile.md`, a plugin option by its key,
   the user's copy of an `examples/` script under `~/.claude/sin-flow/`, a check seed
   `~/.claude/sin-flow/work/<key>/check-<slug>/seed.md` or a team rule row in `~/.claude/sin-flow/profiles/<key>/review-team.md`
-  by `checks.md`. Never another file.
+  by `checks.md`. The target is always one of these files.
 - **writers**: every place that writes or repeats the thing the proposal fixes, found by grep, listed. A proposal
   that changes fewer than all of them says which it leaves and why.
 - **now**: the current text, verbatim, 6 lines or fewer. **proposed**: the replacement, verbatim.
@@ -68,8 +68,7 @@ One proposal for each numbered entry, each with:
   always reads, an agent), measured on the proposed copy with `wc -c`. A negative number is a cut.
 - **blocking?**: `no` for text, thresholds and order. `yes` for anything that denies a tool call, exits non-zero or
   stops a session. A `yes` proposal names the live probe that must run first: which repo, which command, and what
-  output proves that it does not block the wrong caller. The probe runs in a scratch clone of that repo, never in its
-  checkout.
+  output proves that it does not block the wrong caller. The probe runs only in a scratch clone of that repo.
 
 ## The proposed copy
 

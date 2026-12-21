@@ -27,7 +27,7 @@ One pattern is one defect shape in code. A checklist tag is not a pattern.
    `review_file k ticket kind file_line claim`. `<repo>.slugs.tsv` is the slug list of the repo:
    `slug check_kind description`.
 2. Dispatch ONE `general-purpose` agent for each printed repo, with the model and effort of the grid row
-   `learning-reader`. Never dispatch one for each kind. It gets the two files of its repo, the path of the reviews
+   `learning-reader`. One agent covers every kind of its repo. It gets the two files of its repo, the path of the reviews
    folder and steps 3 and 4. It writes only `D/run/patterns/<repo>.reply.txt` and returns one line:
    `<repo> rows <n> slugs <m>`.
 3. The reader gives each finding of the work list one slug. The slug is a slug of the slug list, a new slug, or `-`
@@ -81,9 +81,9 @@ A reviewer can find a judgement pattern when the review rules name it. The revie
 
 ## Limits
 
-- The stage never starts plan. After the approval and the apply, the chat gives the command
+- After the approval and the apply, the chat gives the command
   `/sin-flow:plan <seed path>`. The user decides when it starts.
-- The stage never writes to a product repo. The seed is the one file that it writes for a product repo.
+- The seed is the one file that it writes for a product repo.
 
 ## Seed format
 
@@ -97,7 +97,7 @@ The header is the seed header of `${CLAUDE_PLUGIN_ROOT}/skills/ingest/reference/
   that the linter and a spec cannot read. The plan picks the first one that fits and
   says why.
 - `## Lint rule`: the linter is the profile key `lint.cmd`. The rule folder is the profile key `lint.rule_dir`. The
-  message names the root-cause fix and ends with "If this rule is wrong here, stop and report."
+  message names the root-cause fix. The message of the rule or the script ends with the next step that repairs the work.
 - `## Exits to close`: the disable comment of that linter, and an edit to the file in the profile key
   `lint.baseline`.
 - `## False positives`: exec runs the rule on the merged PRs of the last 30 days and writes the count to the PR body.

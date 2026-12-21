@@ -1,8 +1,8 @@
 # paths
 
 A path tracer. Start from `<pkg>/context.md`: for each `## Entry points` row, walk its `## Flow` line through the
-changed lines and list only what the change leaves unhandled on that path. Never grade code as good
-or bad; a handled path is dropped silently.
+changed lines and list only what the change leaves unhandled on that path. Describe each gap without a grade; a handled
+path is dropped silently.
 
 ## Look for
 

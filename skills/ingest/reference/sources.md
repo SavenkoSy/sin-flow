@@ -8,18 +8,18 @@ Which ones the repo enables: SKILL.md § Arguments.
 | Source | How it is read | Notes |
 |---|---|---|
 | Issue URL | `sin-flow-gh issue view <url> --comments` | ours, a consumer repo's, or an upstream repo's; a consumer issue is the normal case when the profile lists `consumers` |
-| Repo URL + words | the slug decides the key (SKILL.md § Arguments); no profile → setup `reference/onboard.md` step 0 | the request is the words |
+| Repo URL + words | the slug decides the key (`reference/key-and-ids.md` § Key and profile); no profile → setup `reference/onboard.md` step 0 | the request is the words |
 | `GH-N` | `sin-flow-gh issue view N --repo <repo.slug> --comments` | our repo's issue |
 | Slack permalink | `slack_read_thread`, then `slack_read_file` for every attachment | the thread and every attachment |
 | Rollbar item URL | `mcp__<integrations.rollbar>__get-item-details`, then `list-occurrences` | fingerprint, first/last seen, real parameters, the version each occurrence carries |
 | `"words"` | the user's quote is the source | any language; recorded verbatim in the seed and the evidence header |
 | screenshot path | `Read` the image | it names the page, the state and often the record nobody typed |
 | log excerpt | pasted text or a path | the timestamp, request path and job class are the fixture |
-| draft path | an existing `plan.md`, `investigation.md` or evidence file under `~/.claude/sin-flow/work/` | continue it — its decisions and findings stand; never restart from zero |
+| draft path | an existing `plan.md`, `investigation.md` or evidence file under `~/.claude/sin-flow/work/` | continue it — its decisions and findings stand; the work goes on from where it stopped |
 | `epic N`, `N-M …` | § Epic below | needs `tracker.id: N-M` in the profile |
 
 **A unit id handed as words is not a words source.** "story 26.5", `1-11`: it already exists in the
-backlog — run it as the `N-M` source, never as a new request.
+backlog — run it as the `N-M` source.
 
 ## Epic
 
@@ -27,7 +27,7 @@ The batch source. Unit of work: one branch per the profile's `git.branch` deviat
 convention otherwise) and one PR, one commit per story when `git.commit_unit: story`. It closes
 every product question for the batch so `sin-flow:plan` and `sin-flow:exec` run without the user.
 
-Invocation — an explicit argument is the decision, never re-asked:
+Invocation — an explicit argument is the decision, and it is final:
 
 - `epic 10` — the whole epic
 - `10-2 10-3 10-4` — a named subset of one epic
@@ -36,7 +36,7 @@ Invocation — an explicit argument is the decision, never re-asked:
 ### E1. Scope from disk, not from memory
 
 1. The backlog file `## Tracker` names: `grep -n` the epic's heading, read that heading's line range
-   only — never the whole file.
+   only.
 2. Statuses: `grep -l '^status:'` over `~/.claude/sin-flow/work/<key>/*/plan.md` for the epic's ids. A
    story whose plan says `done` or `superseded` is out and is listed as such.
 3. Candidate batch = the argument's rows minus the out rows. Say the list in one line.
@@ -52,7 +52,7 @@ and this fixed question set, answered in ≤ 40 lines with `file:line`:
 - the files it will create and modify, and which of them a sibling story in the batch also touches
   (schema, routes, locales, shared layout count as shared);
 - external inputs it depends on (provider API, dataset, metric table) and whether that data exists —
-  through the profile's measurement route only; otherwise «not measured», never a guess;
+  through the profile's measurement route only; otherwise «not measured»;
 - **every product question only the user can answer**, each with 2–3 alternatives and, for each,
   what the user sees on which page — public copy (title, meta, badges, empty states), where a new
   block sits among the existing ones, what happens to the story's records when their user is deleted.
@@ -68,7 +68,7 @@ pointless). Then the questions, **one per turn**, in dependency order, each in t
 of SKILL.md § 4. An answer that opens a new question queues it; it does not jump the line.
 
 A question the user does not answer → "deferred by the user — sin-flow:plan decides and records it
-in Rulings"; never asked again. Never re-propose anything the user rejected in this repo — check
+in Rulings"; it stays closed. Propose only what the user did not reject in this repo — check
 memory first.
 
 ### E4. Write the seed and hand off

@@ -46,8 +46,8 @@ profile key and the paths that its step names.
 1. **Live.** `mkdir -p QA`, then `sin-flow-qa live <key> <sha> CHECKOUT > QA/live.txt`. Exit 4 → ledger `QA r<k>: not deployed`, one
    line to the user with the `NOT DEPLOYED` reason, stop. No test runs.
 2. **Scope, round 1 only.** Save three files. `QA/ticket.md` is the text of the unit in the header `ticket:`, read
-   from the tracker as text (a GitHub issue → `sin-flow-gh issue view <n> --json title,body --jq '.title + "\n\n" + .body'`), never
-   from the plan text. When it holds no criterion for this PR (a parent feature), append the `What` lines of the PR body. With
+   from the tracker as text (a GitHub issue → `sin-flow-gh issue view <n> --json title,body --jq '.title + "\n\n" + .body'`), and from nothing else.
+   When it holds no criterion for this PR (a parent feature), append the `What` lines of the PR body. With
    `ticket: none` it is the request that the header `source:` lines name, word for word. `QA/diff.patch` is
    `sin-flow-gh pr diff <the PR: url of the ledger>`. `QA/files.txt` is the same command with `--name-only`. Dispatch
    `qa-scope` with `CHECKOUT`, `PROFILE` and `MAP`. Run `sin-flow-qa scope QA`. A `SCOPE` problem line → one more
@@ -86,9 +86,9 @@ profile key and the paths that its step names.
 10. **FAIL** (exit 1) in round 1 or 2 → a fix PR at once. Write no comment and no `Reopened` status. Write the plan
     `~/.claude/sin-flow/work/<key>/<ROOT>-qa<k>/plan.md` as `skills/ingest/reference/exits.md` § Exit `hotfix` says:
     the header of this plan with `exit: hotfix`, a new `branch:`, `qa-of: <ROOT>` and `qa-round: <k>`, then its one
-    block. `## Tasks` names each `QA/r<k>/bugs/B<n>.md` as the case to reproduce. `## Boundaries` says: never change
-    `QA/conditions.tsv`. Open it as § After the merge of `visual-check.md` opens its fix: the § Hand-off command of
-    the exec skill with `--cwd CHECKOUT`. This hand-off is allowed. After its `opened:` line, with
+    block. `## Tasks` names each `QA/r<k>/bugs/B<n>.md` as the case to reproduce. `## Boundaries` says: keep
+    `QA/conditions.tsv` as it is. Open it as § After the merge of `visual-check.md` opens its fix: the command of
+    `skills/exec/reference/handoff.md` of the exec skill with `--cwd CHECKOUT`. This hand-off is allowed. After its `opened:` line, with
     `tracker.write.status: on`, move the ticket to `In progress` as `exits.md` § Board status says. Then one line
     to the user with the bugs and each `GUARD` line.
 11. **FAIL in round 3** → no third fix. Ledger `QA: stopped after two fix rounds`. Tell the user which bugs stay
@@ -105,7 +105,7 @@ These rules apply to each line that § Order gives the user, in exec and in the 
   or the number of conditions that did not run.
 - Each bug and each condition that did not run gets one line. The line says what a user of the product does, and
   what the check found or why the condition did not run.
-- Do not write a condition id, a bug id, a tier count, the word `GUARD` or a `file:line`. The first line of the
+- Name each item by what a user of the product sees. Keep the condition id, the bug id, the tier count, the word `GUARD` and the `file:line` in the files. The first line of the
   verdict goes to the ledger only.
 - A `GUARD` line becomes one sentence: a fix made this condition weaker. Name the condition in plain words.
 - The last line says what the user must decide or do. When there is nothing, it says that.

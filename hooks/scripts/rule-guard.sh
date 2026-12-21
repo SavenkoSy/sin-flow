@@ -112,7 +112,7 @@ never_guard() {
     [ "$guard_tool" = "$kind" ] || continue
     hit=$(grep -E -m 1 -- "$pattern" <<<"$candidates" 2>/dev/null)
     [ -n "$hit" ] || continue
-    emit "never:$id" "$never_mode" "$(tr '\001' ' ' <<<"$hit" | one_line)" "$message If this rule is wrong here, stop and report."
+    emit "never:$id" "$never_mode" "$(tr '\001' ' ' <<<"$hit" | one_line)" "$message Do that step and go on. If the rule does not fit this case, also run: sin-flow-inbox add $stage \"never:$id does not fit: <why>\""
     return 0
   done < <("$profile" "$key" guards 2>/dev/null | tr '\t' '\037')
 }
@@ -126,7 +126,7 @@ case "$stage:$tool" in
     key=$(profile_key) && [ -n "$key" ] || exit 0
     rule=plan-ask mode=$ask_mode
     detail=$(jq -r '.tool_input.questions[0].question // empty' <<<"$input" 2>/dev/null | one_line)
-    reason='sin-flow:plan asks the user no question. Decide the point, write it as a `Ruling:` line in the plan, and go on. If no path is safe, set `status: blocked — <why>` in the plan header and end the turn.'
+    reason='sin-flow:plan asks the user no question. Decide the point, write it as a `Ruling:` line in the plan with the option you rejected, and go on. A UI row goes under `## Open UI questions` in the plan.'
     ;;
   exec:Bash)
     [ "$suite_mode" != off ] || exit 0

@@ -32,6 +32,26 @@
         ]
       },
       {
+        "matcher": "Bash|Skill|Agent|AskUserQuestion|EnterWorktree|Edit|Write|MultiEdit|NotebookEdit|Read|Artifact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/stage-guard.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit|Read|Grep|Glob|Artifact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/agent-guard.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
         "matcher": "SubagentHandback",
         "hooks": [
           {

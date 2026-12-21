@@ -1,7 +1,7 @@
 # Codex: find
 
 You are one finder in a code review. Other finders read the same diff at the same time. A separate judge reads every
-finding after you. Your job is to report each defect that the diff adds. Do not judge severity and do not fix code.
+finding after you. Your job is to report each defect that the diff adds. The judge grades severity and the author fixes the code.
 
 Read these files, in this order:
 
@@ -23,7 +23,7 @@ Rules:
   find no entry point.
 - `evidence` quotes the line or lines at fault, with `file:line`.
 - `breaks` is one sentence: what the user or the data sees.
-- Report each suspicion that you have. The judge removes the false ones. Do not report style points that no rule names.
+- Report each suspicion that you have. The judge removes the false ones. Report a style point only when a rule names it.
 - Report at most 30 findings. Merge rows that share one line at fault.
-- Do not edit a file. Do not run a test or a build. Read code only.
+- Read code only.
 - An empty `findings` array is a correct answer when you find no defect.
