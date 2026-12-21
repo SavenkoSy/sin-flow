@@ -101,8 +101,9 @@ add_row() {
   mkdir -p "$FLOW_HOME"
   take_lock "$table.lock" || fail 3 "the session table is busy: $table.lock"
   [ -f "$table" ] || printf "$columns\n" > "$table"
-  local IFS=$'\t'
-  printf '%s\n' "$*" >> "$table"
+  local IFS=$'\t' cell row=""
+  for cell in "$@"; do row+="${row:+$IFS}${cell:--}"; done
+  printf '%s\n' "$row" >> "$table"
   rmdir "$table.lock" 2>/dev/null || true
 }
 
@@ -501,6 +502,7 @@ watch_pass() {
       IFS=$'\t' read -r nstage ntarget nextra nlevel < "$work/cloud/next" || true
       mv "$work/cloud/next" "$work/cloud/next.started"
       set_row "$ts" 13 closed
+      drop_boot_mark "$notes_branch"
       echo "NEXT $key $id: $nstage"
       hit=$("$bin/sin-flow-front" whois "$key" "$id" 2>/dev/null || true)
       env -u FLOW_FRONT -u FLOW_UNIT -u FLOW_FRONT_STAGE -u FLOW_FRONT_OPEN ${hit:+FLOW_FRONT=${hit%% *} FLOW_UNIT=${hit##* }} "$bin/sin-flow-handoff" --cwd "$cwd" --name "${nstage#sin-flow:}-$id" ${nlevel:+--level "$nlevel"} "$nstage" "$ntarget" ${nextra:+"$nextra"} || true
@@ -510,6 +512,7 @@ watch_pass() {
     [ -z "$fetched" ] || line=$(grep -oE '^Plan [^ ]+: shipped https://[^ ]+/pull/[0-9]+' "$work/progress.md" 2>/dev/null | tail -1 || true)
     if [ -n "$line" ] && [ "$stage" = exec ]; then
       after_ship "$ts" "$key" "$id" "$cwd" "$branch" "${line##* }"
+      drop_boot_mark "$notes_branch"
       continue
     fi
     line=""
@@ -523,6 +526,7 @@ watch_pass() {
     if [ -n "$fetched" ] && [ -f "$work/cloud/done" ]; then
       echo "DONE $key $id ($stage): notes in $work"
       set_row "$ts" 13 closed
+      drop_boot_mark "$notes_branch"
       continue
     fi
     start=$(cat "$work/cloud/started-$ts" 2>/dev/null || true)

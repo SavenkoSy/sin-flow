@@ -305,6 +305,46 @@ expect "the queued row is open with its session" "open session_q1" "$(state_of 7
 cmp -s "$root/examples/cloud-bootstrap.sh" "$FLOW_HOME/cloud/bootstrap.sh" && ok || fail "a queued start refreshes the local bootstrap copy"
 [ "$(git -C "$scratch/notes.git" show main:cloud/bootstrap.sh)" = "$(cat "$root/examples/cloud-bootstrap.sh")" ] && ok || fail "a queued start pushes the current bootstrap copy before it launches"
 
+mkdir -p "$product/.claude"
+printf -- '---\nkey: demo\n---\n' > "$product/.claude/flow.md"
+FLOW_CWD="$product" FLOW_NAME=probe-d1 FLOW_STAGE="" FLOW_TARGET="" FLOW_EXTRA="" FLOW_GOAL="" FLOW_TASK="say hi" "$cloud" start >/dev/null
+probe_notes_branch=$(awk -F'\t' '$3 == "probe-d1" { print $10 }' "$table")
+expect "a start with no stage writes a row of 13 columns" 13 "$(awk -F'\t' '$3 == "probe-d1" { print NF }' "$table")"
+expect "an empty stage is written as a dash" - "$(awk -F'\t' '$3 == "probe-d1" { print $4 }' "$table")"
+(
+  cd "$scratch/vmnotes"
+  git fetch -q origin
+  git checkout -q -B "$probe_notes_branch" origin/main
+  mkdir -p work/demo/probe-d1/cloud
+  date > work/demo/probe-d1/cloud/done
+  git add -A
+  git commit -q -m cloud
+  git push -q origin HEAD
+)
+out=$(watch_once)
+has "a row of a start with no stage is read with its columns in place" "$out" "DONE demo probe-d1"
+expect "a row of a start with no stage is closed" closed "$(state_of probe-d1)"
+
+in_cloud 10-1 reviewed
+push_mark 10-1
+row 10-1 review open
+watch_once >/dev/null
+expect "a finished row loses its boot mark on the notes remote" "" "$(mark_on_remote 10-1)"
+[ -n "$(git -C "$scratch/notes.git" branch --list cloud/demo/10-1/t1)" ] && ok || fail "the notes branch of a finished row stays on the notes remote"
+
+in_cloud 10-2 again
+push_mark 10-2
+row 10-2 exec open
+watch_once >/dev/null
+expect "a row with a next session loses its boot mark on the notes remote" "" "$(mark_on_remote 10-2)"
+
+in_cloud 10-3 shipped
+push_mark 10-3
+row 10-3 exec open
+verdict 3 "AUTOMERGE on · human · ui"
+watch_once >/dev/null
+expect "a shipped row loses its boot mark on the notes remote" "" "$(mark_on_remote 10-3)"
+
 minutes_ago() {
   local epoch=$(( $(date -u +%s) - $1 * 60 - ${2:-0} ))
   date -u -r "$epoch" +%Y%m%dT%H%M%SZ 2>/dev/null || date -u -d "@$epoch" +%Y%m%dT%H%M%SZ
