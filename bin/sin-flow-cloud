@@ -469,7 +469,7 @@ drop_boot_mark() {
   local ref="refs/heads/$1-boot" rc=0
   git -C "$FLOW_HOME" push -q origin --delete "$ref" >/dev/null 2>&1 || true
   git -C "$FLOW_HOME" ls-remote --exit-code origin "$ref" >/dev/null 2>&1 || rc=$?
-  [ "$rc" -eq 2 ] || echo "MARK kept $1-boot"
+  case "$rc" in 2) ;; 0) echo "MARK kept $1-boot" ;; *) echo "MARK unknown $1-boot" ;; esac
 }
 
 watch_pass() {

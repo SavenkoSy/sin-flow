@@ -494,7 +494,8 @@ printf '20200102T000000Z\tdemo\t11-5\texec\tsession_8\thttps://claude.ai/code/s8
 git -C "$FLOW_HOME" remote set-url origin "$scratch/missing.git"
 out=$(watch_once)
 git -C "$FLOW_HOME" remote set-url origin "$scratch/notes.git"
-has "an unreachable notes remote prints the kept line" "$out" "MARK kept cloud/demo/11-5/t1-boot"
+has "an unreachable notes remote prints the unknown line" "$out" "MARK unknown cloud/demo/11-5/t1-boot"
+lacks "an unreachable notes remote does not claim a kept mark" "$out" "MARK kept"
 
 printf '%s\tdemo\t11-4\t-\t-\t-\t-\tcli\tfeat\tcloud/demo/11-4/t1\t%s\tcloud/prompts/p.txt\tqueued\n' "$(minutes_ago 30 1400)" "$product" >> "$table"
 mkdir -p "$FLOW_HOME/work/demo/11-4" "$FLOW_HOME/cloud/prompts"
@@ -502,6 +503,12 @@ echo prompt > "$FLOW_HOME/cloud/prompts/p.txt"
 out=$(watch_once)
 has "a queued row with no stage starts" "$out" "STARTED demo 11-4: session_01AbC"
 expect "a queued row with no stage gives the session name of its id" "-n 11-4 --permission-mode auto --cloud prompt" "$(tail -1 "$SEEN/claude")"
+
+printf '%s\tdemo\t11-6\texec\t-\t-\t-\tcli\tfeat\tcloud/demo/11-6/t1\t%s\tcloud/prompts/p.txt\tqueued\n' "$(minutes_ago 30 1500)" "$product" >> "$table"
+mkdir -p "$FLOW_HOME/work/demo/11-6"
+out=$(watch_once)
+has "a queued row with a stage starts" "$out" "STARTED demo 11-6: session_01AbC"
+expect "a queued row with a stage gives the session name of stage and id" "-n exec-11-6 --permission-mode auto --cloud prompt" "$(tail -1 "$SEEN/claude")"
 
 awk -F'\t' -v OFS='\t' 'NR > 1 && $13 ~ /^(open|queued)$/ { $13 = "closed" } { print }' "$table" > "$table.tmp" && mv "$table.tmp" "$table"
 "$cloud" watch
