@@ -24,6 +24,10 @@ learning=$("${CLAUDE_PLUGIN_ROOT}"/skills/learning/scripts/learning-dir.sh)
 open=0
 [ "$inbox_max" -gt 0 ] && open=$(grep -cE '^\| *[0-9]+ *\|.*\| *open *\|' "$learning/inbox.md" 2>/dev/null)
 [ "$count" -ge "$runs" ] || { [ "$inbox_max" -gt 0 ] && [ "${open:-0}" -ge "$inbox_max" ]; } || exit 0
+days=$(pref learning_days)
+days=${days%%.*}
+case "$days" in '' | *[!0-9]*) days=0 ;; esac
+[ "$days" -gt 0 ] && [ -n "$(find "$learning/ledger.md" -mtime -"$days" 2>/dev/null)" ] && exit 0
 
 launched="$HOME/.claude/state/learning-launched-flow"
 [ -n "$(find "$launched" -mmin +1440 2>/dev/null)" ] && rm -f "$launched"
