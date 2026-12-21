@@ -29,6 +29,13 @@
       "default": 0,
       "min": 0
     },
+    "learning_days": {
+      "type": "number",
+      "title": "Learning gap",
+      "description": "How many days after the last write to the learning ledger the plugin waits before it starts a learning session. 0: no wait.",
+      "default": 0,
+      "min": 0
+    },
     "learning_cwd": {
       "type": "string",
       "title": "Learning start folder",

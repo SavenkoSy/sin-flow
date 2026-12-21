@@ -97,7 +97,7 @@ Every finished session is a row in a run log. `/sin-flow:learning` reads those r
 ranks what went wrong per stage, and proposes diffs. You say yes or no; a yes is applied with a backup.
 
 You start it yourself, or the plugin does: when an exec session ends with `learning_runs` (default 0: never)
-undigested exec runs in the log, a SessionEnd hook opens `/sin-flow:learning all` in a new tab in `learning_cwd` (default `learning_dir`), once per digest. Run it outside your product repos. Both are plugin options.
+undigested exec runs in the log, a SessionEnd hook opens `/sin-flow:learning all` in a new tab in `learning_cwd` (default `learning_dir`), once per digest. With `learning_days` above 0 it also waits that many days after the last write to the learning ledger. Run it outside your product repos. Both are plugin options.
 
 Two more options are off at 0. `outcome_days` is the window after a merge in which a commit on the same lines counts as corrective, and the scorecard shows it. `check_repeat` is how many tickets of one repo with the same defect pattern in confirmed review findings make a
 proposal for a check.

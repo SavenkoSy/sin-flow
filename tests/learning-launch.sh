@@ -81,4 +81,15 @@ for _ in $(seq 1 20); do [ -e "$scratch/front-seen" ] && break; sleep 0.5; done
 [ -e "$scratch/opened" ] || fail "case 10: a learning tab under a front variable reaches the launcher"
 [ "$(cat "$scratch/front-seen")" = "unset unset unset" ] || fail "case 10: the launcher sees the front variables: $(cat "$scratch/front-seen")"
 
-echo "ok: 10 cases"
+reset
+export CLAUDE_PLUGIN_OPTION_LEARNING_DAYS=6
+touch "$FLOW_LEARNING_DIR/ledger.md"
+hook bbbbbbbb-2
+sleep 3
+[ ! -e "$scratch/opened" ] || fail "case 11: a ledger written inside learning_days blocks the launch"
+touch -t 202001010000 "$FLOW_LEARNING_DIR/ledger.md"
+hook bbbbbbbb-2
+for _ in $(seq 1 20); do [ -e "$scratch/opened" ] && break; sleep 0.5; done
+[ -e "$scratch/opened" ] || fail "case 12: a ledger older than learning_days does not block the launch"
+
+echo "ok: 12 cases"
