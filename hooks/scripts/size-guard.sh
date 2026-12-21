@@ -105,6 +105,19 @@ above_limit() {
   size=$(git -C "$cdir" cat-file -s "$1" 2>/dev/null) && [ "$size" -gt "$limit" ]
 }
 
+merge_rename() {
+  local mb status from to
+  mb=$(git -C "$top" merge-base HEAD MERGE_HEAD 2>/dev/null)
+  if [ -z "$mb" ] || ! git -C "$top" cat-file -e "$mb:$1" 2>/dev/null; then
+    ! git -C "$top" cat-file -e "HEAD:$2" 2>/dev/null
+    return
+  fi
+  while IFS= read -r -d '' status && IFS= read -r -d '' from && IFS= read -r -d '' to; do
+    [ "$from" != "$1" ] || [ "$to" != "$2" ] || return 0
+  done < <(git -C "$top" diff -M --diff-filter=R --name-status -z "$mb" HEAD 2>/dev/null)
+  return 1
+}
+
 renamed_from_large() {
   local mode=$1 path=$2 base status old new index="" found=1
   if [ "$mode" = new ]; then
@@ -113,9 +126,9 @@ renamed_from_large() {
     GIT_INDEX_FILE=$index git -C "$top" --literal-pathspecs add -N -- "$path" 2>/dev/null
   fi
   for base in HEAD MERGE_HEAD; do
-    [ "$base" = HEAD ] || git -C "$top" cat-file -e "HEAD:$path" 2>/dev/null || continue
     while IFS= read -r -d '' status && IFS= read -r -d '' old && IFS= read -r -d '' new; do
       [ "$new" = "$path" ] || continue
+      [ "$base" = HEAD ] || merge_rename "$old" "$path" || continue
       ! above_limit "$base:$old" || found=0
     done < <(
       [ -z "$index" ] || export GIT_INDEX_FILE=$index

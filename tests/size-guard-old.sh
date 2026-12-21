@@ -90,6 +90,33 @@ g checkout -q f; g merge -q --no-commit main >/dev/null 2>&1
 head -c 21893 < <(g show main:w.md) > "$repo/own.md"; stage
 denied "a new large file of a base merge, similar to a file that the branch removed earlier" "$(run "$repo" 'git commit --no-edit')"
 
+tracked c 10; g checkout -q -b f; echo f > "$repo/other"; stage; g commit -q -m f
+g checkout -q main; mk docs/big.md 25000; stage; g commit -q -m big
+g checkout -q f; g merge -q --no-commit main >/dev/null 2>&1
+mkdir "$repo/guide"; g mv docs/big.md guide/big.md
+allowed "a merge commit that moves a new large file of the base" "$(run "$repo" 'git commit --no-edit')"
+
+tracked old.md 25000; g checkout -q -b f; g rm -q old.md; mk own.md 1000; stage; g commit -q -m own
+g checkout -q main; echo m > "$repo/other"; stage; g commit -q -m m
+g checkout -q f; g merge -q --no-commit main >/dev/null 2>&1
+head -c 21893 < <(g show main:old.md) > "$repo/own.md"; stage
+denied "a small own file that a merge commit makes large, similar to a base file that the branch removed" "$(run "$repo" 'git commit --no-edit')"
+
+tracked c 10; g checkout -q -b f; mk own.md 1000; stage; g commit -q -m own
+g checkout -q main; mk old.md 25000; stage; g commit -q -m old
+g checkout -q f; g merge -q --no-commit main >/dev/null 2>&1
+g mv -f old.md own.md
+denied "a small own file that a merge commit makes large, similar to a new base file" "$(run "$repo" 'git commit --no-edit')"
+
+tracked old.md 19000; g checkout -q -b f; g mv old.md new.md
+{ echo f; tail -n +2 < <(g show main:old.md); } > "$repo/new.md"; g commit -q -a -m mv
+g checkout -q main; mk old.md 25000; grown=$(tail -n +2 "$repo/old.md")
+printf 'm\n%s\n' "$grown" > "$repo/old.md"; g commit -q -a -m grow
+g checkout -q f; g merge -q main >/dev/null 2>&1 || true
+eq "the renamed file has a conflict" new.md "$(g diff --name-only --diff-filter=U)"
+printf 'r\n%s\n' "$grown" > "$repo/new.md"
+allowed "a resolved conflict in a renamed file that the base grew: add -A" "$(run "$repo" 'git add -A && git commit --no-edit')"
+
 tracked old.md 25000; echo z >> "$repo/old.md"; g commit -q -a -m e; echo z >> "$repo/old.md"; stage
 allowed "an amend of an old large file" "$(run "$repo" 'git commit --amend --no-edit')"
 
