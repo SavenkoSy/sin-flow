@@ -141,6 +141,31 @@ eq "case 51: a busy agent after a failed list gets a Ctrl-C" "$(count "orca term
 eq "case 51: no warning when the agent leaves" "$err" ""
 case_done
 
+n=52
+for bad in '' 'not json'; do
+  live "front-bad$n"
+  printf '%s' "$bad" > "$FAKE/terminal-list.1.json"
+  printf '%s' "$busy" > "$FAKE/terminal-list.2.json"
+  printf '%s' "$quit" > "$FAKE/terminal-list.json"
+  rc=0
+  err=$(co close "front-bad$n" u1 --stop 2>&1 >/dev/null) || rc=$?
+  closed_as_today "case $n" "front-bad$n"
+  eq "case $n: a busy agent after the list [$bad] gets a Ctrl-C" "$(count "orca terminal send --terminal term_u1 --text $ctrl_c --json")" 1
+  eq "case $n: no warning when the agent leaves" "$err" ""
+  case_done
+
+  live "front-stuck$n"
+  printf '%s' "$bad" > "$FAKE/terminal-list.json"
+  rc=0
+  err=$(co close "front-stuck$n" u1 --stop 2>&1 >/dev/null) || rc=$?
+  closed_as_today "case $n, list stays [$bad]" "front-stuck$n"
+  eq "case $n: no send while the list is [$bad]" "$(count 'orca terminal send')" 0
+  has "case $n: the warning names the tab, list [$bad]" "$err" "term_u1"
+  eq "case $n: one warning line, list [$bad]" "$(wc -l <<<"$err" | tr -d ' ')" 1
+  case_done
+  n=$((n + 1))
+done
+
 live front-gone
 printf '{"ok":true,"result":{"terminals":[{"handle":"term_other","agentIdentity":"claude"}]}}' > "$FAKE/terminal-list.json"
 run co close front-gone u1 --stop

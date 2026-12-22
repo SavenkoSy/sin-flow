@@ -150,7 +150,7 @@ orca_msg() {
 orca_field() { jq -r "$1 // empty" <<<"$raw" 2>/dev/null || true; }
 
 agent_seen() {
-  run_orca terminal list --limit 500 || return 2
+  run_orca terminal list --limit 500 && [ "$(jq -r '.result.terminals | type' <<<"$raw" 2>/dev/null)" = array ] || return 2
   [ -n "$(jq -r --arg h "$1" '.result.terminals[]? | select(.handle == $h) | .agentIdentity // empty' <<<"$raw" 2>/dev/null)" ]
 }
 await_agent() {
