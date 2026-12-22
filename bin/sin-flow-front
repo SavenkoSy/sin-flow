@@ -161,6 +161,15 @@ await_agent() {
   done
   return 1
 }
+stop_agent() {
+  local i
+  for i in $(seq 1 "${FLOW_FRONT_STOP_TRIES:-20}"); do
+    agent_seen "$1" || return 0
+    run_orca terminal send --terminal "$1" --text $'\x03' || true
+    sleep "${FLOW_FRONT_STOP_SLEEP:-0.4}"
+  done
+  ! agent_seen "$1" || echo "stop: the agent of $1 is still running, closing its tab" >&2
+}
 
 orca_call() {
   local args=("$@") rid code sent tries=0
@@ -548,6 +557,7 @@ cmd_close() {
   if [ "$place" = local ]; then
     dispatch=$(uget "$front" "$unit" dispatch)
     handle=$(uget "$front" "$unit" handle)
+    [ "$handle" = - ] || stop_agent "$handle"
     if [ "$dispatch" != - ]; then
       run_orca orchestration worker-release --dispatch "$dispatch" || echo "release: $(orca_msg)" >&2
     fi
