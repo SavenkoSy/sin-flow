@@ -149,9 +149,26 @@ done
 t deny Bash 'cd "$(git rev-parse --show-toplevel)/hooks" && git commit -m x' "$live/hooks"
 t pass Bash 'cd "$(git rev-parse --show-toplevel)" && cd ../other && git commit -m x' "$live/hooks"
 
+for c in 'R="$(git rev-parse --show-toplevel)"; cd "$R" && git commit -m x' \
+  'R=$(git rev-parse --show-toplevel); git -C "$R" commit -m x' 'R="$(pwd)"; git -C "$R" commit -m x' \
+  'R=$(pwd); cd $R && git commit -m x' 'git branch -m -- feature' 'git branch -M -- feature' \
+  'git switch $(cat branch.txt)' 'git checkout -q $(cat branch.txt)' 'git switch `cat branch.txt`'; do
+  t deny Bash "$c" "$live"
+done
+for c in 'git checkout -- $(cat files)' 'git checkout main -- "$(cat files)"' 'git branch -D -- old'; do
+  t pass Bash "$c" "$live"
+done
+t pass Bash "(cd $live && git status) 2>&1; git commit -m x"
+t pass Bash "(cd $live && make) > /dev/null; git commit -m x"
+t pass Bash "(cd $live && (git log) >> \"a b\" ) 2>>\$(date) </dev/null; git commit -m x"
+t pass Bash "(cd $live && git checkout main) 2>&1"
+t deny Bash "(cd $other && make) > /dev/null; git commit -m x" "$live"
+
 ln -s "$live/a.md" "$scratch/plugin-file.md"
 ln -s live/a.md "$scratch/relative.md"
 ln -s "$other/a" "$scratch/outside.md"
+ln -s plugin-file.md "$scratch/chain.md"
+t deny Edit "$scratch/chain.md"
 t deny Edit "$scratch/plugin-file.md"
 t deny Write "$scratch/relative.md"
 t pass Edit "$scratch/outside.md"
@@ -236,7 +253,8 @@ FLOW_HOME="$scratch/flow" call PreToolUse Edit "$live/a.md" "$other" >/dev/null
 [ ! -e "$log" ] || fail "FLOW_HOME: the row went to the default hook log"
 row "$scratch/flow/hook-log.tsv" - - Edit "$live/a.md" live:edit
 
-reason=$(call PreToolUse Bash "git -C $live commit -m x" "$other" | jq -r .hookSpecificOutput.permissionDecisionReason)
+why() { call PreToolUse Bash "$1" "$other" | jq -r .hookSpecificOutput.permissionDecisionReason; }
+reason=$(why "git -C $live commit -m x")
 for word in sin-flow-worktree 'git switch'; do
   grep -qF "$word" <<<"$reason" || fail "deny text does not name $word"
 done
@@ -244,12 +262,44 @@ if grep -Eiqw 'stop|report|wait|owner' <<<"$reason"; then fail "forbidden word i
 if grep -qF 'git stash' <<<"$reason"; then fail "deny text on the base names a stash"; fi
 pass
 
+update='git merge --ff-only origin/main'
+if grep -qF "$update" <<<"$reason"; then fail "deny text of a commit names the update"; fi
+for c in "git -C $live fetch origin main && git -C $live merge --ff-only FETCH_HEAD" "git -C $live pull origin feat"; do
+  grep -qF "$update" <<<"$(why "$c")" || fail "deny text does not name $update: $c"
+  pass
+done
+git -C "$live" switch -q --detach
+[ "$(why "git -C $live commit -m x")" = "$reason" ] || fail "detached: not the deny text of the base"
+git -C "$live" switch -q main
+pass
+
 git -C "$live" switch -q old
-reason=$(call PreToolUse Bash "git -C $live commit -m x" "$other" | jq -r .hookSpecificOutput.permissionDecisionReason)
-[[ $reason == *'git stash push -u -m <tag>'*"git stash list --format='%H %gs'"*'git switch main'*sin-flow-worktree*'git switch old'*'git stash apply <sha>'* ]] ||
-  fail "deny text off the base has not the steps in order: $reason"
-if grep -Eq 'git stash pop|`git stash`' <<<"$reason"; then fail "deny text gives a bare stash"; fi
+reason=$(why "git -C $live commit -m x")
+[[ $reason == *"git -C $live switch main\` only when the user asks for it." ]] || fail "deny text off the base: $reason"
+if grep -qF 'git stash' <<<"$reason"; then fail "deny text off the base names a stash"; fi
+grep -qF 'Copy an untracked file of your own to that path.' <<<"$reason" || fail "deny text off the base leaves out untracked files"
 if grep -Eiqw 'stop|report|wait|owner' <<<"$reason"; then fail "forbidden word in the deny text off the base"; fi
+echo c > "$live/c.md"
+git -C "$live" add c.md
+git -C "$live" commit -qm c
+echo local >> "$live/a.md"
+state() { git -C "$live" branch --show-current; git -C "$live" rev-parse HEAD; git -C "$live" diff HEAD; git -C "$live" stash list; }
+step() {
+  local s
+  s=$(grep -o '`[^`]*`' <<<"$reason" | tr -d '`' | grep "^$1") || fail "no step $1 in: $reason"
+  s=${s//'<name>'/carry}
+  s=${s//'<new branch>'/carried}
+  printf '%s' "${s//'<files>'/a.md}"
+}
+before=$(state)
+made=$(PATH="$root/bin:$PATH" bash -c "$(step sin-flow-worktree)") || fail "the worktree step fails: $made"
+path=$(sed -n 's/^path: //p' <<<"$made")
+(cd "$path" && bash -c "$(step 'git merge') && $(step 'git -C .* diff')") >/dev/null || fail "a carry step fails in $path"
+[ -f "$path/c.md" ] && [ "$(cat "$path/a.md")" = $'a\nlocal' ] || fail "the worktree has not the commit and the local change"
+[ "$(state)" = "$before" ] || fail "the steps changed the live checkout"
+git -C "$live" worktree remove --force "$path"
+git -C "$live" branch -qD carried
+git -C "$live" reset -q --hard HEAD~1
 pass
 t pass Bash "cd $live && git switch main && git pull --ff-only"
 t deny Bash "cd $live && git pull"

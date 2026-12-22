@@ -21,6 +21,9 @@ of it, the script stops and names the file. When the two copies change the same 
 In both cases the main thread writes the merged copy to `D/merged/proposed/<root>/<path>` and runs the script again.
 That copy wins, in each tree. The script also reads `D/merged/<root>/<path>`. A merged file with no stage copy of the
 same path is not used, and the script names it.
+With a worktree, when the record of a merged `plugin` copy differs from the worktree file, the script stops and names
+the file. Make the merged copy again from that file, record its sha in `D/merged/proposed/base.tsv`, and run
+`make-apply.sh` again.
 
 Each apply script does these steps:
 1. It checks the live sha of each target against `targets.tsv`. When one differs, another session edited the file.

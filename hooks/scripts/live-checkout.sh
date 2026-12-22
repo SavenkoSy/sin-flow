@@ -38,8 +38,9 @@ deny() {
   branch=$(git -C "$live" branch --show-current 2>/dev/null)
   if [ -z "$branch" ] || [ "$branch" = "$base" ]; then
     how="Run \`sin-flow-worktree --repo $live --name <name> --branch <branch> --base $base\`, and work in the path that it prints. For a branch that exists already, give a new branch name there, then run \`git switch <branch>\` in that path. To bring this checkout back to \`$base\`, run \`git -C $live switch $base && git -C $live pull --ff-only\`."
+    case "$branch:${3:-}" in "$base:merge"|"$base:pull") how+=" To update this checkout, run \`git merge --ff-only origin/$base\` in it." ;; esac
   else
-    how="This checkout is on \`$branch\`, and a different worktree cannot switch to that branch before this checkout leaves it. Do these steps in this order. 1. In $live, if it has local changes, run \`git stash push -u -m <tag>\` and take the SHA of that entry from \`git stash list --format='%H %gs'\`. 2. In $live, run \`git switch $base\`. 3. Run \`sin-flow-worktree --repo $live --name <name> --branch <new branch> --base $base\`. 4. In the path that it prints, run \`git switch $branch\`, then \`git stash apply <sha>\` for the changes of step 1."
+    how="This checkout is on \`$branch\`. Other sessions can use it, so leave its branch and its changes as they are. Run \`sin-flow-worktree --repo $live --name <name> --branch <new branch> --base $base\`, and work in the path that it prints. For the commits of \`$branch\`, run \`git merge $branch\` in that path. For local changes of your own, run \`git -C $live diff HEAD -- <files> | git apply\` in that path. Copy an untracked file of your own to that path. To bring this checkout back to \`$base\`, run \`git -C $live switch $base\` only when the user asks for it."
   fi
   jq -cn --arg r "$live is the live plugin checkout: each session on this machine runs its hooks and skills. Make the change in a separate worktree. $how" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'
   exit 0
@@ -69,6 +70,7 @@ dq=$'"(\\\\.|[^"\\\\])*"'
 sq=$'\'[^\']*\''
 tok_re="^ *(($dq|$sq|\\\\.|[^ \"'\\\\])+|[^ ]+)"
 quoted_re="$dq|$sq|\\\\."
+tail_re="( +| *[0-9&]*[<>]+[&|]? *($dq|$sq|\\\$\\([^()]*\\)|[^ <>()\"'])+)\$"
 pair_re=$'^([^"\']*)("([^"]*)"|\'([^\']*)\')(.*)$'
 top_call='$(git rev-parse --show-toplevel)'
 env_re=$'^([A-Za-z_][A-Za-z0-9_]*=("[^"]*"|\'[^\']*\'|[^ ]*)|do|then|else|if|!|\{|time|command|env) +'
@@ -111,7 +113,7 @@ moves_head() {
     if [ -n "$skip" ]; then skip=""; continue; fi
     if [ -n "$dd" ]; then dd=paths; continue; fi
     case "$a" in
-      --) dd=end ;;
+      --) [ "$sub" = branch ] || dd=end ;;
       -m|-F|-s|-X) case "$sub" in switch|checkout|branch) flags+="$a " ;; *) skip=1 ;; esac ;;
       -?*) a=${a%%=*}; flags+="${a%% *} " ;;
       *) pos+=("$a") ;;
@@ -128,7 +130,9 @@ moves_head() {
     *) return 1 ;;
   esac
   [[ ! $flags =~ \ (-[a-zA-Z]*[cCbBdt]|--create|--force-create|--orphan|--detach|--track)\  ]] || return 0
-  [ "$dd" != paths ] && [ "${#pos[@]}" -eq 1 ] || return 1
+  [ "$dd" != paths ] || return 1
+  [[ ${pos[*]-} != *'$('* && ${pos[*]-} != *'`'* ]] || return 0
+  [ "${#pos[@]}" -eq 1 ] || return 1
   if [ "${pos[0]}" = "$base" ]; then cur=$base; return 1; fi
   [ "$sub" = checkout ] || return 0
   git -C "$live" rev-parse -q --verify "${pos[0]}^{commit}" >/dev/null 2>&1 && return 0
@@ -157,10 +161,16 @@ bash_rule() {
       extra=$((${#closes} - ${#opens}))
       used=$((extra < nested ? extra : nested))
       nested=$((nested - used)) own=$((extra - used))
-      while [[ $seg == *")" ]] && [ "$extra" -gt 0 ]; do
+      while [ "$extra" -gt 0 ]; do
+        while [[ $seg =~ $tail_re ]]; do seg=${seg%"${BASH_REMATCH[0]}"}; done
+        [[ $seg == *")" ]] || break
         seg=${seg%?} extra=$((extra - 1))
         if [ "$own" -gt 0 ]; then own=$((own - 1)) pop=$((pop + 1)); fi
       done
+    fi
+    seg=${seg//'$(pwd)'/$dir}
+    if [[ $seg == *"$top_call"* && -n $dir ]] && val=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null); then
+      seg=${seg//"$top_call"/$val}
     fi
     if [[ $seg =~ $asg_re ]]; then
       val=$(dequote "${BASH_REMATCH[3]}")
@@ -169,10 +179,6 @@ bash_rule() {
       continue
     fi
     while [[ $seg =~ $env_re ]]; do seg=${seg#"${BASH_REMATCH[0]}"}; done
-    seg=${seg//'$(pwd)'/$dir}
-    if [[ $seg == *"$top_call"* && -n $dir ]] && val=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null); then
-      seg=${seg//"$top_call"/$val}
-    fi
     case "$seg" in cd\ *|git\ *|gh\ *|sin-flow-gh\ *) tokenize "$seg" ;; *) continue ;; esac
     case "${toks[0]}" in
       cd)
@@ -196,7 +202,7 @@ bash_rule() {
     done
     case "${toks[i]:-}" in commit|cherry-pick|revert|am|rebase|merge|pull|switch|checkout|branch|stash|bisect) ;; *) continue ;; esac
     in_live "$gdir" || continue
-    if moves_head "${toks[@]:i}"; then deny git "$seg"; fi
+    if moves_head "${toks[@]:i}"; then deny git "$seg" "${toks[i]}"; fi
   done < <(heredoc_free "$1" <<<"$cmd" | segments_of "$1")
 }
 

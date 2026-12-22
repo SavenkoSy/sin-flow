@@ -82,4 +82,30 @@ grep -qF 'compare the sha of the worktree file' "$root/skills/learning/reference
   fail "apply.md has no step for a worktree file that is newer than the record"
 pass
 
+day="$scratch/l/2026-02-03"
+copy="$day/flow-exec/proposed/plugin/skills/d/a.md"
+merged="$day/merged/proposed/plugin/skills/d/a.md"
+mkdir -p "$(dirname "$copy")" "$(dirname "$merged")"
+printf 'one\nadded\n' | tee "$copy" > "$merged"
+record "$live/skills/d/a.md"
+echo newer > "$wt/skills/d/a.md"
+rc=0
+out=$(bash "$make_apply" "$day" "$wt" 2>&1) || rc=$?
+[ "$rc" = 1 ] || fail "merged behind: want exit 1, got $rc: $out"
+grep -qxF 'plugin/skills/d/a.md' <<<"$out" || fail "merged behind: the file is not named: $out"
+[ ! -e "$day/apply/apply-plugin.sh" ] || fail "merged behind: an apply script exists"
+[ "$(cat "$wt/skills/d/a.md")" = newer ] || fail "merged behind: the worktree file changed"
+pass
+
+printf 'newer\nadded\n' > "$merged"
+printf 'plugin\tskills/d/a.md\t%s\n' "$(shasum -a 256 "$wt/skills/d/a.md" | cut -d' ' -f1)" > "$day/merged/proposed/base.tsv"
+bash "$make_apply" "$day" "$wt" >/dev/null || fail "merged again: build"
+apply
+[ "$rc" = 0 ] || fail "merged again: want exit 0, got $rc: $out"
+[ "$(cat "$wt/skills/d/a.md")" = $'newer\nadded' ] || fail "merged again: wrong worktree text"
+bash "$make_apply" "$day" "$wt" >/dev/null || fail "merged again: build after the apply"
+grep -qF 'D/merged/proposed/base.tsv' "$root/skills/learning/reference/apply.md" ||
+  fail "apply.md has no step for a merged copy that is behind"
+pass
+
 echo "learning-apply-worktree: $cases cases passed"

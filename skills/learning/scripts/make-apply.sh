@@ -5,7 +5,8 @@ here="$(cd "$(dirname "$0")" && pwd)"
 day=$(cd "$1" && pwd -P)
 date=$(basename "$day")
 learning=$(dirname "$day")
-plugin_root=$(cd "${2:-${CLAUDE_PLUGIN_ROOT:-$here/../../..}}" && pwd -P)
+worktree=${2:-}
+plugin_root=$(cd "${worktree:-${CLAUDE_PLUGIN_ROOT:-$here/../../..}}" && pwd -P)
 user_root="${FLOW_HOME:-$HOME/.claude/sin-flow}"
 mkdir -p "$user_root"
 user_root=$(cd "$user_root" && pwd -P)
@@ -72,6 +73,7 @@ cut -f1,2 "$list" | uniq | while IFS=$'\t' read -r root path; do
     done <<<"$copies"
   fi
   if [ -e "$target" ] && cmp -s "$final" "$target"; then rm -f "$final"; continue; fi
+  if [ -n "$worktree" ] && [ -n "$merged" ] && [ "$layer" = plugin ] && [ -n "$recorded" ] && [ "$(sha "$target")" != "$recorded" ]; then echo "$root/$path" >> "$apply/stale-merged.txt"; continue; fi
   if [ -n "$merged" ]; then want_sha=$(sha "$target"); else want_sha=${recorded:-$(sha "$target")}; fi
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$layer" "$root" "$path" "$target" "$want_sha" "$final" "$stages" >> "$apply/targets.tsv"
   if [ -e "$target" ]; then diff -u "$target" "$final" >> "$apply/patches.diff"; else diff -u /dev/null "$final" >> "$apply/patches.diff"; fi
@@ -87,6 +89,11 @@ fi
 if [ -s "$apply/stale-base.txt" ]; then
   echo "the live file is not the base that base.tsv records, and $snapshots holds no copy of that base. Write the merged copy to $day/merged/proposed/<root>/<path>, or rebase the stage copies onto the live file and record its sha in base.tsv, then run again:" >&2
   sort -u "$apply/stale-base.txt" >&2
+  stop=1
+fi
+if [ -s "$apply/stale-merged.txt" ]; then
+  echo "the plugin file is not the base that base.tsv records for its merged copy. Make the merged copy again from that file, record its sha in $day/merged/proposed/base.tsv and run again:" >&2
+  sort -u "$apply/stale-merged.txt" >&2
   stop=1
 fi
 [ "$stop" = 0 ] || exit 1
