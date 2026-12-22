@@ -37,6 +37,8 @@ The grid role of this session is `coordinator`. A unit that runs `qa` reads the 
 4. Write `## Goal` and `## Decisions` in `front.md`.
 5. Show the split as one table with the columns unit, repo, first stage, files, order and place. Write the table to `## Split`. Wait for one go-ahead.
 
+Name each unit with one or two short English words that say what it does, such as `search`. The sidebar of Orca shows the workspace of a unit as `<front> · <unit>`.
+
 At most `front_max_live` units run at one time (the option, default 3). No two units share a file.
 
 ## 3. Place
