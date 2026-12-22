@@ -61,6 +61,21 @@ merge_rules=$(section 7)
 has_in "a done report with no merge and no PR" "$merge_rules" 'A `done` report with no `merged <sha>`, no PR and no `next` row for the unit → set the state `done`'
 has_in "a done report with an open PR keeps the tab" "$merge_rules" 'A `done` report with no `merged <sha>` and an open PR in the `pr` column of `sin-flow-front status` → set the state `pr`'
 has_in "a pr unit is checked on each wake" "$merge_rules" 'A unit in the state `pr` → on each wake'
+has_in "a merged pr unit runs the QA step" "$merge_rules" 'A merged PR → set the state `merged`, do the QA step below'
+qa_step=$(grep -F -- '- The QA step, for a PR that a person merged.' <<<"$merge_rules" || true)
+[ -n "$qa_step" ] && ok || fail "section 7 has no QA step"
+has_in "the QA step reads qa.check" "$qa_step" 'sin-flow-profile <key> get qa.check'
+has_in "the QA step takes on and manual" "$qa_step" 'When it prints `on` or `manual`'
+has_in "the QA step skips a PR with a row" "$qa_step" 'When no row holds the PR url and the inbox holds no `next` row of the stage `qa` for the unit'
+has_in "the QA step writes the waiting row" "$qa_step" 'sin-flow-qa wait <key> <id> <mergeCommit.oid> <pr>'
+has_in "the QA step opens the QA stage only for on" "$qa_step" 'With `on`, then do steps 2 to 4 of section 6 with the stage `sin-flow:qa`'
+before_wait=${qa_step%%sin-flow-qa wait <key>*}
+case "$before_wait" in *'sin-flow-qa waiting <key>'*) ok ;; *) fail "the QA step must read the waiting list before it writes a row" ;; esac
+
+team_loop="$root/skills/exec/reference/team-loop.md"
+has "$team_loop" 'a `WAKE merged` takes this same path'
+has "$team_loop" 'the `qa.check: manual` line of `reference/after-pr.md` § Solo step 4'
+grep -qF '`qa.check: manual` → `sin-flow-qa wait <key> <id> <sha> <PR url>`' "$root/skills/exec/reference/after-pr.md" && ok || fail "after-pr.md misses the manual wait line that team-loop.md names"
 
 start=$(section 1)
 for entry in '`continue:` in the arguments' 'The front exists and `continue:` is absent'; do
