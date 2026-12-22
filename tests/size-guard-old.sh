@@ -120,6 +120,12 @@ g checkout -q f; g merge -q --no-commit main >/dev/null 2>&1
 g mv old.md new.md
 allowed "a merge commit that moves a file that only the base made large" "$(run "$repo" 'git commit --no-edit')"
 
+tracked old.md 19000; g checkout -q -b f; echo f > "$repo/other"; stage; g commit -q -m f
+g checkout -q main; mk old.md 25000; g commit -q -a -m grow
+g checkout -q f; g merge -q --no-commit main >/dev/null 2>&1
+mv "$repo/old.md" "$repo/new.md"
+allowed "a merge commit with a plain mv of a file that only the base made large" "$(run "$repo" 'git add -A && git commit --no-edit')"
+
 tracked a.md 1000; g checkout -q -b f; g mv a.md b.md; mk own.md 1000; stage; g commit -q -m own
 g checkout -q main; mk big.md 25000; stage; g commit -q -m big
 g checkout -q f; g merge -q --no-commit main >/dev/null 2>&1
