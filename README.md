@@ -105,7 +105,9 @@ proposal for a check.
 - **User mode** (marketplace install): proposals change only your plugin options and repo profiles. Ideas for the
   plugin itself are written to `proposals-for-author.md` in your learning folder.
 - **Author mode** (the plugin loaded from a git checkout you can commit to, linked with
-  `ln -s <checkout> ~/.claude/skills/sin-flow`): proposals may change the plugin. Apply, then `/reload-plugins`.
+  `ln -s <checkout> ~/.claude/skills/sin-flow`): proposals may change the plugin.
+  Apply writes them to a worktree and opens a PR. After the merge, update the checkout and run `/reload-plugins`.
+  A hook keeps other changes out of that checkout. A warning shows when it is not on its base branch or has local changes.
 
 ## Your data
 

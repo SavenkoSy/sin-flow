@@ -1,7 +1,13 @@
 #!/bin/bash
 
+comment_rule='
+  function noted(head) {
+    return comments && head ~ /(^|\n|(^|[^\\])[ \t;&|])$/ && head !~ /(\$\{[^}\n]*|"\$\([^)\n]*)$/
+  }
+'
+
 segments_of() {
-  awk '
+  LC_ALL=C awk -v comments="${1:-}" "$comment_rule"'
     function keep(s) { gsub(/\n/, "\001", s); seg = seg s }
     function flush() {
       sub(/^[ \t]+/, "", seg); sub(/[ \t]+$/, "", seg)
@@ -16,6 +22,7 @@ segments_of() {
         if (quote == "\047") { if (c == "\047") quote = ""; keep(c); continue }
         if (c == "\\") { keep(c substr(text, i + 1, 1)); i++; continue }
         if (quote == "\"") { if (c == "\"") quote = ""; keep(c); continue }
+        if (c == "#" && noted(substr(text, 1, i - 1))) { while (i < n && substr(text, i + 1, 1) != "\n") i++; continue }
         if (c == "\047" || c == "\"") { quote = c; keep(c); continue }
         if (c == "\n") { flush(); continue }
         if (c == "&" && substr(text, i + 1, 1) == "&") { flush(); i++; continue }
@@ -30,7 +37,7 @@ segments_of() {
 }
 
 heredoc_free() {
-  awk '
+  LC_ALL=C awk -v comments="${1:-}" "$comment_rule"'
     body {
       line = $0
       if (tabs[current]) sub(/^\t+/, "", line)
@@ -46,6 +53,7 @@ heredoc_free() {
         if (c == "\\") { i++; continue }
         if (c == "$" && substr($0, i + 1, 1) == "(") { stack[++depth] = quote; quote = ""; i++; continue }
         if (quote == "\"") { if (c == "\"") quote = ""; continue }
+        if (c == "#" && noted(substr($0, 1, i - 1))) break
         if (c == "\047" || c == "\"") { quote = c; continue }
         if (depth > 0 && c == "(") { stack[++depth] = ""; continue }
         if (depth > 0 && c == ")") { quote = stack[depth--]; continue }

@@ -7,6 +7,7 @@
 - **author**: the plugin is loaded in place from a git checkout the user can commit to. `${CLAUDE_PLUGIN_ROOT}` is
   not under a `plugins/cache/` folder and is inside a git work tree with a writable git dir. Proposals may target
   `skills/`, `agents/`, `hooks/` and `bin/` of that checkout, as well as the plugin options and `profiles/<key>/`.
+  The change goes to a worktree of that checkout and ships as a PR.
 - **user**: the plugin runs from the plugin cache, which an update overwrites. Proposals are applied only to the
   plugin options (`claude plugin configure <id> --values-stdin`) and `~/.claude/sin-flow/profiles/<key>/`. A proposal
   with a target in the flow layer waits for the author. It goes to `LD/proposals-for-author.md` as one block that the

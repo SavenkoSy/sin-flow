@@ -89,7 +89,7 @@ column, not a separate flow.
    fewer. In a full run the last consolidator runs `reference/self.md`.
 6. **Apply files.** `$S/make-apply.sh D` reads every `D/*/proposed/` tree. It writes `D/apply/targets.tsv`,
    `patches.diff`, `apply-user.sh`, `apply-plugin.sh` and `apply-author.sh`. No agent writes these files by hand. When the script stops
-   on a conflict, follow `reference/apply.md`.
+   on a conflict, follow `reference/apply.md`. In author mode the plugin copies go to a worktree after the approval, by `reference/apply.md`.
 7. **Report.** Give the chat report of § Chat. Then wait.
 8. **Approval and apply.** Follow § Approval, then `reference/apply.md`.
 9. **Close.** Follow § Close.

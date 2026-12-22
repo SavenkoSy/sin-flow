@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-[ $# -eq 1 ] && [ -d "$1" ] || { echo "usage: make-apply.sh <learning dir>/<date>" >&2; exit 2; }
+[ $# -ge 1 ] && [ $# -le 2 ] && [ -d "$1" ] && [ -d "${2:-$1}" ] || { echo "usage: make-apply.sh <learning dir>/<date> [<worktree of the plugin>]" >&2; exit 2; }
 day=$(cd "$1" && pwd -P)
 date=$(basename "$day")
 learning=$(dirname "$day")
-plugin_root=$(cd "${CLAUDE_PLUGIN_ROOT:-$here/../../..}" && pwd -P)
+worktree=${2:-}
+plugin_root=$(cd "${worktree:-${CLAUDE_PLUGIN_ROOT:-$here/../../..}}" && pwd -P)
 user_root="${FLOW_HOME:-$HOME/.claude/sin-flow}"
 mkdir -p "$user_root"
 user_root=$(cd "$user_root" && pwd -P)
@@ -23,6 +24,11 @@ merge_base() {
     return
   fi
   return 1
+}
+base_record() {
+  local root=$1 path=$2
+  shift 2
+  awk -F'\t' -v r="$root" -v p="$path" '$1 == r && $2 == p { v = $3 } END { if (v != "") print v }' "$@" 2>/dev/null
 }
 
 list="$apply/.copies"
@@ -56,7 +62,9 @@ cut -f1,2 "$list" | uniq | while IFS=$'\t' read -r root path; do
   final="$apply/proposed/$root/$path"
   mkdir -p "$(dirname "$final")"
   merged=$(awk -F'\t' -v r="$root" -v p="$path" '$1 == r && $2 == p && $3 == "merged" { print $4; exit }' "$list")
-  recorded=$(awk -F'\t' -v r="$root" -v p="$path" '$1 == r && $2 == p { v = $3 } END { if (v != "") print v }' "$day"/*/proposed/*base.tsv 2>/dev/null)
+  recorded=""
+  [ -z "$merged" ] || recorded=$(base_record "$root" "$path" "$day"/merged/proposed/*base.tsv)
+  [ -n "$recorded" ] || recorded=$(base_record "$root" "$path" "$day"/*/proposed/*base.tsv)
   copies=$(awk -F'\t' -v r="$root" -v p="$path" '$1 == r && $2 == p { print $4 }' "$list")
   if [ -n "$merged" ]; then
     cp -p "$merged" "$final"
@@ -72,6 +80,7 @@ cut -f1,2 "$list" | uniq | while IFS=$'\t' read -r root path; do
     done <<<"$copies"
   fi
   if [ -e "$target" ] && cmp -s "$final" "$target"; then rm -f "$final"; continue; fi
+  if [ -n "$worktree" ] && [ -n "$merged" ] && [ "$layer" = plugin ] && [ -n "$recorded" ] && [ "$(sha "$target")" != "$recorded" ]; then echo "$root/$path" >> "$apply/stale-merged.txt"; continue; fi
   if [ -n "$merged" ]; then want_sha=$(sha "$target"); else want_sha=${recorded:-$(sha "$target")}; fi
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$layer" "$root" "$path" "$target" "$want_sha" "$final" "$stages" >> "$apply/targets.tsv"
   if [ -e "$target" ]; then diff -u "$target" "$final" >> "$apply/patches.diff"; else diff -u /dev/null "$final" >> "$apply/patches.diff"; fi
@@ -89,6 +98,11 @@ if [ -s "$apply/stale-base.txt" ]; then
   sort -u "$apply/stale-base.txt" >&2
   stop=1
 fi
+if [ -s "$apply/stale-merged.txt" ]; then
+  echo "the plugin file is not the base that base.tsv records for its merged copy. Make the merged copy again from that file, record its sha in $day/merged/proposed/base.tsv and run again:" >&2
+  sort -u "$apply/stale-merged.txt" >&2
+  stop=1
+fi
 [ "$stop" = 0 ] || exit 1
 
 write_script() {
@@ -99,6 +113,7 @@ targets='$apply/targets.tsv'
 backups='$learning/backups/$date'
 rollback='$apply/rollback'
 checkout='$plugin_root'
+day='$day'
 layers='$2'
 SCRIPT
   cat >> "$apply/$1" <<'SCRIPT'
@@ -112,6 +127,14 @@ restore() {
 }
 abort() { echo "$1: every target restored"; restore; exit 4; }
 [ -n "$(rows)" ] || { echo "no target for: $layers"; exit 0; }
+case " $layers " in
+  *" plugin "*)
+    if [ -d "$checkout/.git" ]; then
+      echo "$checkout is the live checkout, nothing applied. Make a worktree with sin-flow-worktree, run make-apply.sh $day <worktree>, then run this script again."
+      exit 6
+    fi
+    ;;
+esac
 stale=0
 while IFS=$'\t' read -r layer root path target want proposed stages; do
   [ "$(sha "$target")" = "$want" ] && continue
