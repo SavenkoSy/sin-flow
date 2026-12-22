@@ -25,6 +25,8 @@ same path is not used, and the script names it.
 Each apply script does these steps:
 1. It checks the live sha of each target against `targets.tsv`. When one differs, another session edited the file.
    The script stops and changes nothing. Rebase the copy onto the live file, record the new base sha in `base.tsv`, and run `make-apply.sh` again.
+   With a worktree, compare the sha of the worktree file with the record. When it is different, rebase the copy onto
+   the worktree file and record its sha. The live checkout can be behind `origin/<base>`.
    A new file (sha `absent`) that exists live with other text is the one exception. The script names it on one line,
    does not apply it, and applies the other targets.
 2. It copies each target to `LD/backups/<date>/<path below its root>` first. A backup from an earlier apply of that

@@ -8,6 +8,7 @@
   `worktree:` exists and this session is not in it → the § Hand-off command with `--cwd <that path>`, end the turn.
   This checkout busy (dirty tree, another branch, another session) → `sin-flow-worktree --repo <this checkout>
   --name <id> --branch <branch:> --base <base>`, then § Hand-off with `--cwd <its path:>`, end the turn.
+  The live plugin checkout (`${CLAUDE_PLUGIN_ROOT}` points to it) is this case also when it is clean.
   No `branch:` → `sin-flow:shipper` names it on its first `local` / `commit`. Work on the feature branch.
 - `git diff --name-only <old HEAD> HEAD` lists a lockfile → the first gate's `commands` start with the CI install
   step. A folder with a `package.json` that a gate enters has no `node_modules`, or a symlink to another checkout's

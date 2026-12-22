@@ -62,4 +62,24 @@ out=$(bash "$make_apply" "$day" "$scratch/none" 2>&1) || rc=$?
 grep -qF 'usage: make-apply.sh' <<<"$out" || fail "bad second argument: no usage text: $out"
 pass
 
+day="$scratch/l/2026-02-02"
+copy="$day/flow-exec/proposed/plugin/skills/d/a.md"
+record() { printf 'plugin\tskills/d/a.md\t%s\n' "$(shasum -a 256 "$1" | cut -d' ' -f1)" >> "$day/flow-exec/proposed/base.tsv"; }
+mkdir -p "$(dirname "$copy")"
+printf 'one\nadded\n' > "$copy"
+record "$live/skills/d/a.md"
+echo newer > "$wt/skills/d/a.md"
+bash "$make_apply" "$day" "$wt" >/dev/null || fail "behind: build"
+apply
+[ "$rc" = 3 ] || fail "behind: want exit 3, got $rc: $out"
+printf 'newer\nadded\n' > "$copy"
+record "$wt/skills/d/a.md"
+bash "$make_apply" "$day" "$wt" >/dev/null || fail "behind: build after the rebase"
+apply
+[ "$rc" = 0 ] || fail "behind: want exit 0 after the rebase onto the worktree file, got $rc: $out"
+[ "$(cat "$wt/skills/d/a.md")" = $'newer\nadded' ] || fail "behind: wrong worktree text"
+grep -qF 'compare the sha of the worktree file' "$root/skills/learning/reference/apply.md" ||
+  fail "apply.md has no step for a worktree file that is newer than the record"
+pass
+
 echo "learning-apply-worktree: $cases cases passed"

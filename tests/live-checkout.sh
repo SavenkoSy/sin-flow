@@ -95,10 +95,97 @@ for c in 'git rebase --quit' 'git cherry-pick --quit'; do
   t pass Bash "$c" "$live"
 done
 
+hash='#'
+noted="$hash don't touch the tests"$'\n'
+for c in "cd $live && git fetch origin feat:pr-82 && git checkout pr-82" "cd $live && git branch x && git checkout x" \
+  "cd $live && git fetch origin feat && git merge FETCH_HEAD" \
+  "${noted}cd $live && git commit -m x" "cd $live && git commit -m x $hash it's done" \
+  "echo a # <<E"$'\n'"cd $live && git commit -m x" \
+  'git -C "$HOME"/.claude/skills/sin-flow commit -m x' "git -C \"\$HOME/.claude/skills\"/'sin-flow' commit -m x" \
+  'L="$HOME"/.claude/skills/sin-flow; git -C "$L" commit -m x' "cd $live && sin-flow-gh pr checkout 5"; do
+  t deny Bash "$c"
+done
+t pass Bash "${noted}cat <<E"$'\n'"cd $live && git commit -m x"$'\n'"E"
+
+for c in 'git commit --message="Support --dry-run in the gate"' 'git commit -m "Say \"use --dry-run first\" in the text"' \
+  'git commit -m"fix --abort now"' 'git switch -m old' 'git branch -m fix/x' 'git branch -M main fix/x' \
+  'git branch --move fix/x' 'git stash branch x' 'git bisect start HEAD HEAD' 'git bisect replay log' \
+  'git -c user.name=x commit -m x' 'git --no-pager commit -m x' 'B=$(cat branch.txt); git checkout -q $B'; do
+  t deny Bash "$c" "$live"
+done
+for c in 'git branch x' 'git branch -D old' 'git branch -m w w2' 'git branch --merged main' 'git stash' \
+  'git stash push -m branch' 'git bisect reset' 'git bisect log' 'git -C hooks/scripts checkout stage.sh' \
+  'cd hooks && git checkout scripts/stage.sh' 'git merge -m text origin/main' 'git pull -s recursive origin main'; do
+  t pass Bash "$c" "$live"
+done
+
+t pass Bash "(cd $live && echo \$(git rev-parse HEAD)); git commit -m x"
+t pass Bash "(cd $live && echo \"\$(git rev-parse HEAD)\"); git commit -m x"
+t pass Bash "(cd $live && echo \"(\" x); git commit -m x"
+t deny Bash "(cd $live && echo \$(git rev-parse HEAD) && git commit -m x)"
+t pass Bash "(cd $other && y=\$(true && echo \$(date)) && git revert HEAD)" "$live"
+t pass Bash "(cd $live && y=\$(true && echo b) > /dev/null && git log); git commit -m x"
+t pass Bash "(cd $live && echo \\( ); git commit -m x"
+
+for c in "echo \"\$(grep -c \"^ $hash\" f)\"; git revert HEAD" \
+  "echo \"\$(printf \"%s\" \" $hash\")\" && git revert HEAD" \
+  "echo \${x:-a $hash}; git revert HEAD" "v=\${v// $hash/}; git revert HEAD" \
+  "[[ \$s =~ ($hash)([0-9]+) ]] && git revert HEAD" "echo \`date $hash\`; git revert HEAD" \
+  "echo \"\$(date)\" $hash it's"$'\n'"git revert HEAD" \
+  "$hash it's"$'\n'"git commit -m x"$'\n'"$hash isn't" 'z=$(true && git commit)' \
+  "[[ \$s =~ (a|${hash}b) ]] && git revert HEAD" "[[ \$s =~ ( $hash) ]] && git revert HEAD" \
+  "echo \"\$(case \$x in a) grep \" $hash\" f;; esac)\"; git revert HEAD"; do
+  t deny Bash "$c" "$live"
+done
+for c in "v=\${v// $hash/}; cd $other"$'\n'"git commit -m x" "n=\"\$(grep -c \"^ $hash\" f)\"; cd $other"$'\n'"git commit -m x"; do
+  t pass Bash "$c" "$live"
+done
+t pass Bash "git -C \"\$L\" commit -m x; L=$live; echo $hash x"
+t pass Bash "git commit -m x; cd $live $hash x"
+for c in "echo \${x:-a $hash} <<E"$'\n'"git revert HEAD"$'\n'"E" 'git branch -M main' 'git branch -m main'; do
+  t pass Bash "$c" "$live"
+done
+
+t deny Bash 'cd "$(git rev-parse --show-toplevel)/hooks" && git commit -m x' "$live/hooks"
+t pass Bash 'cd "$(git rev-parse --show-toplevel)" && cd ../other && git commit -m x' "$live/hooks"
+
+ln -s "$live/a.md" "$scratch/plugin-file.md"
+ln -s live/a.md "$scratch/relative.md"
+ln -s "$other/a" "$scratch/outside.md"
+t deny Edit "$scratch/plugin-file.md"
+t deny Write "$scratch/relative.md"
+t pass Edit "$scratch/outside.md"
+
+split() {
+  local call=$1 text=$2 want=$3 got
+  got=$(source "$root/hooks/scripts/segments.sh"; $call <<<"$text")
+  [ "$got" = "$want" ] || fail "$call: $text gave: $got"
+  pass
+}
+
+split 'segments_of comments' 'echo ${#x} $# a#b "#1" \# '\''#'\''; git commit' $'echo ${#x} $# a#b "#1" \\# \'#\'\ngit commit'
+split 'segments_of comments' 'echo a\ #b; git commit' $'echo a\\ #b\ngit commit'
+split 'segments_of comments' $'echo "a"#b; x;#it\'s\ny' $'echo "a"#b\nx\ny'
+split 'segments_of comments' '(#x; y)' $'(#x\ny)'
+for pair in '"$(|)"' '${x:-$(|)}'; do
+  open="${pair%|*}true $hash <<E"
+  split 'heredoc_free comments' "$open"$'\nbody\nE\n'"${pair#*|}" "$open"$'\n'"${pair#*|}"
+done
+split 'heredoc_free comments' $'echo ${#x} $# a#b "#1" a\\ #b <<E\nbody\nE\ndone' $'echo ${#x} $# a#b "#1" a\\ #b <<E\ndone'
+split 'heredoc_free comments' $'echo a # <<E\nbody' $'echo a # <<E\nbody'
+split segments_of '[[ $s =~ (a|#b) ]] && git revert HEAD' $'[[ $s =~ (a\n#b) ]]\ngit revert HEAD'
+split segments_of "a $hash b; c" "a $hash b"$'\nc'
+split heredoc_free $'echo a # <<E\nbody\nE\ndone' $'echo a # <<E\ndone'
+
+tr '\n' ' ' < "$root/skills/exec/reference/branch-setup.md" | tr -s ' ' |
+  grep -qF 'The live plugin checkout (`${CLAUDE_PLUGIN_ROOT}` points to it) is this case also when it is clean.' ||
+  fail "branch-setup.md does not send the live plugin checkout to sin-flow-worktree"
+pass
+
 LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 t deny Bash "git -C $live commit -m 'виправлення помилки'"
 
 heredoc=$'cat <<\xff\nbody\n\xff\ngit status'
-out=$(export LANG=en_US.UTF-8 LC_ALL=; source "$root/hooks/scripts/segments.sh"; heredoc_free <<<"$heredoc" 2>&1) ||
+out=$(export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8; source "$root/hooks/scripts/segments.sh"; heredoc_free <<<"$heredoc" 2>&1) ||
   fail "heredoc_free fails on a byte that is not UTF-8"
 [ "$out" = $'cat <<\xff\ngit status' ] || fail "heredoc_free: wrong text for a byte that is not UTF-8"
 pass
@@ -115,7 +202,7 @@ t deny MultiEdit "$live/a.md"
 t deny NotebookEdit "$live/n.ipynb"
 t pass NotebookEdit "$other/n.ipynb"
 
-for pair in "git|Bash|git -C $live commit -m x" "branch|Bash|cd $live && gh pr checkout 5" "edit|Edit|$live/a.md"; do
+for pair in "git|Bash|git -C $live commit -m x" "git|Bash|git -C $live commit -m x $hash y" "branch|Bash|cd $live && gh pr checkout 5" "edit|Edit|$live/a.md"; do
   IFS='|' read -r rule tool arg <<<"$pair"
   rm -f "$log"
   out=$(call PreToolUse "$tool" "$arg" "$other")
@@ -154,9 +241,16 @@ for word in sin-flow-worktree 'git switch'; do
   grep -qF "$word" <<<"$reason" || fail "deny text does not name $word"
 done
 if grep -Eiqw 'stop|report|wait|owner' <<<"$reason"; then fail "forbidden word in the deny text"; fi
+if grep -qF 'git stash' <<<"$reason"; then fail "deny text on the base names a stash"; fi
 pass
 
 git -C "$live" switch -q old
+reason=$(call PreToolUse Bash "git -C $live commit -m x" "$other" | jq -r .hookSpecificOutput.permissionDecisionReason)
+[[ $reason == *'git stash push -u -m <tag>'*"git stash list --format='%H %gs'"*'git switch main'*sin-flow-worktree*'git switch old'*'git stash apply <sha>'* ]] ||
+  fail "deny text off the base has not the steps in order: $reason"
+if grep -Eq 'git stash pop|`git stash`' <<<"$reason"; then fail "deny text gives a bare stash"; fi
+if grep -Eiqw 'stop|report|wait|owner' <<<"$reason"; then fail "forbidden word in the deny text off the base"; fi
+pass
 t pass Bash "cd $live && git switch main && git pull --ff-only"
 t deny Bash "cd $live && git pull"
 t deny Bash "cd $live && git merge origin/main"
