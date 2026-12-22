@@ -121,9 +121,24 @@ case_done
 live front-nolist
 printf '%s' "$busy" > "$FAKE/terminal-list.json"
 echo 1 > "$FAKE/terminal-list.rc"
-run co close front-nolist u1 --stop
+rc=0
+err=$(co close front-nolist u1 --stop 2>&1 >/dev/null) || rc=$?
 closed_as_today "case 47" front-nolist
 eq "case 47: no send after a failed list" "$(count 'orca terminal send')" 0
+eq "case 47: a failed list is tried again up to the bound" "$(count 'orca terminal list')" 4
+has "case 47: the warning names the tab" "$err" "term_u1"
+eq "case 47: one warning line" "$(wc -l <<<"$err" | tr -d ' ')" 1
+case_done
+
+live front-relist
+printf '{"ok":false,"error":{"code":"runtime_error","message":"busy"}}' > "$FAKE/terminal-list.1.json"
+printf '%s' "$busy" > "$FAKE/terminal-list.2.json"
+printf '%s' "$quit" > "$FAKE/terminal-list.json"
+rc=0
+err=$(co close front-relist u1 --stop 2>&1 >/dev/null) || rc=$?
+closed_as_today "case 51" front-relist
+eq "case 51: a busy agent after a failed list gets a Ctrl-C" "$(count "orca terminal send --terminal term_u1 --text $ctrl_c --json")" 1
+eq "case 51: no warning when the agent leaves" "$err" ""
 case_done
 
 live front-gone
