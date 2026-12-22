@@ -1,7 +1,7 @@
 #!/bin/bash
 
 segments_of() {
-  awk '
+  LC_ALL=C awk '
     function keep(s) { gsub(/\n/, "\001", s); seg = seg s }
     function flush() {
       sub(/^[ \t]+/, "", seg); sub(/[ \t]+$/, "", seg)
@@ -30,7 +30,7 @@ segments_of() {
 }
 
 heredoc_free() {
-  awk '
+  LC_ALL=C awk '
     body {
       line = $0
       if (tabs[current]) sub(/^\t+/, "", line)

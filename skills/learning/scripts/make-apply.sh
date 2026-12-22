@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-[ $# -eq 1 ] && [ -d "$1" ] || { echo "usage: make-apply.sh <learning dir>/<date>" >&2; exit 2; }
+[ $# -ge 1 ] && [ $# -le 2 ] && [ -d "$1" ] && [ -d "${2:-$1}" ] || { echo "usage: make-apply.sh <learning dir>/<date> [<worktree of the plugin>]" >&2; exit 2; }
 day=$(cd "$1" && pwd -P)
 date=$(basename "$day")
 learning=$(dirname "$day")
-plugin_root=$(cd "${CLAUDE_PLUGIN_ROOT:-$here/../../..}" && pwd -P)
+plugin_root=$(cd "${2:-${CLAUDE_PLUGIN_ROOT:-$here/../../..}}" && pwd -P)
 user_root="${FLOW_HOME:-$HOME/.claude/sin-flow}"
 mkdir -p "$user_root"
 user_root=$(cd "$user_root" && pwd -P)
@@ -99,6 +99,7 @@ targets='$apply/targets.tsv'
 backups='$learning/backups/$date'
 rollback='$apply/rollback'
 checkout='$plugin_root'
+day='$day'
 layers='$2'
 SCRIPT
   cat >> "$apply/$1" <<'SCRIPT'
@@ -112,6 +113,14 @@ restore() {
 }
 abort() { echo "$1: every target restored"; restore; exit 4; }
 [ -n "$(rows)" ] || { echo "no target for: $layers"; exit 0; }
+case " $layers " in
+  *" plugin "*)
+    if [ -d "$checkout/.git" ]; then
+      echo "$checkout is the live checkout, nothing applied. Make a worktree with sin-flow-worktree, run make-apply.sh $day <worktree>, then run this script again."
+      exit 6
+    fi
+    ;;
+esac
 stale=0
 while IFS=$'\t' read -r layer root path target want proposed stages; do
   [ "$(sha "$target")" = "$want" ] && continue

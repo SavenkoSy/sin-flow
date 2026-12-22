@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+scratch=$(mktemp -d)
+scratch=$(cd "$scratch" && pwd -P)
+trap 'rm -rf "$scratch"' EXIT
+cases=0
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+pass() { cases=$((cases + 1)); }
+
+export HOME="$scratch/home" FLOW_HOME="$scratch/flow" CLAUDE_PLUGIN_ROOT="$scratch/live"
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+
+live="$scratch/live"
+wt="$scratch/wt"
+day="$scratch/l/2026-02-01"
+make_apply="$root/skills/learning/scripts/make-apply.sh"
+mkdir -p "$HOME" "$live/skills/d" "$live/scripts" "$day/flow-exec/proposed/plugin/skills/d"
+git init -q -b main "$live"
+echo one > "$live/skills/d/a.md"
+echo true > "$live/scripts/check-layers.sh"
+git -C "$live" add -A
+git -C "$live" commit -q -m fixture
+git -C "$live" worktree add -q "$wt" -b l
+echo two > "$day/flow-exec/proposed/plugin/skills/d/a.md"
+
+apply() {
+  rc=0
+  out=$(bash "$day/apply/apply-plugin.sh" 2>&1) || rc=$?
+}
+
+mkdir -p "$day/flow-exec/proposed/user" "$day/flow-exec/proposed/home/notes"
+echo mine > "$day/flow-exec/proposed/user/note.md"
+echo own > "$day/flow-exec/proposed/home/notes/h.md"
+
+bash "$make_apply" "$day" >/dev/null || fail "build without a worktree"
+for pair in "user|$FLOW_HOME/note.md|mine" "author|$HOME/notes/h.md|own"; do
+  IFS='|' read -r layer target text <<<"$pair"
+  out=$(bash "$day/apply/apply-$layer.sh" 2>&1) || fail "apply-$layer.sh with a live plugin checkout: $out"
+  [ "$(cat "$target")" = "$text" ] || fail "apply-$layer.sh did not write $target: $out"
+  pass
+done
+apply
+[ "$rc" = 6 ] || fail "live checkout: want exit 6, got $rc: $out"
+grep -qF "make-apply.sh $day <worktree>" <<<"$out" || fail "live checkout: the refusal does not name the next call: $out"
+[ "$(cat "$live/skills/d/a.md")" = one ] || fail "live checkout: the live file changed"
+pass
+
+bash "$make_apply" "$day" "$wt" >/dev/null || fail "build with a worktree"
+apply
+[ "$rc" = 0 ] || fail "worktree: want exit 0, got $rc: $out"
+[ "$(cat "$wt/skills/d/a.md")" = two ] || fail "worktree: the file did not change"
+[ "$(cat "$live/skills/d/a.md")" = one ] || fail "worktree: the live file changed"
+[ "$(cat "$scratch/l/backups/2026-02-01/skills/d/a.md")" = one ] || fail "worktree: no backup"
+pass
+
+rc=0
+out=$(bash "$make_apply" "$day" "$scratch/none" 2>&1) || rc=$?
+[ "$rc" = 2 ] || fail "bad second argument: want exit 2, got $rc: $out"
+grep -qF 'usage: make-apply.sh' <<<"$out" || fail "bad second argument: no usage text: $out"
+pass
+
+echo "learning-apply-worktree: $cases cases passed"

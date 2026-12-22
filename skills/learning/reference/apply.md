@@ -2,11 +2,12 @@
 
 ## What `make-apply.sh` builds
 
-`scripts/make-apply.sh D` reads every `D/*/proposed/plugin/`, `D/*/proposed/user/` and `D/*/proposed/home/` tree
-and writes `D/apply/`:
+`scripts/make-apply.sh D [<worktree>]` reads every `D/*/proposed/plugin/`, `D/*/proposed/user/` and `D/*/proposed/home/` tree
+and writes `D/apply/`. The plugin root is the worktree when the call names one. It is `${CLAUDE_PLUGIN_ROOT}` without it.
+When the plugin root is the live checkout, `apply-plugin.sh` refuses with exit 6 and changes nothing.
 
 - `targets.tsv` with the columns `layer root path target sha256 proposed stages`. `target` is the real path below
-  one root: the resolved `${CLAUDE_PLUGIN_ROOT}`, `~/.claude/sin-flow` or `~`. `sha256` is the live file that the proposed copy started from, read from
+  one root: the resolved plugin root, `~/.claude/sin-flow` or `~`. `sha256` is the live file that the proposed copy started from, read from
   `D/*/proposed/base.tsv` (`shasum -a 256`), or `absent` for a new file. A file with no record there gets the sha of
   the live file at build time. A copy equal to the live file gets no row.
 - `proposed/`, the final copy of each target, and `patches.diff`.
@@ -39,16 +40,22 @@ Each apply script does these steps:
    transcript.
 2. Make a partial approval, or a scope change in the user's line, in the copies under `D/*/proposed/` first. Then
    run `make-apply.sh D` again.
-3. Run `bash <abs D>/apply/apply-user.sh`, then in author mode `apply-plugin.sh`, then `apply-author.sh`, once each.
+3. Author mode with an approved `plugin` target, before the apply scripts:
+   Make the worktree: `sin-flow-worktree --repo "${CLAUDE_PLUGIN_ROOT}" --name learning-<date> --branch <branch> --base <base>`.
+   `<branch>` follows the branch convention of `sin-flow:shipper`. Run `make-apply.sh D <path>` with the path that it prints.
+   Each later build of this run names that path too.
+4. Run `bash <abs D>/apply/apply-user.sh`, then in author mode `apply-plugin.sh`, then `apply-author.sh`, once each.
+   `apply-plugin.sh` writes to the worktree.
    After a script changed a live file, run `make-apply.sh` for that layer in the next run only.
    When the call is denied, give the user the line
    `! bash <abs D>/apply/apply-<layer>.sh`. Set each approved plugin option with `claude plugin configure`.
-4. When the applied text differs from the proposed text, add a `⚠ CORRECTION` note to the proposal entry, with why.
-5. Author mode, after the applies: tell the user to run `/reload-plugins`. Ship the checkout changes as one PR
+5. When the applied text differs from the proposed text, add a `⚠ CORRECTION` note to the proposal entry, with why.
+6. Author mode, after the applies: ship the changes from the worktree as one PR
    through `sin-flow:shipper`: `local` (it commits on the convention branch), then `gate` on that commit, then `ship`. Use the profile that
-   `sin-flow-profile key` resolves in the plugin checkout.
-6. Before the PR goes into the chat report, review it from the plugin checkout: `cd "${CLAUDE_PLUGIN_ROOT}" &&
-   skills/review/reference/build-package.sh pr <PR> <abs D>/review-pkg`, then `pipeline.md` as written. Its
+   `sin-flow-profile key` resolves in the plugin checkout. The change is live after the PR merges and the live checkout
+   has the new base. Tell the user to run `git -C <live checkout> pull --ff-only` and then `/reload-plugins`.
+7. Before the PR goes into the chat report, review it from the worktree: `cd <worktree> &&
+   "${CLAUDE_PLUGIN_ROOT}"/skills/review/reference/build-package.sh pr <PR> <abs D>/review-pkg`, then `pipeline.md` as written. Its
    `reproduces` rows go to one fix as a new commit through `sin-flow:shipper` `gate`, then `commit` mode. The report
    names the review file and the rows left as `possible`.
-7. In user mode, append each flow-layer proposal to `LD/proposals-for-author.md`, by `proposals.md`.
+8. In user mode, append each flow-layer proposal to `LD/proposals-for-author.md`, by `proposals.md`.

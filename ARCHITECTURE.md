@@ -54,6 +54,13 @@ A line that starts with `#`, an empty line and the header row `id tool pattern m
 folder. The `hook_never` option turns the check on in each stage and for each agent: `off`, `log` or `block`, default
 `off`. `sin-flow-profile validate` reports each row that is not valid.
 
+## Live checkout
+
+`hooks/scripts/live-checkout.sh` guards the checkout that the plugin loads from. Its scope is a plugin root with a `.git`
+folder that the user can write, outside `plugins/cache/`. There it denies a commit, a branch change and an edit of a
+tracked or new file. It warns when the checkout is not on its base branch or has local changes. Each denial adds a
+`live:git`, `live:branch` or `live:edit` row to `hook-log.tsv`.
+
 ## Rules
 
 1. A mechanism for one tool or one practice (Orca, Codex, CircleCI, a terminal, a team's reviewer habit) does
