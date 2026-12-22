@@ -100,6 +100,36 @@ skipped() {
   return 1
 }
 
+above_limit() {
+  local size
+  size=$(git -C "$cdir" cat-file -s "$1" 2>/dev/null) && [ "$size" -gt "$limit" ]
+}
+
+renamed_from_large() {
+  local mode=$1 path=$2 base status old new index="" found=1
+  if [ "$mode" = new ]; then
+    index=$(mktemp) || return 1
+    cp "$(git -C "$cdir" rev-parse --absolute-git-dir)/index" "$index" 2>/dev/null
+    GIT_INDEX_FILE=$index git -C "$top" --literal-pathspecs add -N -- "$path" 2>/dev/null
+  fi
+  for base in HEAD MERGE_HEAD; do
+    while IFS= read -r -d '' status && IFS= read -r -d '' old && IFS= read -r -d '' new; do
+      [ "$new" = "$path" ] || continue
+      ! above_limit "$base:$old" || found=0
+    done < <(
+      [ -z "$index" ] || export GIT_INDEX_FILE=$index
+      git -C "$top" diff -M --diff-filter=R --name-status -z "$base" 2>/dev/null
+      git -C "$top" diff --cached -M --diff-filter=R --name-status -z "$base" 2>/dev/null
+    )
+  done
+  [ -z "$index" ] || rm -f "$index"
+  return $found
+}
+
+was_large() {
+  above_limit "HEAD:$2" || above_limit "MERGE_HEAD:$2" || renamed_from_large "$1" "$2"
+}
+
 scan() {
   local mode=$1 flag="" rec path size binaries=""
   shift
@@ -131,6 +161,7 @@ scan() {
     fi
     [ "$size" -gt "$limit" ] 2>/dev/null || continue
     [[ ", $names, " == *", $path, "* ]] && continue
+    was_large "$mode" "$path" && continue
     count=$((count + 1))
     names="${names:+$names, }$path"
     lines+=$'\n'"- $path: $size bytes"
