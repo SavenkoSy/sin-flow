@@ -191,4 +191,11 @@ allowed "a plain mv with a temporary index" "$(PATH="$scratch/shim:$PATH" run "$
 eq "the hook made one temporary index" call "$(cat "$scratch/mktemp.log")"
 eq "no temporary index stays" "" "$(ls -A "$scratch/index-tmp")"
 
+fresh; mk spec/receiver_spec.rb 58000; mk lib/contract.rb 31000; mk app/small.rb 100; stage; g commit -q -m old
+wt="$scratch/wt2/repo"; g worktree add -q "$wt" -b w2
+head -c 59000 < <(seq -f "spec line %g" 1 9999) > "$wt/spec/receiver_spec.rb"
+head -c 31500 < <(seq -f "lib line %g" 1 9999) > "$wt/lib/contract.rb"
+echo edit >> "$wt/app/small.rb"
+allowed "old large files from a printf list in a linked worktree" "$(run "$wt" $'cd '"$wt"$'\nprintf \'%s\\n\' app/small.rb spec/receiver_spec.rb lib/contract.rb | git add -A --pathspec-from-file=-\ngit diff --cached --name-only\ngit commit -q -F /dev/null > /dev/null 2>&1; echo "commit exit $?"')"
+
 echo "ok: $cases cases"

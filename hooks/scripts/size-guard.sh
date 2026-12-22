@@ -15,7 +15,7 @@ agent_type=$(jq -r '.agent_type // empty' <<<"$input" 2>/dev/null)
 text=$(jq -r '.tool_input.command // empty' <<<"$input" 2>/dev/null | heredoc_free)
 [ -n "$text" ] || exit 0
 
-default_skips='package-lock.json pnpm-lock.yaml *.lock *.generated.* *.min.js *.min.css *.snap db/schema.rb drizzle/meta/* */drizzle/meta/* vendor/* dist/*'
+default_skips='package-lock.json pnpm-lock.yaml *.lock *.generated.* *.min.js *.min.css *.snap db/schema.rb drizzle/meta/* */drizzle/meta/* vendor/* dist/* docs/* */docs/*'
 qv=$'"[^"]*"|\'[^\']*\'|[^ ]+'
 cd_re="^cd +($qv)\$"
 gdir_re="^-C +($qv) +"
