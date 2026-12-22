@@ -96,10 +96,13 @@ fresh; echo hi > "$repo/small.txt"; ln -s small.txt "$repo/link"; stage; git -C 
 mkfile huge.md 25000; ln -sf huge.md "$repo/link"
 allowed "commit -a with a changed symlink whose target is large" "$(run "$repo" 'git commit -am x')"
 
-for glob_file in pnpm-lock.yaml a.generated.ts a.min.js a.min.css a.snap db/schema.rb pkg/drizzle/meta/x.json vendor/x.js dist/app.js; do
+for glob_file in pnpm-lock.yaml a.generated.ts a.min.js a.min.css a.snap db/schema.rb pkg/drizzle/meta/x.json vendor/x.js dist/app.js docs/a.md docs/guide/b/c.md app/docs/d.rb; do
   fresh; mkfile "$glob_file" 25000; stage
   allowed "default skip $glob_file" "$(run "$repo" 'git commit -m x')"
 done
+
+fresh; mkfile mydocs/a.md 25000; mkfile docs.md 25000; stage
+denied "a docs name outside a docs folder" "$(run "$repo" 'git commit -m x')"
 
 fresh; mkfile big.md 25000; stage; mkfile big.md 100
 reason=$(reason_of "$(run "$repo" 'git commit -m x')")
