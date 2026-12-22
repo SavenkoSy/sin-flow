@@ -214,6 +214,7 @@ if [ "$stage" = sin-flow:ingest ] && [ -z "$probe" ] && [ "$handoff" != same-ses
   if made=$("$(dirname "$adapters")/sin-flow-worktree" --repo "$FLOW_CWD" --name "$ws_name" --branch "${prefix:+$prefix/}task/$ws_name" --base "origin/${base:-main}" 2>&1); then
     FLOW_CWD=$(sed -n 's/^path: //p' <<<"$made")
     [ -n "$close_shell" ] || close_shell=$(sed -n 's/^shell: //p' <<<"$made")
+    [ -z "$front" ] || orca worktree set --worktree "path:$FLOW_CWD" --display-name "$front · $unit" --json >/dev/null 2>&1 || echo "workspace name not set: $FLOW_CWD" >&2
   else
     echo "ingest workspace not made, the tab opens in $FLOW_CWD: $made" >&2
   fi

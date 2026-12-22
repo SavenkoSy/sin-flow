@@ -36,6 +36,7 @@ cat > "$scratch/stub/orca" <<'EOF'
 echo "orca $*" >> "$CALLS"
 case "$1 $2" in
   "worktree list") jq -n --arg p "$PLAIN" --arg n "$NEWWT" '{result: {worktrees: [{id: "w1::\($p)", path: $p}, {id: "w2::\($n)", path: $n}]}}' ;;
+  "worktree set") [ -z "${SET_FAILS:-}" ] || exit 9 ;;
   "terminal create")
     echo "env STAGE=${FLOW_STAGE:-} TARGET=${FLOW_TARGET:-} EXTRA=${FLOW_EXTRA:-}" >> "$CALLS"
     echo '{"result":{"terminal":{"handle":"term_fake"}}}' ;;
@@ -202,6 +203,13 @@ eq "case 18: front mode with the stage ingest exits 0" "$rc" 0
 has "case 18: cwd is the new worktree" "$out" "cwd: $NEWWT"
 lacks "case 18: cwd is not the input folder" "$out" "cwd: $repo"
 has "case 18: the tab opens in the new worktree" "$(cat "$CALLS")" "--worktree id:w2::$NEWWT"
+has "case 18: the workspace name is the front and the unit" "$(cat "$CALLS")" "orca worktree set --worktree path:$NEWWT --display-name front-a · u1 --json"
+SET_FAILS=1 run "$H" --front front-a --unit u1 --place local --cwd "$repo" --name ingest-u1 sin-flow:ingest
+eq "case 18: a failed workspace name does not stop the tab" "$rc" 0
+reset
+options '{"coordinator":"on","handoff":"orca","workspace":"orca","memory_floor":0}'
+run "$H" --cwd "$repo" --name ingest-u1 sin-flow:ingest "$PLAIN/x.md"
+lacks "case 18: no front, no workspace name" "$(cat "$CALLS")" "orca worktree set"
 
 run "$H" --front front-a --cwd "$PLAIN" sin-flow:setup
 eq "case 13: --front with no --unit exits 2" "$rc" 2
