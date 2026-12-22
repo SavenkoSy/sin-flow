@@ -40,7 +40,7 @@ deny() {
     how="Run \`sin-flow-worktree --repo $live --name <name> --branch <branch> --base $base\`, and work in the path that it prints. For a branch that exists already, give a new branch name there, then run \`git switch <branch>\` in that path. To bring this checkout back to \`$base\`, run \`git -C $live switch $base && git -C $live pull --ff-only\`."
     case "$branch:${3:-}" in "$base:merge"|"$base:pull") how+=" To update this checkout, run \`git merge --ff-only origin/$base\` in it." ;; esac
   else
-    how="This checkout is on \`$branch\`. Other sessions can use it, so leave its branch and its changes as they are. Run \`sin-flow-worktree --repo $live --name <name> --branch <new branch> --base $base\`, and work in the path that it prints. For the commits of \`$branch\`, run \`git merge $branch\` in that path. For local changes of your own, run \`git -C $live diff HEAD -- <files> | git apply\` in that path. Copy an untracked file of your own to that path. To bring this checkout back to \`$base\`, run \`git -C $live switch $base\` only when the user asks for it."
+    how="This checkout is on \`$branch\`. Other sessions can use it, so leave its branch and its changes as they are. Run \`sin-flow-worktree --repo $live --name <name> --branch <new branch> --base $base\`, and work in the path that it prints. For the commits of \`$branch\`, run \`git merge $branch\` in that path. For local changes of your own, run \`git -C $live diff --binary HEAD -- <files> | git apply\` in that path. Copy an untracked file of your own to that path. To bring this checkout back to \`$base\`, run \`git -C $live switch $base\` only when the user asks for it."
   fi
   jq -cn --arg r "$live is the live plugin checkout: each session on this machine runs its hooks and skills. Make the change in a separate worktree. $how" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'
   exit 0
@@ -73,6 +73,7 @@ quoted_re="$dq|$sq|\\\\."
 tail_re="( +| *[0-9&]*[<>]+[&|]? *($dq|$sq|\\\$\\([^()]*\\)|[^ <>()\"'])+)\$"
 pair_re=$'^([^"\']*)("([^"]*)"|\'([^\']*)\')(.*)$'
 top_call='$(git rev-parse --show-toplevel)'
+quiet_call='$(git rev-parse --show-toplevel 2>/dev/null)'
 env_re=$'^([A-Za-z_][A-Za-z0-9_]*=("[^"]*"|\'[^\']*\'|[^ ]*)|do|then|else|if|!|\{|time|command|env) +'
 asg_re=$'^(export +)?([A-Za-z_][A-Za-z0-9_]*)=("[^"]*"|\'[^\']*\'|[^ ]*)$'
 
@@ -169,6 +170,7 @@ bash_rule() {
       done
     fi
     seg=${seg//'$(pwd)'/$dir}
+    seg=${seg//"$quiet_call"/$top_call}
     if [[ $seg == *"$top_call"* && -n $dir ]] && val=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null); then
       seg=${seg//"$top_call"/$val}
     fi

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-unset FLOW_FRONT FLOW_UNIT FLOW_HOME CLAUDE_CODE_REMOTE
+unset FLOW_FRONT FLOW_UNIT FLOW_HOME CLAUDE_CODE_REMOTE CLAUDE_CONFIG_DIR $(compgen -e | grep '^CLAUDE_PLUGIN_OPTION_' || true)
 scratch=$(mktemp -d)
 scratch=$(cd "$scratch" && pwd -P)
 trap 'chmod -R u+w "$scratch" 2>/dev/null; rm -rf "$scratch"' EXIT
@@ -26,6 +26,7 @@ mkdir -p "$origin/hooks/scripts"
 cp "$root/hooks/scripts/live-checkout.sh" "$root/hooks/scripts/segments.sh" "$root/hooks/scripts/stage.sh" "$origin/hooks/scripts/"
 printf 'node_modules/\n*.local.md\n' > "$origin/.gitignore"
 echo a > "$origin/a.md"
+printf 'i\0a' > "$origin/i.bin"
 git -C "$origin" add -A
 git -C "$origin" commit -qm i
 git -C "$origin" branch feat
@@ -148,6 +149,9 @@ done
 
 t deny Bash 'cd "$(git rev-parse --show-toplevel)/hooks" && git commit -m x' "$live/hooks"
 t pass Bash 'cd "$(git rev-parse --show-toplevel)" && cd ../other && git commit -m x' "$live/hooks"
+quiet='top=$(git rev-parse --show-toplevel 2>/dev/null); cd "$top" && git commit -m x'
+t deny Bash "$quiet" "$live/hooks"
+t pass Bash "$quiet" "$other"
 
 for c in 'R="$(git rev-parse --show-toplevel)"; cd "$R" && git commit -m x' \
   'R=$(git rev-parse --show-toplevel); git -C "$R" commit -m x' 'R="$(pwd)"; git -C "$R" commit -m x' \
@@ -283,19 +287,20 @@ echo c > "$live/c.md"
 git -C "$live" add c.md
 git -C "$live" commit -qm c
 echo local >> "$live/a.md"
-state() { git -C "$live" branch --show-current; git -C "$live" rev-parse HEAD; git -C "$live" diff HEAD; git -C "$live" stash list; }
+printf 'i\0b' > "$live/i.bin"
+state(){ git -C "$live" branch --show-current; git -C "$live" rev-parse HEAD; git -C "$live" diff HEAD; git -C "$live" stash list; }
 step() {
   local s
   s=$(grep -o '`[^`]*`' <<<"$reason" | tr -d '`' | grep "^$1") || fail "no step $1 in: $reason"
   s=${s//'<name>'/carry}
   s=${s//'<new branch>'/carried}
-  printf '%s' "${s//'<files>'/a.md}"
+  printf '%s' "${s//'<files>'/a.md i.bin}"
 }
 before=$(state)
 made=$(PATH="$root/bin:$PATH" bash -c "$(step sin-flow-worktree)") || fail "the worktree step fails: $made"
 path=$(sed -n 's/^path: //p' <<<"$made")
 (cd "$path" && bash -c "$(step 'git merge') && $(step 'git -C .* diff')") >/dev/null || fail "a carry step fails in $path"
-[ -f "$path/c.md" ] && [ "$(cat "$path/a.md")" = $'a\nlocal' ] || fail "the worktree has not the commit and the local change"
+[ -f "$path/c.md" ] && [ "$(cat "$path/a.md")" = $'a\nlocal' ] && cmp -s "$live/i.bin" "$path/i.bin" || fail "the worktree has not the commit and the local changes"
 [ "$(state)" = "$before" ] || fail "the steps changed the live checkout"
 git -C "$live" worktree remove --force "$path"
 git -C "$live" branch -qD carried

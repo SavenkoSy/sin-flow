@@ -108,4 +108,27 @@ grep -qF 'D/merged/proposed/base.tsv' "$root/skills/learning/reference/apply.md"
   fail "apply.md has no step for a merged copy that is behind"
 pass
 
+day="$scratch/l/2026-02-04"
+copy="$day/self/proposed/plugin/skills/d/a.md"
+merged="$day/merged/proposed/plugin/skills/d/a.md"
+mkdir -p "$(dirname "$copy")" "$(dirname "$merged")"
+printf 'newer\nadded\nself\n' | tee "$copy" > "$merged"
+printf 'plugin\tskills/d/a.md\t%s\n' "$(shasum -a 256 "$live/skills/d/a.md" | cut -d' ' -f1)" > "$day/self/proposed/base.tsv"
+printf 'plugin\tskills/d/a.md\t%s\n' "$(shasum -a 256 "$wt/skills/d/a.md" | cut -d' ' -f1)" > "$day/merged/proposed/base.tsv"
+bash "$make_apply" "$day" "$wt" >/dev/null 2>&1 || fail "stage after merged: the record of the merged copy does not win"
+apply
+[ "$rc" = 0 ] || fail "stage after merged: want exit 0, got $rc: $out"
+[ "$(cat "$wt/skills/d/a.md")" = $'newer\nadded\nself' ] || fail "stage after merged: wrong worktree text"
+pass
+
+day="$scratch/l/2026-02-05"
+mkdir -p "$day"/{flow-exec,merged}/proposed/home/notes "$day"/{flow-exec,merged}/proposed/plugin/skills/d
+echo merged | tee "$day/flow-exec/proposed/home/notes/h.md" > "$day/merged/proposed/home/notes/h.md"
+printf 'home\tnotes/h.md\t%s\n' "$(printf 'other\n' | shasum -a 256 | cut -d' ' -f1)" > "$day/flow-exec/proposed/base.tsv"
+bash "$make_apply" "$day" "$wt" >/dev/null 2>&1 || fail "merged home copy with a record: the build stops"
+pass
+echo merged | tee "$day/flow-exec/proposed/plugin/skills/d/a.md" > "$day/merged/proposed/plugin/skills/d/a.md"
+bash "$make_apply" "$day" "$wt" >/dev/null 2>&1 || fail "merged plugin copy with no record: the build stops"
+pass
+
 echo "learning-apply-worktree: $cases cases passed"

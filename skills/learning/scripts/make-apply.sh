@@ -25,6 +25,11 @@ merge_base() {
   fi
   return 1
 }
+base_record() {
+  local root=$1 path=$2
+  shift 2
+  awk -F'\t' -v r="$root" -v p="$path" '$1 == r && $2 == p { v = $3 } END { if (v != "") print v }' "$@" 2>/dev/null
+}
 
 list="$apply/.copies"
 : > "$list"
@@ -57,7 +62,9 @@ cut -f1,2 "$list" | uniq | while IFS=$'\t' read -r root path; do
   final="$apply/proposed/$root/$path"
   mkdir -p "$(dirname "$final")"
   merged=$(awk -F'\t' -v r="$root" -v p="$path" '$1 == r && $2 == p && $3 == "merged" { print $4; exit }' "$list")
-  recorded=$(awk -F'\t' -v r="$root" -v p="$path" '$1 == r && $2 == p { v = $3 } END { if (v != "") print v }' "$day"/*/proposed/*base.tsv 2>/dev/null)
+  recorded=""
+  [ -z "$merged" ] || recorded=$(base_record "$root" "$path" "$day"/merged/proposed/*base.tsv)
+  [ -n "$recorded" ] || recorded=$(base_record "$root" "$path" "$day"/*/proposed/*base.tsv)
   copies=$(awk -F'\t' -v r="$root" -v p="$path" '$1 == r && $2 == p { print $4 }' "$list")
   if [ -n "$merged" ]; then
     cp -p "$merged" "$final"
