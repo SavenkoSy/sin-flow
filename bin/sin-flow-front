@@ -391,7 +391,7 @@ cmd_open() {
 
 cmd_adopt() {
   [ $# -eq 3 ] || usage
-  local front=$1 unit=$2 h=$3 run brief
+  local front=$1 unit=$2 h=$3 run brief cwd key
   need_front "$front"
   only_coord "$front"
   valid "$unit"
@@ -400,6 +400,13 @@ cmd_adopt() {
     append "$front" units.tsv "$(row "$unit" - - - - - - - local - - live "$h" - - - - - - "$(now)")"
   else
     uset "$front" "$unit" handle "$h" state live
+  fi
+  if [ "$(uget "$front" "$unit" cwd)" = - ] && run_orca terminal list --limit 500; then
+    cwd=$(jq -r --arg h "$h" '[.result.terminals[]? | select(.handle == $h) | .worktreePath // empty][0] // empty' <<<"$raw" 2>/dev/null) || cwd=""
+    if cwd=$(unit_worktree "${cwd:--}"); then
+      uset "$front" "$unit" cwd "$cwd"
+      [ "$(uget "$front" "$unit" key)" != - ] || ! key=$("$prof" key "$cwd" 2>/dev/null) || uset "$front" "$unit" key "${key:--}"
+    fi
   fi
   brief="$fronts/$front/briefs/$unit-adopt.txt"
   printf 'You now work under the coordinator of the front `%s` as the unit `%s`. Keep your task. Read `%s/skills/coordinator/reference/worker.md` and follow it. Pass `--front %s --unit %s` to each `sin-flow-front` call.\n' \

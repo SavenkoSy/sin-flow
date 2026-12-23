@@ -131,6 +131,21 @@ fresh; : > "$FAKE/gh-list.rc"; close_u; kept_for "gh pr list fails" "gh failed: 
 fresh; sets front-w u pr "$url"; : > "$FAKE/gh-view.rc"; close_u; kept_for "gh pr view fails" "gh failed: error connecting"
 fresh; : > "$FAKE/gh-list.json"; close_u; kept_for "gh gives no list" "gh gave no PR list"
 
+fresh; git -C "$wt" checkout -q --detach; close_u; kept_for "condition 4: no branch and no PR in the row" "no branch and no PR in the row"
+fresh; git -C "$wt" checkout -q --detach; sets front-w u pr "$url"; viewed "$url" MERGED; close_u
+eq "no branch, a merged PR in the row" "$rc:$([ -e "$wt" ] && echo there || echo gone)" "0:gone"
+case_done
+fresh; commit eight; git clone -q "$wt" "$scratch/up$n"; echo up > "$scratch/up$n/up"; git -C "$scratch/up$n" add up; git -C "$scratch/up$n" commit -qm up
+head=$(git -C "$scratch/up$n" rev-parse HEAD); git -C "$scratch/up$n" push -q "$scratch/origin.git" HEAD:refs/pull/7/head
+git -C "$APP" cat-file -e "$head" 2>/dev/null && fail "the PR head is in the checkout before the close"
+sets front-w u pr "$url"; viewed "$url" MERGED "$head"; close_u; removed "merged, the PR head is absent from the checkout"
+
+printf '*.local.md\nbuild/\n' >> "$APP/.git/info/exclude"
+fresh; echo x > "$wt/plan.local.md"; close_u; kept_for "a local note" "a local note that the main checkout does not have: plan.local.md"
+fresh; mkdir "$wt/doc"; echo x > "$wt/doc/a b.local.md"; close_u; kept_for "a local note in a folder" "a local note that the main checkout does not have: doc/a b.local.md"
+fresh; echo x > "$wt/same.local.md"; echo x > "$APP/same.local.md"; close_u; removed "a local note that the main checkout has too"
+fresh; mkdir "$wt/build"; echo x > "$wt/build/x"; close_u; removed "an ignored build folder"
+
 waiting() { printf '12-3\tabc\t%s\t2026-01-01\n' "$1" > "$FAKE/qa.tsv"; }
 fresh; sets front-w u pr "$url"; viewed "$url" MERGED; waiting "$url"; close_u; kept_for "condition 5: a waiting QA row" "a waiting QA row: $url"
 eq "condition 5: the key of the unit" "$(count 'qa waiting demo')" 1
@@ -147,8 +162,7 @@ fresh "$orca_mode"; echo '{"ok":true,"result":{"terminals":[],"truncated":true}}
 kept_for "condition 6: a cut list" "no full tab list from Orca"
 fresh "$orca_mode"; tabs "[$(tab "$wt"), $(tab "$APP" claude)]"; close_u; removed "an empty shell, and an agent in the main checkout"
 eq "orca mode: removed through orca" "$(count "orca worktree rm --worktree path:$wt --json")" 1
-fresh; tabs "[$(tab "$wt" claude)]"; close_u; removed "workspace git reads no tab list"
-eq "workspace git: no orca list" "$(count 'orca terminal list')" 0
+fresh; tabs "[$(tab "$wt" claude)]"; close_u; kept_for "condition 6: an agent, workspace git" "an agent runs in it"
 
 fresh; git -C "$APP" worktree lock "$wt"; close_u; kept_for "a failed removal" "the removal failed: fatal:"
 git -C "$APP" worktree unlock "$wt"
@@ -185,6 +199,12 @@ eq "sweep: no gh call for a dirty tree" "$(count 'gh ')" 0
 case_done
 fresh; shut; addu front-w v -; sets front-w v cwd "$wt" pr "$url" state closed; aged front-w v 45; viewed "$url" OPEN; clear; sweep
 eq "sweep: the PR of each unit on the folder counts" "$out" "kept: u · an open PR: $url"
+case_done
+fresh; workerok; tabs "[$(tab "$wt" claude)]"; run co adopt front-w a term_x
+eq "adopt: the folder of the tab" "$(cellof front-w a cwd)" "$wt"
+case_done
+fresh; workerok; tabs "[$(tab "$APP" claude)]"; run co adopt front-w a term_x
+eq "adopt: a tab in the main checkout has no folder" "$(cellof front-w a cwd)" -
 case_done
 for gone in "$APP" "$scratch/plain" "$scratch/no-such-folder" -; do
   fresh; sets front-w u cwd "$gone"; shut; sweep; quiet "sweep: $gone"

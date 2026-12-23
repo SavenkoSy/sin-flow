@@ -111,7 +111,7 @@ The reports:
 
 A unit in the state `merged` or `done` with no later stage → run `sin-flow-front close <front> <unit>`. Leave the tab of a unit in the state `pr` open.
 
-`close` also removes the workspace of a finished unit, and `sweep` does it later. A `kept:` line says why a workspace stays. An uncommitted change, or a commit that is not pushed → tell the owner in one line, one time. A waiting QA row → do nothing.
+`close` also removes the workspace of a finished unit, and `sweep` does it later. A `kept:` line says why a workspace stays. An uncommitted change, a commit that is not pushed or a local note → tell the owner in one line, one time. A waiting QA row → do nothing.
 
 A unit in the state `tab-only` has an idle tab and no worker. Run `sin-flow-front close <front> <unit>`. Then set the state `planned` with `sin-flow-front set`. Then run `sin-flow-front open <front> <unit>`.
 

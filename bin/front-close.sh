@@ -32,6 +32,19 @@ branch_prs() {
   (cd "$1" && shift && "$bin/sin-flow-gh" pr "$@" --json url,state,headRefOid 2>"$errf" </dev/null)
 }
 
+local_note() {
+  local main file
+  main=$(git -C "$1" worktree list --porcelain 2>"$errf" | awk 'NR == 1 { print substr($0, 10) }')
+  while IFS= read -r -d '' file; do
+    cmp -s "$1/$file" "$main/$file" || { echo "$file"; return 0; }
+  done < <(git -C "$1" ls-files -z --others --ignored --exclude-standard -- ':(glob)**/*.local.md' ':(exclude,glob)**/node_modules/**' 2>"$errf")
+}
+
+merged_with() {
+  git -C "$1" cat-file -e "$2^{commit}" 2>/dev/null || git -C "$1" fetch -q origin "$2" 2>/dev/null </dev/null || return 1
+  git -C "$1" merge-base --is-ancestor HEAD "$2" 2>/dev/null
+}
+
 workspace_free() {
   local top=$1 f u c state key url keys="" urls="" own="[]" list="[]" all one branch dirty ahead oid pushed rows
   for f in $(all_fronts); do
@@ -46,8 +59,11 @@ workspace_free() {
 
   dirty=$(git -C "$top" status --porcelain --untracked-files=normal --ignore-submodules=none 2>"$errf") || { why="git status failed"; return 1; }
   [ -z "$dirty" ] || { why="an uncommitted change"; return 1; }
+  one=$(local_note "$top")
+  [ -z "$one" ] || { why="a local note that the main checkout does not have: $one"; return 1; }
 
   branch=$(git -C "$top" branch --show-current 2>"$errf") || { why="git branch failed"; return 1; }
+  [ -n "$branch$urls" ] || { why="no branch and no PR in the row"; return 1; }
   if [ -n "$branch" ]; then
     list=$(branch_prs "$top" list --head "$branch" --state all) || { why="gh failed: $(head -1 "$errf")"; return 1; }
   fi
@@ -67,7 +83,7 @@ workspace_free() {
   if [ -n "$ahead" ]; then
     pushed=0
     for oid in $(jq -r '.[] | select(.state == "MERGED") | .headRefOid // empty' <<<"$all"); do
-      ! git -C "$top" merge-base --is-ancestor HEAD "$oid" 2>/dev/null || pushed=1
+      ! merged_with "$top" "$oid" || pushed=1
     done
     [ "$pushed" = 1 ] || { why="a commit that is not pushed"; return 1; }
   fi
@@ -81,7 +97,6 @@ workspace_free() {
     done
   fi
 
-  [ "$(pref workspace)" = orca ] || return 0
   run_orca terminal list --limit 500 && jq -e '.result.truncated != true and (.result.terminals | type) == "array"' <<<"$raw" >/dev/null 2>&1 \
     || { why="no full tab list from Orca: $(orca_msg | head -1)"; return 1; }
   while IFS= read -r c; do
