@@ -64,7 +64,7 @@ On each wake:
 2. Run `sin-flow-front inbox <front>`.
 3. Run `sin-flow-front status <front> --changed`. It prints the rows that changed since the last wake, or `no change`. The first call of a session prints each row.
 4. Handle each row with the steps below. Open each unit that can start now. With `no change`, an empty inbox and no news on a PR, write one line to the owner and repeat no question.
-5. If the end of your background `sleep 1200` caused this wake, start one new background Bash `sleep 1200`. If Orca mail caused this wake, the timer still runs, so start no timer. If section 1 sent you to these steps (a successor or a restart), no timer runs in this session, so start one background Bash `sleep 1200`. One timer runs at all times. End the turn again.
+5. If the end of your background `sleep 1200` caused this wake, start one new background Bash `sleep 1200`. On that wake, run `sin-flow-front sweep` one time. If Orca mail caused this wake, the timer still runs, so start no timer. If section 1 sent you to these steps (a successor or a restart), no timer runs in this session, so start one background Bash `sleep 1200`. One timer runs at all times. End the turn again.
 
 The brief of a worker holds decided points as statements. It holds no question.
 
@@ -111,6 +111,8 @@ The reports:
 
 A unit in the state `merged` or `done` with no later stage → run `sin-flow-front close <front> <unit>`. Leave the tab of a unit in the state `pr` open.
 
+`close` also removes the workspace of a finished unit, and `sweep` does it later. A `kept:` line says why a workspace stays. An uncommitted change, a commit that is not pushed or a local note → tell the owner in one line, one time. A waiting QA row → do nothing.
+
 A unit in the state `tab-only` has an idle tab and no worker. Run `sin-flow-front close <front> <unit>`. Then set the state `planned` with `sin-flow-front set`. Then run `sin-flow-front open <front> <unit>`.
 
 A unit that stays in the state `starting` with no tab means that an `open` died. Run `sin-flow-front set <front> <unit> state planned`. Then run `sin-flow-front open <front> <unit>`.
@@ -142,4 +144,4 @@ The owner names an account → run `sin-flow-front account <front> <name>`. Each
 
 ## 13. End
 
-Each unit is `closed` → stop your timer by its task id. Write a report of at most 15 lines: each unit with its PR, the line of `sin-flow-front status <front> --counts`, and what stays open.
+Each unit is `closed` → stop your timer by its task id and run `sin-flow-front sweep`. Write a report of at most 15 lines: each unit with its PR, each workspace that stays with its cause, the line of `sin-flow-front status <front> --counts`, and what stays open.
