@@ -26,6 +26,9 @@ folder. It is tab-separated, with this header:
 - `rpn` = `L` × `I`. `tier`: `P0` for 15 or more, `P1` for 8 to 14, `P2` for 7 or less.
 - Set `run` as the tier table of `qa-risk.md` says. Design each row with `run` `yes` in full.
 - When no sentence states the expected result, the condition is not a row. Leave it out.
+- When the diff changes no behaviour of the product, because each file is a test, a doc, CI or a package manifest,
+  write the header with no row. Then write that reason in one line to `no-conditions.txt` in the QA folder. Write
+  this file in no other case.
 
 `mode: gap`: add `G<nn>` rows with `round` `gap` for behaviour near the change that the first rows do not cover.
 

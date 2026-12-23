@@ -60,9 +60,9 @@ profile key and the paths that its step names.
    Dispatch `qa-designer` with `MAP`, `QA/decisions.md` and the path of `qa-risk.md`: a locked decision wins over
    the ticket text. A row that rests on a decision has the oracle `ruling`, and its `quote` comes from that file. Run
    `sin-flow-qa conditions QA`, with the `MAP` path as the second value when `MAP` exists. The script compares the
-   `quote` of each row with its oracle. Exit 5 is a file with no row → one more dispatch with its line. A second exit
-   5 → **nothing to check**, as in step 2. A failure → one more dispatch with the script lines. A second failure →
-   ledger the lines, tell the user, stop.
+   `quote` of each row with its oracle. Exit 5 is a file with no row and a reason in `QA/no-conditions.txt` →
+   **nothing to check**, as in step 2, with the reason of that line. A failure → one more dispatch with the script
+   lines. A second failure → ledger the lines, tell the user, stop. A file with no row and no reason is a failure.
 4. **Run.** `mkdir -p QA/r<k>`. A row with `run` `yes` and the surface `api` or `db` → run `sin-flow-qa ready <key>
    CHECKOUT` again. Exit 4 → ledger `QA r<k>: not ready`, one line to the user with its reason, stop. Dispatch
    `qa-executor-api` and `qa-executor-ui` in one message, each only when its surface has a row with `run` `yes`. The API server is `qa.api_server`, then `ui.after_merge`, then `ui.server`.
@@ -84,8 +84,8 @@ profile key and the paths that its step names.
    adds its rows to the files of the round. The steps below act on the last verdict.
 8. **Map.** `MAP` exists → dispatch `qa-scope` with `mode: close`, `MAP` and `CHECKOUT`.
 9. **PASS** (exit 0) → one line to the user, with each `ruled` row. **PARTIAL** (exit 3) → first, when the
-   network was down (each call to several hosts failed), or a blocked row has a note that names no search for its
-   input, run `sin-flow-qa rerun QA <k> blocked` and dispatch the executor of each `RERUN` line one time with its
+   network was down (each call to several hosts failed), or a blocked row with no result has a note that names no
+   search for its input (a `not reproduced` row has a result and stays as it is), run `sin-flow-qa rerun QA <k> blocked` and dispatch the executor of each `RERUN` line one time with its
    ids. Then do steps 5 and 6 again, one time. Then one line with each reason still blocked and each `GUARD` line
    of `QA/r<k>/verdict.md`. A `noted` row is a browser line that is not a bug. It does not make a round PARTIAL.
 10. **FAIL** (exit 1) in round 1 or 2 → a fix PR at once. Write no comment and no `Reopened` status. Write the plan

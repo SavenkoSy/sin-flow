@@ -34,11 +34,27 @@ bad git-roles implementer Bash "$(bash_in 'git reset HEAD~1')" "$scratch/modsafe
 bad git-roles implementer Bash "$(bash_in 'git reset --hard origin/develop')" "$scratch/modsafe"
 bad git-roles implementer Bash "$(bash_in 'git checkout main -- a.txt')" "$scratch/modsafe"
 bad git-roles implementer Bash "$(bash_in 'git reset --hard HEAD~1')" "$scratch/repo-main"
+mk_repo pushed feat
+git -C "$scratch/pushed" commit -q --allow-empty -m two
+git -C "$scratch/pushed" update-ref refs/remotes/origin/feat HEAD
+git -C "$scratch/pushed" update-ref refs/remotes/origin/develop HEAD~1
+mk_repo unpushed feat
+git -C "$scratch/unpushed" update-ref refs/remotes/origin/develop HEAD
+git -C "$scratch/unpushed" commit -q --allow-empty -m two
+bad git-roles implementer Bash "$(bash_in 'git reset --hard HEAD~1')" "$scratch/unpushed"
+bad git-roles implementer Bash "$(bash_in 'git reset --soft HEAD~1')" "$scratch/unpushed"
+bad git-roles implementer Bash "$(bash_in 'git reset --hard origin/develop')" "$scratch/unpushed"
+bad git-roles implementer Bash "$(bash_in 'git reset --hard "$sha"')" "$scratch/pushed"
+good git-roles implementer Bash "$(bash_in 'git reset')" "$scratch/unpushed"
+good git-roles implementer Bash "$(bash_in 'git reset -q 2>&1')" "$scratch/unpushed"
+good git-roles implementer Bash "$(bash_in 'git reset a.txt')" "$scratch/unpushed"
+good git-roles implementer Bash "$(bash_in 'git reset HEAD~1 -- a.txt')" "$scratch/unpushed"
+good git-roles implementer Bash "$(bash_in 'git reset --hard HEAD~1')" "$scratch/picking"
 bad git-roles implementer Bash "$(bash_in 'git stash push -u -m x')"
 bad git-roles implementer Bash "$(bash_in 'git stash pop')"
 good git-roles implementer Bash "$(bash_in 'git stash list')"
-good git-roles implementer Bash "$(bash_in 'git reset --hard origin/develop')"
-good git-roles implementer Bash "$(bash_in 'git reset --soft HEAD~1')"
+good git-roles implementer Bash "$(bash_in 'git reset --hard origin/develop')" "$scratch/pushed"
+good git-roles implementer Bash "$(bash_in 'git reset --soft HEAD~1')" "$scratch/pushed"
 good git-roles implementer Bash "$(bash_in 'git checkout --ours -- a.txt')" "$scratch/picking"
 good git-roles implementer Bash "$(bash_in 'git checkout main -- a.txt')" "$scratch/picking"
 bad git-roles implementer Bash "$(bash_in 'git push origin develop')"

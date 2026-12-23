@@ -41,7 +41,8 @@ Open no tab and close no tab.
 - Exec runs `sin-flow-automerge` as today.
 - Exit 0 → merge as today, then `sin-flow-front report done "merged <sha> <PR url>"`.
 - Exit 3 → `sin-flow-front report blocked` with the line of the script.
-- The coordinator merges on the word of the owner and sends `merged <sha>` as mail. Then do the steps after the merge and send `sin-flow-front report done "merged <sha> <PR url>"`.
+- The wait for the go-ahead before a merge is no `ask`. Send `sin-flow-front report blocked "go-ahead to merge <PR url>"`.
+- The coordinator merges on the word of the owner and sends `merged <merge commit>` as mail. Then run § Solo step 4 of `${CLAUDE_PLUGIN_ROOT}/skills/exec/reference/after-pr.md` from its `merge.sh` call, with `<merge commit>` as `<sha>`. The PR is merged, so `merge.sh` only removes the branch and the worktree and updates the base. Then send `sin-flow-front report done "merged <merge commit> <PR url>"`.
 
 ## Compaction
 
@@ -55,6 +56,6 @@ Run no `sin-flow-front` command. Follow `${CLAUDE_PLUGIN_ROOT}/skills/exec/refer
 
 - **Ingest.** Each question to the user goes to `sin-flow-front ask`. See `skills/ingest/SKILL.md` (the question rule and the exits) and `skills/ingest/reference/exits.md`.
 - **Plan.** The UI rows are the questions. See `skills/plan/SKILL.md`.
-- **Exec.** The two waits and the go-ahead before the merge. See `skills/exec/SKILL.md`.
+- **Exec.** The two waits. See `skills/exec/SKILL.md`. The go-ahead before a merge is no `ask`, as § Merge says.
 - **Review.** The post step. See `skills/review/SKILL.md`.
 - **QA.** No question. Send only the final report.

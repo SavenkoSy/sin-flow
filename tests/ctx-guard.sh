@@ -15,8 +15,8 @@ expect_eq() {
 
 run_guard() {
   local stage=$1 tokens=$2 options=$3 sid transcript
-  sid="case-$RANDOM-$RANDOM"
-  HOME=$(mktemp -d "$scratch/home.XXXXXX")
+  sid=${fixed_sid:-case-$RANDOM-$RANDOM}
+  HOME=${fixed_home:-$(mktemp -d "$scratch/home.XXXXXX")}
   export HOME
   mkdir -p "$HOME/.claude/sin-flow"
   [ -z "$options" ] || jq -n --argjson o "$options" '{pluginConfigs: {"sin-flow@test": {options: $o}}}' > "$HOME/.claude/settings.json"
@@ -105,6 +105,13 @@ case "$out" in *"skills/exec/reference/handoff.md"*) ;; *) fail "case 19c: exec 
 out=$(run_guard plan 450000 "" | jq -r '.hookSpecificOutput.additionalContext')
 case "$out" in *"skills/plan/reference/finish.md"*) ;; *) fail "case 19d: plan reminder names finish.md: got [$out]" ;; esac
 
+again() { used_pct=$1 fixed_sid=again fixed_home="$scratch/home-again" run_guard plan 10000 "" | message; }
+again_line="CTX GUARD: context at 45 % (threshold 40 %)"
+expect_eq "case 19e: above the threshold" "$again_line" "$(again 45)"
+expect_eq "case 19f: the same level is quiet" "" "$(again 45)"
+expect_eq "case 19g: below the threshold" "" "$(again 10)"
+expect_eq "case 19h: above it again" "$again_line" "$(again 45)"
+
 source "$root/hooks/scripts/stage.sh"
 HOME=$(mktemp -d "$scratch/home.XXXXXX")
 mkdir -p "$HOME/.claude"
@@ -117,4 +124,4 @@ rm "$HOME/.claude/settings.json"
 out=$(flow_stage case-20b-stage "$HOME/transcript.jsonl")
 expect_eq "case 20b option off" "" "$out"
 
-echo "ok: 22 cases"
+echo "ok: 26 cases"

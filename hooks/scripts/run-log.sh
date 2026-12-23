@@ -4,7 +4,7 @@ input=$(cat)
 sid=$(jq -r '.session_id // empty' <<<"$input")
 tp=$(jq -r '.transcript_path // empty' <<<"$input")
 [ -n "$sid" ] && [ -n "$tp" ] && [ -f "$tp" ] || exit 0
-[ "$(grep -m1 -o '"entrypoint":"[^"]*"' "$tp")" != '"entrypoint":"sdk-cli"' ] || exit 0
+[ -n "${FLOW_RUNS_LOG:-}" ] || [ "$(grep -m1 -o '"entrypoint":"[^"]*"' "$tp")" != '"entrypoint":"sdk-cli"' ] || exit 0
 source "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/stage.sh"
 stage_line=$(flow_stage "$sid" "$tp")
 [ -n "$stage_line" ] || exit 0

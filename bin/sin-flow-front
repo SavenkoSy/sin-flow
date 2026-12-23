@@ -365,6 +365,7 @@ cmd_open() {
   while IFS= read -r w; do hargs+=("$w"); done < <(words "$extra")
 
   if [ "$place" = cloud ]; then
+    [ ! -f "$d/account" ] || echo "account: $(account_name "$(cat "$d/account")") does not apply to a cloud session"
     out=$(sin-flow-handoff "${hargs[@]}" 2>&1) || rc=$?
     [ "$rc" -eq 0 ] || { printf '%s\n' "$out"; exit 4; }
     printf '%s\n' "$out"
@@ -517,7 +518,7 @@ cmd_status() {
   if [ "$changed" = 1 ]; then
     [ -n "$front" ] || usage
     need_front "$front"
-    snap="$fronts/$front/.status"
+    snap="$fronts/$front/.status-${CLAUDE_CODE_SESSION_ID:-${ORCA_TERMINAL_HANDLE:-}}"
     load_terms
     body=$(status_front "$front" 0)
     if [ -f "$snap" ] && [ "$body" = "$(cat "$snap")" ]; then

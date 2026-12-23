@@ -29,6 +29,7 @@ has "account: cleared" "$out" "not set"
 case_done
 
 reset
+export CLAUDE_CODE_SESSION_ID=s1
 run co status front-a --changed
 has "changed: the first call prints the rows" "$out" "u1"
 run co status front-a --changed
@@ -39,6 +40,20 @@ run co status front-a --changed
 has "changed: a new row" "$out" "u2"
 lacks "changed: an old row" "$out" "u1"
 has "changed: the header" "$out" "unit"
+CLAUDE_CODE_SESSION_ID=s2 run co status front-a --changed
+has "changed: a new session gets each row" "$out" "u1"
+case_done
+
+reset
+co add front-a c1 demo GH-3 exec /work/app cloud - - /plans/c.md
+run co open front-a c1
+lacks "account: a cloud unit with no pin prints no line" "$out" "does not apply"
+co add front-a c2 demo GH-4 exec /work/app cloud - - /plans/d.md
+co account front-a second >/dev/null
+run co open front-a c2
+eq "account: a cloud unit with a pin still opens" "$rc" 0
+has "account: a cloud unit says so" "$out" "account: second does not apply to a cloud session"
+co account front-a - >/dev/null
 case_done
 
 echo "front-context: $cases cases ok"

@@ -98,7 +98,7 @@ closes or `none`, `qa-of: pr-<number>` and `qa-round: 1`.
 One block for each item, in the order of the run. An item that got no verdict gets this one line:
 
 ```
-<id> · <PR url> · <what the PR changes, in plain words> · <NOT DEPLOYED: <reason>, the row stays | NOT READY: <reason>, the row stays | nothing to check: only tests, docs or CI | not in the waiting list | not merged | stopped: <reason>, the row stays>
+<id> · <PR url> · <what the PR changes, in plain words> · <NOT DEPLOYED: <reason>, the row stays | NOT READY: <reason>, the row stays | nothing to check: <only tests, docs or CI, or the reason of step 3> | not in the waiting list | not merged | stopped: <reason>, the row stays>
 ```
 
 An item that got a verdict has no such line. It gets the lines that `CHECK` § The lines for the user defines, and

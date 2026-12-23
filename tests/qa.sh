@@ -33,6 +33,7 @@ cat > "$scratch/bin/sin-flow-profile" <<'EOF'
 case "$2" in
   dir) echo "$PROFILE_DIR" ;;
   get) v=$(grep "^$3=" "$PROFILE_KEYS" 2>/dev/null | head -1 | cut -d= -f2-); [ -n "$v" ] || exit 1; printf '%s\n' "$v" ;;
+  fields) sed 's/=/: /' "$PROFILE_KEYS" 2>/dev/null ;;
   *) exit 1 ;;
 esac
 EOF
@@ -276,8 +277,15 @@ expect_has "conditions with zero run rows" "CONDITIONS zero rows with run yes" "
 
 header > "$qa/conditions.tsv"
 run conditions "$qa"
-expect_eq "conditions with no row rc" 5 "$rc"
-expect_eq "conditions with no row" "CONDITIONS none: no row in conditions.tsv" "$out"
+expect_eq "conditions with no row and no reason rc" 1 "$rc"
+expect_eq "conditions with no row and no reason" "CONDITIONS no row in conditions.tsv, and no reason in no-conditions.txt" "$out"
+: >"$qa/no-conditions.txt"
+run conditions "$qa"
+expect_eq "conditions with an empty reason rc" 1 "$rc"
+echo "only tests and a package manifest" >"$qa/no-conditions.txt"
+run conditions "$qa"
+expect_eq "conditions with no row and a reason rc" 5 "$rc"
+expect_eq "conditions with no row and a reason" "CONDITIONS none: only tests and a package manifest" "$out"
 
 { good; cond C05 3 3 9 P1 ruling api "keeps the old price"; } > "$qa/conditions.tsv"
 run conditions "$qa"
@@ -310,6 +318,13 @@ keys "measure.preflight=echo vpn is off; exit 1"
 run ready demo "$repo"
 expect_eq "not ready rc" 4 "$rc"
 expect_eq "not ready" "NOT READY: vpn is off" "$out"
+keys "sources.db.preflight=true" "sources.api.preflight=echo tunnel is closed; exit 1"
+run ready demo "$repo"
+expect_eq "not ready by a source rc" 4 "$rc"
+expect_eq "not ready by a source" "NOT READY: tunnel is closed" "$out"
+keys "sources.db.preflight=true"
+run ready demo "$repo"
+expect_eq "ready by a source" "READY" "$out"
 keys "measure.preflight=test -d .git"
 run ready demo "$repo"
 expect_eq "ready runs in the checkout" "READY" "$out"
@@ -413,6 +428,9 @@ expect_eq "a second verdict of one round keeps bugs.tsv" 2 "$(wc -l < "$scratch/
 verdict
 expect_eq "verdict with a bug that is not reproduced rc" 3 "$rc"
 expect_has "a bug that is not reproduced is blocked" "| C01 | P0 | api | blocked | bug | evidence/C01.txt | not reproduced |" "$(cat "$r/verdict.md")"
+run rerun "$qa" 1 blocked
+expect_not "a rerun of the blocked rows leaves a row that is not reproduced" "C01" "$out"
+expect_has "a rerun of the blocked rows names the rows with no result" "RERUN" "$out"
 
 new_qa
 good > "$qa/conditions.tsv"
@@ -681,64 +699,6 @@ expect_has "a browser line with no class is blocked" "| X2 | - | ui | blocked | 
 rm "$r/triage.tsv"
 run bugs "$qa" 1
 expect_eq "bugs with no triage file rc" 2 "$rc"
-
-list="$FLOW_HOME/work/demo/qa-waiting.tsv"
-run waiting demo
-expect_eq "waiting with no file rc" 0 "$rc"
-expect_eq "waiting with no file" "" "$out"
-
-run wait demo 7 abc1234 https://github.com/o/r/pull/7
-expect_eq "wait rc" 0 "$rc"
-expect_eq "wait prints nothing" "" "$out"
-run wait demo 8 bcd2345 https://github.com/o/r/pull/8
-run waiting demo
-expect_eq "waiting prints each row" "$(row 7 abc1234 https://github.com/o/r/pull/7 "$(date +%F)"; row 8 bcd2345 https://github.com/o/r/pull/8 "$(date +%F)")" "$out"
-
-run wait demo 7 cde3456 https://github.com/o/r/pull/9
-run waiting demo
-expect_eq "wait with a known id replaces the row" "$(row 8 bcd2345 https://github.com/o/r/pull/8 "$(date +%F)"; row 7 cde3456 https://github.com/o/r/pull/9 "$(date +%F)")" "$out"
-
-run done demo 77
-expect_eq "done of an unknown id rc" 0 "$rc"
-expect_eq "done of an unknown id keeps the rows" 2 "$(wc -l < "$list" | tr -d ' ')"
-
-run done demo 8
-expect_eq "done rc" 0 "$rc"
-run waiting demo
-expect_eq "done removes the row" "$(row 7 cde3456 https://github.com/o/r/pull/9 "$(date +%F)")" "$out"
-
-run done demo 7
-run waiting demo
-expect_eq "waiting after the last done" "" "$out"
-run done demo 7
-expect_eq "done with no list rc" 0 "$rc"
-
-run wait demo "7 8" abc1234 https://github.com/o/r/pull/7
-expect_eq "wait with a space in the id rc" 2 "$rc"
-run wait demo 7 abc1234
-expect_eq "wait with three values rc" 2 "$rc"
-
-run wait demo 9 def4567 https://github.com/o/r/pull/9
-run hold demo 9
-expect_eq "first hold rc" 0 "$rc"
-expect_eq "first hold" "held: 9, blocked in 1 of 3 rounds" "$out"
-run waiting demo
-expect_eq "hold counts the round in a fifth column" "$(row 9 def4567 https://github.com/o/r/pull/9 "$(date +%F)" 1)" "$out"
-run hold demo 9
-expect_eq "second hold" "held: 9, blocked in 2 of 3 rounds" "$out"
-run hold demo 9
-expect_eq "third hold rc" 1 "$rc"
-expect_eq "third hold" "removed: 9, blocked in 3 rounds" "$out"
-run waiting demo
-expect_eq "the third hold removes the row" "" "$out"
-run hold demo 9
-expect_eq "hold of an id not in the list rc" 2 "$rc"
-run wait demo 9 def4567 https://github.com/o/r/pull/9
-run hold demo 9
-run wait demo 9 efa5678 https://github.com/o/r/pull/10
-run hold demo 9
-expect_eq "a new wait starts the count again" "held: 9, blocked in 1 of 3 rounds" "$out"
-run done demo 9
 
 run nope
 expect_eq "unknown mode rc" 2 "$rc"

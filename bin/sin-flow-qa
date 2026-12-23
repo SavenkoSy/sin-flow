@@ -124,8 +124,13 @@ cmd_live() {
 }
 
 cmd_ready() {
-  local key=$1 checkout=${2:-$PWD} cmd out
+  local key=$1 checkout=${2:-$PWD} cmd out name
   cmd=$(field "$key" measure.preflight)
+  if [ -z "$cmd" ]; then
+    for name in $(sin-flow-profile "$key" fields 2>/dev/null | sed -n 's/^\(sources\.[A-Za-z0-9_-]*\.preflight\):.*/\1/p' | sort -u); do
+      cmd="${cmd:+$cmd && }($(field "$key" "$name"))"
+    done
+  fi
   if [ -z "$cmd" ]; then echo "READY: no measure.preflight in the profile"; return 0; fi
   if out=$(cd "$checkout" && bash -c "$cmd" 2>&1); then echo "READY"; return 0; fi
   echo "NOT READY: $(tail -1 <<<"${out:-the command $cmd failed}")"
@@ -249,7 +254,7 @@ cmd_conditions() {
   local file="$1/conditions.tsv" out
   [ -f "$file" ] || { echo "CONDITIONS no conditions.tsv"; return 1; }
   out=$(awk -F'\t' -v header="$CONDITIONS_HEADER" -v old="$CONDITIONS_OLD" -v zero_ok="${2:-0}" -v old_ok="${3:-0}" \
-    -v scope="$1/scope.md" -v decisions="$1/decisions.md" -v map="${4:-}" '
+    -v scope="$1/scope.md" -v decisions="$1/decisions.md" -v why="$1/no-conditions.txt" -v map="${4:-}" '
     function problem(text) { print "CONDITIONS " text; failed = 1 }
     function flat(s) { gsub(/[[:space:]]+/, " ", s); sub(/^ /, "", s); sub(/ $/, "", s); return s }
     function quoted(id, oracle, quote,    words, word) {
@@ -291,7 +296,10 @@ cmd_conditions() {
       if ($12 == "yes") run++
     }
     END {
-      if (!rows && !failed && !zero_ok) { print "CONDITIONS none: no row in conditions.tsv"; exit 5 }
+      if (!rows && !failed && !zero_ok) {
+        if ((getline line < why) > 0 && flat(line) != "") { print "CONDITIONS none: " flat(line); exit 5 }
+        print "CONDITIONS no row in conditions.tsv, and no reason in no-conditions.txt"; exit 1
+      }
       if (!run && !zero_ok) problem("zero rows with run yes")
       if (run >= 5 && tier["P0"] * 100 > rows * 40) problem("impact too high: " tier["P0"] " of " rows " rows are P0")
       if (!failed) printf "CONDITIONS ok: P0 %d P1 %d P2 %d\n", tier["P0"], tier["P1"], tier["P2"]
@@ -303,7 +311,7 @@ cmd_conditions() {
 }
 
 verdict_rows() {
-  awk -F'|' 'NF >= 8 { for (i = 2; i <= 8; i++) { gsub(/^ +| +$/, "", $i) } if ($2 ~ /^[A-Z][0-9]+$/) print $2 "\t" $3 "\t" $5 "\t" $7 }' "$1"
+  awk -F'|' 'NF >= 8 { for (i = 2; i <= 8; i++) { gsub(/^ +| +$/, "", $i) } if ($2 ~ /^[A-Z][0-9]+$/) print $2 "\t" $3 "\t" $5 "\t" $7 "\t" $8 }' "$1"
 }
 
 cmd_rerun() {
@@ -320,7 +328,7 @@ cmd_rerun() {
   files="$qa/r$round/files.txt"
   { [ -f "$files" ] && [ "$only" != blocked ]; } || files=/dev/null
   verdict_rows "$last" | awk -F'\t' -v only="$only" '
-    part == 1 { if (only == "blocked" ? $3 != "blocked" : $3 == "pass" || $3 == "ruled") settled[$1] = 1; next }
+    part == 1 { if (only == "blocked" ? $3 != "blocked" || $5 == "not reproduced" : $3 == "pass" || $3 == "ruled") settled[$1] = 1; next }
     part == 2 { if ($0 != "") touched["diff:" $0] = 1; next }
     FNR > 1 && $12 == "yes" && (!($1 in settled) || $3 in touched) {
       surface = $4 == "ui" ? "ui" : "api"

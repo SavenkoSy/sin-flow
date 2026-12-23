@@ -187,7 +187,7 @@ if [ "$tool" = Bash ]; then
         [[ $cmd =~ ^git(\ -C\ [^\ ]+)?\ stash\ (list|show)(\ |$) ]] && return 0
         [[ $cmd =~ ^git(\ -C\ [^\ ]+)?\ stash(\ |$) ]] && deny git-roles "$cmd" "$reason"
         if [[ $cmd =~ ^git(\ -C\ [^\ ]+)?\ (reset(\ |$)|checkout\ .*\ --\ ) ]]; then
-          nothing_to_lose "$(git_dir "$cmd")" || deny git-roles "$cmd" "$reason"
+          nothing_to_lose "$(git_dir "$cmd")" "$cmd" || deny git-roles "$cmd" "$reason"
         fi
         ;;
     esac
@@ -195,13 +195,30 @@ if [ "$tool" = Bash ]; then
   }
 
   nothing_to_lose() {
-    local d=$1 g mark
+    local d=$1 cmd=$2 g mark
     is_base "$(git -C "$d" branch --show-current 2>/dev/null)" && return 1
     g=$(git -C "$d" rev-parse --absolute-git-dir 2>/dev/null) || return 1
     for mark in rebase-merge rebase-apply CHERRY_PICK_HEAD MERGE_HEAD; do
       [ ! -e "$g/$mark" ] || return 0
     done
-    [ -z "$(git -C "$d" status --porcelain --untracked-files=no 2>/dev/null)" ]
+    [ -z "$(git -C "$d" status --porcelain --untracked-files=no 2>/dev/null)" ] && keeps_commits "$d" "$cmd"
+  }
+
+  keeps_commits() {
+    local d=$1 args tok target=""
+    [[ $2 =~ ^git(\ -C\ [^\ ]+)?\ reset\ (.*)$ ]] || return 0
+    args=${BASH_REMATCH[2]}
+    [[ " $args " != *" -- "* ]] || return 0
+    for tok in $args; do
+      case "$tok" in
+        -*) ;;
+        *'>'*|*'<'*) break ;;
+        *) target=$(unquote "$tok"); break ;;
+      esac
+    done
+    [ -n "$target" ] || return 0
+    git -C "$d" rev-parse -q --verify "$target^{commit}" >/dev/null 2>&1 || { [ -e "$d/$target" ]; return; }
+    [ -z "$(git -C "$d" rev-list -1 "$target..HEAD" --not --remotes 2>/dev/null)" ]
   }
 
   pathspec_file_paths() {

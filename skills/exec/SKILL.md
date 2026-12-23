@@ -161,8 +161,8 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/exec/reference/after-pr.md` and follow it. Af
 
 Every flow stage that ships a PR ends with this message, and only this one. The user reads it to learn what the
 product does now, not how the run went. Plain words, in the chat language, ≤ 15 non-blank lines. Write it to
-`<workspace>/final-message.md` first: `sin-flow-message <that file>` prints `ok`, else rewrite the words it names and
-run it again. The chat text is that file, unchanged.
+`<workspace>/final-message.md` first: `sin-flow-message <that file>` prints `ok`, or each word that it names is a name
+that the ticket uses. Else rewrite those words and run it again. The chat text is that file, unchanged.
 
 - The ticket or plan id and the PR link.
 - The result: what changed in the product and how it works after the merge (behind a flag: off, then on). A step the

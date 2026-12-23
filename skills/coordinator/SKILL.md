@@ -62,7 +62,7 @@ On each wake:
 
 1. Run `orca orchestration check` as a direct Bash call.
 2. Run `sin-flow-front inbox <front>`.
-3. Run `sin-flow-front status <front> --changed`. It prints the rows that changed since the last wake, or `no change`.
+3. Run `sin-flow-front status <front> --changed`. It prints the rows that changed since the last wake, or `no change`. The first call of a session prints each row.
 4. Handle each row with the steps below. Open each unit that can start now. With `no change`, an empty inbox and no news on a PR, write one line to the owner and repeat no question.
 5. If the end of your background `sleep 1200` caused this wake, start one new background Bash `sleep 1200`. If Orca mail caused this wake, the timer still runs, so start no timer. If section 1 sent you to these steps (a successor or a restart), no timer runs in this session, so start one background Bash `sleep 1200`. One timer runs at all times. End the turn again.
 
@@ -93,9 +93,10 @@ For each `next` row, take its six values: stage, target, extra, level, cwd and n
 The exec worker runs `sin-flow-automerge` as today. A PR that needs the word of the owner is merged from this session, because his word is in this chat. A word that goes to a worker by mail is refused there.
 
 1. The checks of the PR are green → ask one question that names the PR, its title and its base. For a production base, say that the merge releases to production.
-2. The owner says yes → make this the next call, alone: `gh pr merge <number> -R <owner/repo> --<method> --match-head-commit <sha>`. The method is the `merge` option (`sin-flow-profile user merge`), and the sha is the head that you showed him. His word holds for that PR at that head. A new commit needs a new word.
-3. Send `merged <sha>` to the worker with `orca orchestration send --to dispatch:<dispatch>`. It does its steps after the merge and reports `done`.
-4. The call is refused → give the owner the same command one time, as a line that starts with `! `.
+2. The owner says yes → when `gh pr view <number> -R <owner/repo> --json isDraft` shows a draft, run `gh pr ready <number> -R <owner/repo>` first. Then make this call, alone: `gh pr merge <number> -R <owner/repo> --<method> --match-head-commit <sha>`. The method is the `merge` option (`sin-flow-profile user merge`), and the sha is the head that you showed him. His word holds for that PR at that head. A new commit needs a new word.
+3. After the merge, read the merge commit: `gh pr view <number> -R <owner/repo> --json mergeCommit --jq .mergeCommit.oid`. Run `sin-flow-front set <front> <unit> state live`. The unit then waits for the `done` report of its worker, and no wake handles it as a merge by a person.
+4. Send `merged <merge commit>` to the worker with `orca orchestration send --to dispatch:<dispatch>`. It removes the branch and the worktree, updates the base, does its other steps after the merge and reports `done`. A cloud unit has no such worker: set the state `merged` and do the QA step below.
+5. The call is refused → give the owner the same command one time, as a line that starts with `! `. After the merge, do steps 3 and 4.
 
 The reports:
 
@@ -104,7 +105,7 @@ The reports:
 - A `done` report with no `merged <sha>`, no PR and no `next` row for the unit → set the state `done` and run `sin-flow-front seen`.
 - A unit in the state `pr` → on each wake, run `gh pr view <pr> --json state,mergeCommit,comments,reviews,commits`. A merged PR → set the state `merged`, do the QA step below, and write one line to the owner. An open PR with a review or a comment that is newer than its last commit, and a worker that reported `done` → send that review or comment to the worker with `orca orchestration send --to dispatch:<dispatch>`.
 - The QA step, for a PR that a person merged. The exec worker can stop before it sees the merge, so the coordinator writes the row of the QA check. Run `sin-flow-profile <key> get qa.check`. When it prints `on` or `manual`, run `sin-flow-qa waiting <key>`. When no row holds the PR url and the inbox holds no `next` row of the stage `qa` for the unit, run `sin-flow-qa wait <key> <id> <mergeCommit.oid> <pr>`. The `<id>` is the name of the folder of the plan in the `target` of the unit. With `on`, then do steps 2 to 4 of section 6 with the stage `sin-flow:qa`, the target `<key>`, the extra `<id>` and the level `-`.
-- A `blocked` report that names a reason of `sin-flow-automerge` (`gate`, `review`, `human-path`, `ui`, `state`) → set the state `pr`. Show the owner the PR, the reasons and the paths of `look.tsv`. For the reason `ui`, show the screen paths. On his word, do steps 2 to 4 above.
+- A `blocked` report that names a reason of `sin-flow-automerge` (`gate`, `review`, `human-path`, `ui`, `state`), or that waits for the go-ahead before a merge → set the state `pr`. Show the owner the PR, the reasons and the paths of `look.tsv`. For the reason `ui`, show the screen paths. On his word, do steps 2 to 5 above.
 
 ## 8. Close
 

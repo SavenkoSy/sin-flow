@@ -77,6 +77,16 @@ has_in "the QA step opens the QA stage only for on" "$qa_step" 'With `on`, then 
 before_wait=${qa_step%%sin-flow-qa wait <key>*}
 case "$before_wait" in *'sin-flow-qa waiting <key>'*) ok ;; *) fail "the QA step must read the waiting list before it writes a row" ;; esac
 
+has_in "a draft PR is made ready before the merge" "$merge_rules" 'run `gh pr ready <number> -R <owner/repo>` first'
+has_in "the merge commit is read after the merge" "$merge_rules" '`gh pr view <number> -R <owner/repo> --json mergeCommit --jq .mergeCommit.oid`'
+has_in "the unit of an own merge stays live" "$merge_rules" '`sin-flow-front set <front> <unit> state live`'
+has_in "the worker gets the merge commit" "$merge_rules" 'Send `merged <merge commit>` to the worker'
+has_in "a go-ahead block sets the state pr" "$merge_rules" 'or that waits for the go-ahead before a merge → set the state `pr`'
+has "$worker" 'sends `merged <merge commit>` as mail'
+has "$worker" '`merge.sh` only removes the branch and the worktree and updates the base'
+has "$worker" 'sin-flow-front report blocked "go-ahead to merge <PR url>"'
+grep -qF 'go-ahead before the merge. See' "$worker" && fail "worker.md still lists the go-ahead as an ask" || ok
+
 team_loop="$root/skills/exec/reference/team-loop.md"
 has "$team_loop" 'a `WAKE merged` takes this same path'
 has "$team_loop" 'the `qa.check: manual` line of `reference/after-pr.md` § Solo step 4'

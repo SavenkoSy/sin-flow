@@ -16,7 +16,8 @@ Read the rows of `r<k>/triage.tsv` with this bug id, their rows of `conditions.t
 
 Start from the claim that the bug is false. Reproduce it with a fresh request or a fresh page. Follow the same
 limits as the executors: read through the measurement route of the profile, write only through the API of the app
-on the test account, restore each value.
+on the test account, restore each value. The line that `sin-flow-profile <key> get qa.fixtures` prints names each
+other write that may build an input.
 
 Check four exits before a `yes`:
 
