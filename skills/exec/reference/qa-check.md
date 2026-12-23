@@ -44,27 +44,33 @@ profile key and the paths that its step names.
 ## Order
 
 1. **Live.** `mkdir -p QA`, then `sin-flow-qa live <key> <sha> CHECKOUT > QA/live.txt`. Exit 4 → ledger `QA r<k>: not deployed`, one
-   line to the user with the `NOT DEPLOYED` reason, stop. No test runs.
+   line to the user with the `NOT DEPLOYED` reason, stop. No test runs. After a `LIVE` line, run
+   `sin-flow-qa ready <key> CHECKOUT`. `NOT READY` → give the user its line at once (a VPN, a sign-in), and go on
+   with steps 2 and 3, which need no test environment.
 2. **Scope, round 1 only.** Save three files. `QA/ticket.md` is the text of the unit in the header `ticket:`, read
    from the tracker as text (a GitHub issue → `sin-flow-gh issue view <n> --json title,body --jq '.title + "\n\n" + .body'`), and from nothing else.
    When it holds no criterion for this PR (a parent feature), append the `What` lines of the PR body. With
-   `ticket: none` it is the request that the header `source:` lines name, word for word. `QA/diff.patch` is
-   `sin-flow-gh pr diff <the PR: url of the ledger>`. `QA/files.txt` is the same command with `--name-only`. Dispatch
+   `ticket: none` it is the request that the header `source:` lines name, word for word.
+   `sin-flow-qa diff QA <sha> <the PR: url of the ledger> CHECKOUT` writes `QA/diff.patch` and `QA/files.txt`. Then
+   run `sin-flow-qa surface QA`. Exit 5 → **nothing to check**: the PR changes only tests, docs or CI. Ledger
+   `QA r<k>: nothing to check, <the line>`, one line to the user, and the item ends with no agent. Exit 0 → dispatch
    `qa-scope` with `CHECKOUT`, `PROFILE` and `MAP`. Run `sin-flow-qa scope QA`. A `SCOPE` problem line → one more
    dispatch with the lines. Run `sin-flow-qa size QA <key>` and ledger its line.
 3. **Conditions, round 1 only.** Copy each `## Decisions` section of the plan, verbatim, to `QA/decisions.md`.
    Dispatch `qa-designer` with `MAP`, `QA/decisions.md` and the path of `qa-risk.md`: a locked decision wins over
-   the ticket text. Run
+   the ticket text. A row that rests on a decision has the oracle `ruling`, and its `quote` comes from that file. Run
    `sin-flow-qa conditions QA`, with the `MAP` path as the second value when `MAP` exists. The script compares the
-   `quote` of each row with its oracle. A failure → one more dispatch with the script lines. A second failure →
-   ledger the lines, tell the user, stop.
-4. **Run.** `mkdir -p QA/r<k>`. Dispatch `qa-executor-api` and `qa-executor-ui` in one message, each only when its
-   surface has a row with `run` `yes`. The API server is `qa.api_server`, then `ui.after_merge`, then `ui.server`.
+   `quote` of each row with its oracle. Exit 5 is a file with no row and a reason in `QA/no-conditions.txt` →
+   **nothing to check**, as in step 2, with the reason of that line. A failure → one more dispatch with the script
+   lines. A second failure → ledger the lines, tell the user, stop. A file with no row and no reason is a failure.
+4. **Run.** `mkdir -p QA/r<k>`. A row with `run` `yes` and the surface `api` or `db` → run `sin-flow-qa ready <key>
+   CHECKOUT` again. Exit 4 → ledger `QA r<k>: not ready`, one line to the user with its reason, stop. Dispatch
+   `qa-executor-api` and `qa-executor-ui` in one message, each only when its surface has a row with `run` `yes`. The API server is `qa.api_server`, then `ui.after_merge`, then `ui.server`.
    The UI server is `ui.after_merge`, then `ui.server`. The UI dispatch carries the path of `visual-check.md` and the
    values of `ui.env_file`, `ui.signin`, `ui.signin_ready`, `ui.roles`, `ui.console_allow` and `qa.http_allow` that
    the profile has.
-   Round 2 and round 3 run only a part of the rows. Save `sin-flow-gh pr diff <the PR: url of the ledger> --name-only` as
-   `QA/r<k>/files.txt`, then run `sin-flow-qa rerun QA <k>`. Each `RERUN` line names a surface and the row ids of
+   Round 2 and round 3 run only a part of the rows. Run `sin-flow-qa diff QA/r<k> <sha> <the PR: url of the ledger>
+   CHECKOUT`, then `sin-flow-qa rerun QA <k>`. Each `RERUN` line names a surface and the row ids of
    its dispatch: the rows that did not pass, and the rows whose `source` the fix changed. A surface with no line
    gets no dispatch. The verdict keeps each `pass` and each `ruled` row of the round before.
 5. **Failures.** A `fail` row in a results file → dispatch `qa-triage` with `PROFILE`. Then run
@@ -77,11 +83,10 @@ profile key and the paths that its step names.
    `sin-flow-qa conditions QA`. Run steps 4 to 6 a second time with the new row ids in each dispatch. Each agent
    adds its rows to the files of the round. The steps below act on the last verdict.
 8. **Map.** `MAP` exists → dispatch `qa-scope` with `mode: close`, `MAP` and `CHECKOUT`.
-9. **PASS** (exit 0) → one line to the user, with each `ruled` row. **PARTIAL** (exit 3) → first, when a missing
-   input blocks rows (an account, a record, a state on the test environment) or the network was down (each call to
-   several hosts failed), dispatch each executor one time
-   with the ids of all its blocked rows. The ask is to find each input through the profile's sources and run the
-   rows. Then do steps 5 and 6 again, one time. Then one line with each reason still blocked and each `GUARD` line
+9. **PASS** (exit 0) → one line to the user, with each `ruled` row. **PARTIAL** (exit 3) → first, when the
+   network was down (each call to several hosts failed), or a blocked row with no result has a note that names no
+   search for its input (a `not reproduced` row has a result and stays as it is), run `sin-flow-qa rerun QA <k> blocked` and dispatch the executor of each `RERUN` line one time with its
+   ids. Then do steps 5 and 6 again, one time. Then one line with each reason still blocked and each `GUARD` line
    of `QA/r<k>/verdict.md`. A `noted` row is a browser line that is not a bug. It does not make a round PARTIAL.
 10. **FAIL** (exit 1) in round 1 or 2 → a fix PR at once. Write no comment and no `Reopened` status. Write the plan
     `~/.claude/sin-flow/work/<key>/<ROOT>-qa<k>/plan.md` as `skills/ingest/reference/exits.md` § Exit `hotfix` says:
@@ -92,7 +97,7 @@ profile key and the paths that its step names.
     `tracker.write.status: on`, move the ticket to `In progress` as `exits.md` § Board status says. Then one line
     to the user with the bugs and each `GUARD` line.
 11. **FAIL in round 3** → no third fix. Ledger `QA: stopped after two fix rounds`. Tell the user which bugs stay
-    open, with each `bugs/B<n>.md` path and each `GUARD` line.
+    open, and each `GUARD` line.
 
 A `GUARD` line means that a fix round made a condition weaker. It is a finding, and the user gets it in each case.
 
@@ -101,10 +106,13 @@ A `GUARD` line means that a fix round made a condition weaker. It is a finding, 
 These rules apply to each line that § Order gives the user, in exec and in the QA session.
 
 - Write in the chat language and in plain words. The user did not read the conditions file.
-- The first line is `<id> · <PR url>`. The second line is the result in one sentence: no bug, the number of bugs,
-  or the number of conditions that did not run.
-- Each bug and each condition that did not run gets one line. The line says what a user of the product does, and
-  what the check found or why the condition did not run.
+- The first line is `<id> · <PR url>`. The second line says what the PR changes for a user of the product, and
+  the result: no bug, the number of bugs, or the number of conditions that did not run. A reader who did not open
+  the PR understands it.
+- Each bug gets one line: what a user of the product does, and what the check found. Conditions that did not run for
+  one reason share one line: how many, what they cover, and the reason.
+- A condition with the note `not reproduced` ran: it failed one time, and the second check did not see the failure.
+  Say that, and do not count it with the conditions that did not run.
 - Name each item by what a user of the product sees. Keep the condition id, the bug id, the tier count, the word `GUARD` and the `file:line` in the files. The first line of the
   verdict goes to the ledger only.
 - A `GUARD` line becomes one sentence: a fix made this condition weaker. Name the condition in plain words.

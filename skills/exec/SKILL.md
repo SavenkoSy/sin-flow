@@ -54,8 +54,7 @@ switching it breaks the prompt cache. An omitted model inherits this session's.
 | Rebase onto a moved base | `sin-flow:implementer` | `rebase` | none |
 | Hand-off of this session | `sin-flow-handoff --level` | `exec` | the highest `builder:` of the plan |
 
-Levels are `cheap`, `mid`, `hard`, `strong`, lowest first; an old plan's `haiku`, `sonnet`, `opus` read as cheap,
-mid, strong. Raise `builder:` or `audit:` with the reason in the ledger: cheap → mid when the brief carries no exact
+Levels are `cheap`, `mid`, `hard`, `strong`, lowest first. Raise `builder:` or `audit:` with the reason in the ledger: cheap → mid when the brief carries no exact
 code, mid → hard when the diff hits the plan's forcing list. Keep each value at its plan level or above, and raise one only for one of these two reasons.
 A row with no value is a plan defect: treat it as mid / run and ledger it.
 No subagent has a turn cap: keep briefs small and split a unit rather than trust an implementer to
@@ -66,6 +65,7 @@ stop.
 - Bash here is bookkeeping: `ls`, `git status`, `git diff --stat`, `git diff` into a file (`git add -N` first for new
   files), writing a brief, a ledger append, the issue diff. A test run, a build, a log tail and a grep over app
   code go to `sin-flow:shipper` or an implementer.
+- With the option `exec_edit_lines` above 0, make a fix of that many lines or fewer yourself with `Edit`. The gate, the commit by `sin-flow:shipper` and the review of the fix diff stay the same.
 - Output whose size you cannot predict goes to a file you `grep -c`.
 - A return block is your artifact. Work from the block alone.
 
@@ -102,7 +102,8 @@ stop.
    keep each detail as confirmed, and take the approval as final. An implementer reaching for a sensitive path the plan
    never listed: halt that unit, ledger it, report it.
 6. **`global-constraints.md`** once: the plan's binding rules, the repo `CLAUDE.md` rules a reviewer fails someone on,
-   the profile's `## Never` and `## Run`, verbatim. **`review-preamble.md`** once: read-only work, a check of each
+   the profile's `## Never` and `## Run`, verbatim, and each rule of the profile's `review-team.md` whose path globs match
+   a file of the plan. **`review-preamble.md`** once: read-only work, a check of each
    report against the code, the output format. Every dispatch points at both.
 7. **Conflict scan → waves.** One row per pair of units sharing a file or an interface (producer vs consumer, your
    ruling); one row per unit (does its text agree with itself). Shared by default: schema dumps, route tables, locale
@@ -160,8 +161,8 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/exec/reference/after-pr.md` and follow it. Af
 
 Every flow stage that ships a PR ends with this message, and only this one. The user reads it to learn what the
 product does now, not how the run went. Plain words, in the chat language, ≤ 15 non-blank lines. Write it to
-`<workspace>/final-message.md` first: `grep -cv '^[[:space:]]*$'` on it prints 15 or less, else cut it and count
-again. The chat text is that file, unchanged.
+`<workspace>/final-message.md` first: `sin-flow-message <that file>` prints `ok`, or each word that it names is a name
+that the ticket uses. Else rewrite those words and run it again. The chat text is that file, unchanged.
 
 - The ticket or plan id and the PR link.
 - The result: what changed in the product and how it works after the merge (behind a flag: off, then on). A step the

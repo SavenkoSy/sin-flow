@@ -104,7 +104,7 @@ Whatever the depth, each changed surface gets all of these:
   `FLOW_UI_EMAIL_LABEL` and `FLOW_UI_PASSWORD_LABEL` (defaults `Email` and `Password`) only when the measure doc names
   other labels. Then `node check.js`.
   (`FLOW_UI_SERVER_CHROMIUM` when the profile's `## Run` names a separate host for Chromium; `FLOW_UI_LOCALE` when it
-  names a locale). `ui.screenshots` absent → `~/.claude/sin-flow/work/<key>/<id>/screens`. `playwright` is installed next to the harness (no `node_modules/` in `reference/playwright/` → `npm ci` there first),
+  names a locale). `ui.screenshots` absent → `~/.claude/sin-flow/work/<key>/<id>/screens`. `playwright` is installed next to the harness (`npm ls playwright` in `reference/playwright/` exits non-zero → `npm ci` there first),
   the browsers in the Playwright browser cache; a launch that says a browser is missing → `npx playwright install
   chromium webkit` inside `reference/playwright/`.
 - The harness runs every check on Chromium and WebKit, on the device viewport. Navigation waits for

@@ -14,12 +14,25 @@ commit_json() {
 }
 
 later_commits() {
-  gh api -X GET "repos/$slug/commits" -f path="$1" -f sha="$2" -f since="$merged" -f until="$close_at" -f per_page=100 2>/dev/null </dev/null
+  local out try
+  for try in 1 2 3; do
+    out=$(gh api -X GET "repos/$slug/commits" -f path="$1" -f sha="$2" -f since="$merged" -f until="$close_at" -f per_page=100 2>/dev/null </dev/null)
+    jq -e . >/dev/null 2>&1 <<<"$out" && break
+  done
+  printf '%s\n' "$out"
+}
+
+tickets_of() { grep -oiE '(gh-|#|\[)[0-9]+|(^|[^0-9.-])[0-9]{1,3}-[0-9]{1,3}' <<<"$1" | grep -oE '[0-9]+(-[0-9]+)?' | sort -u; }
+
+same_ticket() {
+  local subject
+  subject=$(commit_json "$1" | jq -r '.commit.message // "" | split("\n")[0]' 2>/dev/null)
+  [ -n "$(comm -12 <(tickets_of "$title #$number") <(tickets_of "$subject"))" ]
 }
 
 one_pr() {
-  local pr=$1 repo=$2 view state base close_s branch path sha parent fixes qa w
-  view=$(gh pr view "$pr" --json state,mergedAt,mergeCommit,commits,files,baseRefName 2>/dev/null </dev/null) || return 0
+  local pr=$1 repo=$2 view state base close_s branch path sha parent fixes qa w title number=${1##*/} corrected=no
+  view=$(gh pr view "$pr" --json state,title,mergedAt,mergeCommit,commits,files,baseRefName 2>/dev/null </dev/null) || return 0
   IFS=$'\t' read -r state merged base close_s close_at < <(jq -r --argjson d "$days" '
     ((.mergedAt // "1970-01-01T00:00:00Z" | fromdateiso8601) + $d * 86400) as $end
     | [.state, (.mergedAt // "-"), .baseRefName, $end, ($end | todateiso8601)] | @tsv' <<<"$view")
@@ -60,15 +73,23 @@ one_pr() {
         FILENAME == ARGV[1] { own[$1] = 1; next }
         FILENAME == ARGV[2] { if ($3 in own) { n++; lo[n] = $1 + 0; hi[n] = $2 + 0 } next }
         { for (i = 1; i <= n; i++) if ($1 + 0 >= lo[i] && $1 + 0 <= hi[i]) hit = 1 }
-        END { exit !hit }' "$w/own" "$w/blame" "$w/removed" && printf '%.8s\n' "$sha" >> "$w/fix"
+        END { exit !hit }' "$w/own" "$w/blame" "$w/removed" && printf '%s\n' "$sha" >> "$w/fix"
     done < "$w/later"
   done < "$w/files"
-  fixes=$(sort -u "$w/fix" | paste -sd, -)
+  title=$(jq -r '.title // ""' <<<"$view")
+  : > "$w/same"
+  while IFS= read -r sha; do
+    same_ticket "$sha" && printf '%.8s\n' "$sha" >> "$w/same"
+  done < <(sort -u "$w/fix")
+  fixes=$(sort -u "$w/same" | paste -sd, -)
+  if [ -n "$fixes" ]; then corrected=yes
+  elif [ -s "$w/fix" ]; then corrected=touched; fixes=$(cut -c1-8 "$w/fix" | sort -u | paste -sd, -)
+  fi
   qa=no
   [ -f "$home/qa.tsv" ] && qa=$(awk -F'\t' -v pr="$pr" -v key="$repo" -v n="${pr##*/}" '
-    ($4 == pr || ($2 == key && ($4 == n || $4 == "#" n))) && $6 == 1 && $7 == "FAIL" { found = 1 }
+    ($4 == pr || ($2 == key && ($4 == n || $4 == "#" n))) && $7 == "FAIL" { found = 1 }
     END { print (found ? "yes" : "no") }' "$home/qa.tsv")
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$pr" "$repo" "$merged" "$days" "$([ -n "$fixes" ] && echo yes || echo no)" "${fixes:--}" "$qa"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$pr" "$repo" "$merged" "$days" "$corrected" "${fixes:--}" "$qa"
 }
 
 if [ "${1:-}" = --one ]; then

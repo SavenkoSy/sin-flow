@@ -60,7 +60,7 @@ The check cites the steps of this file by number. Keep the numbers.
 
    Then ask `context_guard` once, as its own question: "a plan, exec, ingest, sync, review or
    learning session hands its work to a fresh session when its context reaches N % of the 1M window — keep 40?" →
-   set `context_guard: <N>`. Then ask `limit_guard` once, as its own question: "When a usage limit stops a session,
+   set `context_guard: <N>`. The answer "no hand-off" → `context_guard: 0`, and Claude Code compacts the session in its tab. Then ask `limit_guard` once, as its own question: "When a usage limit stops a session,
    Claude Code waits and continues the task after the reset. sin-flow can also warn a flow session before the stop, so it
    writes its ledger first. That needs a small status line wrapper in your settings. Keep the built-in only (default), or
    add the sin-flow guard?"

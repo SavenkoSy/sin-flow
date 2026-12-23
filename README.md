@@ -193,7 +193,9 @@ the ticket) and `tracker.adapter` (the board), take a path. `examples/` holds on
 
 ### Guards
 
-The `context_guard` option (default 40) is the percent of the 1M-token context window at which a stage hands off to a fresh session; setup never stops on it.
+The `context_guard` option (default 40) is the percent of the 1M-token context window at which a stage hands off to a fresh session; setup never stops on it. With `0` there is no guard: each session stays in its tab, Claude Code compacts it at the size of `autoCompactWindow` in `settings.json`, and a hook tells the stage to read its files again.
+
+The `exec_edit_lines` option (default 0) is the number of lines that the exec session may change itself with one `Edit`. A larger change goes to an implementer.
 
 The `limit_guard` option picks what a session does near a usage limit. `off` (the setup choice when you keep the built-in) leaves it to Claude Code, which waits and continues after the reset. `on` (the plugin default) adds the sin-flow LIMIT GUARD. Setup asks before it puts a small status line wrapper in your settings, and your own status line keeps working.
 

@@ -8,7 +8,9 @@ Read by `skills/exec/SKILL.md` at `reference/after-pr.md` § Solo step 3, after 
 1. **A plan with `after:`** → skip the script. Its PR is a draft on another branch. Wait for the user.
 2. **The review names the head.** A fix commit followed the last review package → run steps 3 to 5 of
    `reference/final-review.md` once more on the fix commits, with `--depth quick`, into `<workspace>/final-review-<n>`. The new
-   package then names the head. No fix commit after the last package → skip this step.
+   package then names the head. No fix commit after the last package → skip this step. From the third package of the
+   workspace on, a package whose rows are all `low` ends the review: ledger each row as `final-review open: K<n> — <claim>`,
+   fix none of them, and go to step 3. The script accepts that package.
 3. **Wait for the checks.** Run the script only after the `sin-flow-gh pr checks <PR> --watch` call of `reference/after-pr.md` § Solo ended. A red
    check goes through its fix round first, and then step 2 applies.
 4. **Run the script** in the checkout: `sin-flow-automerge <PR url> <workspace>`. Add `--ui-surface` when a plan unit

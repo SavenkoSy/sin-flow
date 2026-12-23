@@ -101,7 +101,23 @@ out=$(STUB_WHOAMI="coordinator front-a /fronts/front-a" hook resume | jq -r '.ho
 case "$out" in *"sin-flow-front inbox"*) ;; *) fail "case 8: got [$out]" ;; esac
 ok
 
+precompact() {
+  jq -cn '{session_id: "s1", hook_event_name: "PreCompact", trigger: "auto"}' \
+    | HOME="$home" CLAUDE_PLUGIN_ROOT="$plugin" bash "$plugin/hooks/scripts/front-replay.sh"
+}
+
+out=$(STUB_WHOAMI="coordinator front-a /fronts/front-a" precompact)
+case "$out" in *"coordinates the front front-a"*"/fronts/front-a/front.md"*) ;; *) fail "case 8b: got [$out]" ;; esac
+ok
+
+out=$(STUB_WHOAMI="worker front-a u1 plan /fronts/front-a" precompact)
+[ -z "$out" ] || fail "case 8c: a worker prints [$out]"
+ok
+
 jq -e '.hooks.SessionStart | map(select(has("matcher") | not)) | .[0].hooks | map(.command) | any(contains("front-replay.sh"))' "$root/hooks/hooks.json" >/dev/null || fail "case 9: manifest"
+ok
+
+jq -e '.hooks.PreCompact | .[0].hooks | map(.command) | any(contains("front-replay.sh"))' "$root/hooks/hooks.json" >/dev/null || fail "case 10: manifest"
 ok
 
 echo "ok: $cases cases"

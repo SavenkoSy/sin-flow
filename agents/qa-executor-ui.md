@@ -27,7 +27,8 @@ Read § How of `visual-check.md`: the harness, the variable table and the roles.
 - Run `node check.js` in `r<k>/` one time.
 - Each `FAULT` line at the end of the output is one browser fault. Give it one row `X<n>` with `status` `fail`
   and the `FAULT` line in `note`. Write no row for a `FAIL` line with no row id.
-- A row that the browser cannot reach is `blocked`, with the reason in `note`.
+- Before a row is `blocked`, look for its input: another account, record or state through the sources of the profile.
+  Still no input → `blocked`. `note` says what is missing and where you looked.
 - Do each action as a user does it. Compare with the `expected` cell only.
 
 Write `r<k>/results-ui.tsv`, tab-separated, with the header `id status evidence note`. `status` is `pass`, `fail` or

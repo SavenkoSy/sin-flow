@@ -73,7 +73,7 @@ for each hit and exits 1 when there is one. Run it on every commit, also when ea
   staged, `STATUS: blocked`, `NOTE: L1 — <path> is agent notes; it lives in ~/.claude/sin-flow/work/`.
 - A hit that is merely present in the tree → leave it unstaged and name it in a `NOTE`.
 - A hit in `git diff --cached` right before the commit → unstage it, `STATUS: blocked`.
-- The globs refuse only a path that `HEAD` does not track. A path that the repo already tracks passes the glob check.
+- A path that `HEAD` tracks passes. A new path that a `plan.md` of this repo names passes the check for a copy of a note.
 
 ## Conventions and the profile keys that override them
 
@@ -151,7 +151,7 @@ for each hit and exits 1 when there is one. Run it on every commit, also when ea
    path before the commit. Without `FILES` → the files the paragraph
    describes; unrelated repo tooling (`.claude/`, `CLAUDE.md`) goes in a separate second commit.
    L1 guard on both passes.
-5. `git commit -F <work_dir>/commit-msg.txt` with the convention subject and the paragraph as the body; upstream mode:
+5. `git commit -F <msg file>`, a new file for each commit (`mktemp <work_dir>/commit-msg.XXXXXX`), with the convention subject and the paragraph as the body; upstream mode:
    the caller's `trailer`, when given, as the last line. Write that file first with a quoted heredoc
    (`cat > <file> <<'EOF'`), and give the `jq` check its path (`jq … < <file>`). Each command takes its input from a file.
 6. Hook failure. `gates.legacy_lint_bypass: true`, `gates.lint_fix` set and a lint block → run each

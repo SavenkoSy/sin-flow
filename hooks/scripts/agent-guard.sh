@@ -184,11 +184,41 @@ if [ "$tool" = Bash ]; then
         ;;
       implementer)
         reason='This command changes the `.git` that other sessions share. Read an old version with `git show <ref>:<path>`. When a tool changed a file that the brief does not list, run `sin-flow-restore <folder above briefs/> <path>`. Then go on with your task.'
-        [[ $cmd =~ ^git(\ -C\ [^\ ]+)?\ (stash|reset)(\ |$) ]] && deny git-roles "$cmd" "$reason"
-        [[ $cmd =~ ^git(\ -C\ [^\ ]+)?\ checkout\ .*\ --\  ]] && deny git-roles "$cmd" "$reason"
+        [[ $cmd =~ ^git(\ -C\ [^\ ]+)?\ stash\ (list|show)(\ |$) ]] && return 0
+        [[ $cmd =~ ^git(\ -C\ [^\ ]+)?\ stash(\ |$) ]] && deny git-roles "$cmd" "$reason"
+        if [[ $cmd =~ ^git(\ -C\ [^\ ]+)?\ (reset(\ |$)|checkout\ .*\ --\ ) ]]; then
+          nothing_to_lose "$(git_dir "$cmd")" "$cmd" || deny git-roles "$cmd" "$reason"
+        fi
         ;;
     esac
     return 0
+  }
+
+  nothing_to_lose() {
+    local d=$1 cmd=$2 g mark
+    is_base "$(git -C "$d" branch --show-current 2>/dev/null)" && return 1
+    g=$(git -C "$d" rev-parse --absolute-git-dir 2>/dev/null) || return 1
+    for mark in rebase-merge rebase-apply CHERRY_PICK_HEAD MERGE_HEAD; do
+      [ ! -e "$g/$mark" ] || return 0
+    done
+    [ -z "$(git -C "$d" status --porcelain --untracked-files=no 2>/dev/null)" ] && keeps_commits "$d" "$cmd"
+  }
+
+  keeps_commits() {
+    local d=$1 args tok target=""
+    [[ $2 =~ ^git(\ -C\ [^\ ]+)?\ reset\ (.*)$ ]] || return 0
+    args=${BASH_REMATCH[2]}
+    [[ " $args " != *" -- "* ]] || return 0
+    for tok in $args; do
+      case "$tok" in
+        -*) ;;
+        *'>'*|*'<'*) break ;;
+        *) target=$(unquote "$tok"); break ;;
+      esac
+    done
+    [ -n "$target" ] || return 0
+    git -C "$d" rev-parse -q --verify "$target^{commit}" >/dev/null 2>&1 || { [ -e "$d/$target" ]; return; }
+    [ -z "$(git -C "$d" rev-list -1 "$target..HEAD" --not --remotes 2>/dev/null)" ]
   }
 
   pathspec_file_paths() {

@@ -84,10 +84,18 @@
     "context_guard": {
       "type": "number",
       "title": "Context guard",
-      "description": "Percent of the 1M-token context window at which a flow stage hands off or stops. CTX_GUARD_THRESHOLD overrides it for one session.",
+      "description": "Percent of the 1M-token context window at which a flow stage hands off or stops. 0: no guard, each session stays in its tab and Claude Code compacts it (autoCompactWindow in settings.json sets when). CTX_GUARD_THRESHOLD overrides it for one session.",
       "default": 40,
-      "min": 1,
+      "min": 0,
       "max": 100
+    },
+    "exec_edit_lines": {
+      "type": "number",
+      "title": "Small edits by exec",
+      "description": "Lines that the exec session may change itself with one Edit of a repo file. A larger change goes to an implementer. 0: an implementer makes each change.",
+      "default": 0,
+      "min": 0,
+      "max": 50
     },
     "memory_floor": {
       "type": "number",

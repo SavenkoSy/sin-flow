@@ -24,7 +24,8 @@ usage() {
 usage: sin-flow-front start <front> [--takeover]
        sin-flow-front add <front> <unit> <key> <id|-> <stage> <cwd> <local|cloud> <after|-> <files|-> [target...]
        sin-flow-front open|adopt|set|seen|log|answer|steer|close|successor|codex|take <front> ...
-       sin-flow-front status [<front>] [--counts]
+       sin-flow-front status [<front>] [--counts | --changed]
+       sin-flow-front account <front> [<name>|-]
        sin-flow-front inbox <front>
        sin-flow-front whois <key> <id>
        sin-flow-front whoami
@@ -90,6 +91,34 @@ trap 'exit 143' TERM INT HUP
 
 need_front() { valid "$1"; [ -d "$fronts/$1" ] || die 1 "no front $1"; }
 need_unit() { [ -n "$(tget "$1" units.tsv "$2" unit)" ] || die 1 "no unit $2 in the front $1"; }
+account_home() {
+  local dir=${1%/} want home f hit=""
+  case "$dir" in "" | default) dir="$HOME/.claude" ;; esac
+  case "$(basename "$dir")" in .claude | .claude-*) printf '%s' "$dir"; return 0 ;; esac
+  want=$(jq -r '.oauthAccount.emailAddress // empty' "$dir/.claude.json" 2>/dev/null || true)
+  if [ -n "$want" ]; then
+    for home in "$HOME/.claude" "$HOME"/.claude-*; do
+      [ -d "$home" ] || continue
+      if [ "$home" = "$HOME/.claude" ]; then f="$HOME/.claude.json"; else f="$home/.claude.json"; fi
+      [ "$(jq -r '.oauthAccount.emailAddress // empty' "$f" 2>/dev/null || true)" = "$want" ] || continue
+      if [ "$home" = "$HOME/.claude" ] || [ -L "$home/projects" ]; then hit=$home; break; fi
+      [ -n "$hit" ] || hit=$home
+    done
+    [ -z "$hit" ] || { printf '%s' "$hit"; return 0; }
+  fi
+  printf '%s' "$dir"
+}
+account_name() {
+  local b
+  b=$(basename "$(account_home "$1")")
+  case "$b" in .claude) echo main ;; .claude-*) echo "${b#.claude-}" ;; *) echo "$b" ;; esac
+}
+pin_account() {
+  local pin
+  pin=$(cat "$fronts/$1/account" 2>/dev/null || true)
+  [ -z "$pin" ] || export FLOW_CONFIG_DIR="$pin"
+}
+
 only_coord() {
   local h
   h=$(cut -f2 "$fronts/$1/coordinator" 2>/dev/null || true)
@@ -336,6 +365,7 @@ cmd_open() {
   while IFS= read -r w; do hargs+=("$w"); done < <(words "$extra")
 
   if [ "$place" = cloud ]; then
+    [ ! -f "$d/account" ] || echo "account: $(account_name "$(cat "$d/account")") does not apply to a cloud session"
     out=$(sin-flow-handoff "${hargs[@]}" 2>&1) || rc=$?
     [ "$rc" -eq 0 ] || { printf '%s\n' "$out"; exit 4; }
     printf '%s\n' "$out"
@@ -343,6 +373,7 @@ cmd_open() {
     return 0
   fi
 
+  pin_account "$front"
   out=$(sin-flow-handoff "${hargs[@]}" 2>&1) || rc=$?
   [ "$rc" -ne 5 ] || waits memory
   [ "$rc" -eq 0 ] || { printf '%s\n' "$out"; exit 4; }
@@ -470,7 +501,7 @@ status_front() {
       waits=$n
     fi
     acct=$account
-    [ "$acct" = - ] || acct=$(basename "$acct")
+    [ "$acct" = - ] || acct=$(account_name "$acct")
     row "$unit" "$key" "$stage" "$place" "$acct" "$state" "$pr" "$tab" "$waits"
   done < <(tail -n +2 "$d/units.tsv")
   if [ "$counts" = 1 ]; then
@@ -480,11 +511,24 @@ status_front() {
 }
 
 cmd_status() {
-  local front="" counts=0 a f
+  local front="" counts=0 changed=0 a f body snap
   for a in "$@"; do
-    case "$a" in --counts) counts=1 ;; *) front=$a ;; esac
+    case "$a" in --counts) counts=1 ;; --changed) changed=1 ;; *) front=$a ;; esac
   done
-  if [ -n "$front" ]; then
+  if [ "$changed" = 1 ]; then
+    [ -n "$front" ] || usage
+    need_front "$front"
+    snap="$fronts/$front/.status-${CLAUDE_CODE_SESSION_ID:-${ORCA_TERMINAL_HANDLE:-}}"
+    load_terms
+    body=$(status_front "$front" 0)
+    if [ -f "$snap" ] && [ "$body" = "$(cat "$snap")" ]; then
+      echo "no change since $(date -u -r "$snap" +%H:%M) UTC"
+    else
+      if [ -f "$snap" ]; then awk 'NR == FNR { old[$0]; next } FNR == 1 || !($0 in old)' "$snap" - <<<"$body"; else printf '%s\n' "$body"; fi
+      printf '%s\n' "$body" > "$snap.tmp.$$"
+      mv "$snap.tmp.$$" "$snap"
+    fi
+  elif [ -n "$front" ]; then
     need_front "$front"
     status_front "$front" "$counts"
   else
@@ -571,6 +615,25 @@ cmd_close() {
   echo "closed: $unit"
 }
 
+cmd_account() {
+  [ $# -ge 1 ] && [ $# -le 2 ] || usage
+  local front=$1 name=${2:-} pin
+  need_front "$front"
+  pin="$fronts/$front/account"
+  if [ -n "$name" ]; then
+    only_coord "$front"
+    if [ "$name" = - ]; then
+      rm -f "$pin"
+    else
+      [ "$name" = main ] && name="$HOME/.claude" || name="$HOME/.claude-$name"
+      [ -d "$name" ] || die 1 "no account folder $name"
+      printf '%s\n' "$name" > "$pin"
+    fi
+    add_log "$front" coordinator "account: ${2}"
+  fi
+  if [ -f "$pin" ]; then echo "account: $(account_name "$(cat "$pin")")"; else echo "account: not set, each tab uses the account of the caller"; fi
+}
+
 cmd_successor() {
   [ $# -eq 1 ] || usage
   local front=$1 grid model effort out rc=0
@@ -581,6 +644,7 @@ cmd_successor() {
   local hargs=(--cwd "$PWD" --name "coordinator-$front" --model "$model")
   case "${effort:--}" in - | "") ;; *) hargs+=(--effort "$effort") ;; esac
   hargs+=(--prompt "/sin-flow:coordinator $front continue:")
+  pin_account "$front"
   out=$(sin-flow-handoff "${hargs[@]}" 2>&1) || rc=$?
   printf '%s\n' "$out"
   [ "$rc" -eq 0 ] || exit 4
@@ -718,7 +782,7 @@ esac
 
 case "$cmd" in
   status | whoami) ;;
-  start | add | open | adopt | set | seen | log | inbox | answer | steer | close | successor | codex | take | whois | ask | report | want) gate ;;
+  start | add | open | adopt | set | seen | log | inbox | answer | steer | close | account | successor | codex | take | whois | ask | report | want) gate ;;
   *) usage ;;
 esac
 
@@ -735,6 +799,7 @@ case "$cmd" in
   answer) cmd_answer "$@" ;;
   steer) cmd_steer "$@" ;;
   close) cmd_close "$@" ;;
+  account) cmd_account "$@" ;;
   successor) cmd_successor "$@" ;;
   codex) cmd_codex "$@" ;;
   take) cmd_take "$@" ;;

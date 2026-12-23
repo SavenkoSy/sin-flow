@@ -58,6 +58,7 @@ fi
 configured=$(user_pref context_guard)
 case "$configured" in ''|*[!0-9]*) configured=40 ;; esac
 thr=${CTX_GUARD_THRESHOLD:-$configured}
+[ "$thr" != 0 ] || exit 0
 last_ctx=0
 [ -f "$guard" ] && last_ctx=$(sed -n 1p "$guard")
 last_ctx=${last_ctx:-0}
@@ -66,7 +67,7 @@ case "$used_i" in ''|*[!0-9]*) exit 0 ;; esac
 real_i=$used_i
 used_i=$(( real_i * win / window ))
 [ "$real_i" -lt 80 ] || [ "$used_i" -ge "$thr" ] || used_i=$thr
-[ "$used_i" -ge "$thr" ] || exit 0
+[ "$used_i" -ge "$thr" ] || { rm -f "$guard"; exit 0; }
 level=$(( used_i / 5 * 5 ))
 [ "$level" -gt "$last_ctx" ] || exit 0
 mkdir -p "$dir"

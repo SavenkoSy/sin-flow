@@ -43,10 +43,15 @@ next_stage=$(section 6)
 close_at=$(at "$next_stage" 'sin-flow-front close <front> <unit> --stop')
 set_at=$(at "$next_stage" 'sin-flow-front set <front> <unit> <column> <value>')
 open_at=$(at "$next_stage" 'sin-flow-front open <front> <unit>')
-answer_at=$(at "$next_stage" 'sin-flow-front answer <front> <n> ledger')
-[ -n "$close_at" ] && [ -n "$set_at" ] && [ -n "$open_at" ] && [ -n "$answer_at" ] && ok || fail "section 6 misses the answer, the close, the set or the open"
-[ "$answer_at" -lt "$close_at" ] && [ "$close_at" -lt "$set_at" ] && [ "$set_at" -lt "$open_at" ] && ok || fail "section 6 must answer, close, set planned, then open"
+seen_at=$(at "$next_stage" 'sin-flow-front seen <front> <n>')
+[ -n "$close_at" ] && [ -n "$set_at" ] && [ -n "$open_at" ] && [ -n "$seen_at" ] && ok || fail "section 6 misses the seen, the close, the set or the open"
+[ "$seen_at" -lt "$close_at" ] && [ "$close_at" -lt "$set_at" ] && [ "$set_at" -lt "$open_at" ] && ok || fail "section 6 must mark seen, close, set planned, then open"
 has_in() { case "$2" in *"$3"*) ok ;; *) fail "$1 misses [$3]" ;; esac; }
+case "$next_stage" in *'sin-flow-front answer'*) fail "section 6 answers a tab that ended" ;; *) ok ;; esac
+has "$worker" 'sin-flow-handoff <the arguments of the stage> && sin-flow-front report done "$(cat <file>)"'
+has "$skill" 'gh pr merge <number> -R <owner/repo> --<method> --match-head-commit <sha>'
+has "$skill" 'His word holds for that PR at that head.'
+has "$worker" 'The coordinator merges on the word of the owner'
 has_in "section 6 sets the state last" "$next_stage" 'Set the state last.'
 
 loop=$(section 4)
@@ -72,6 +77,16 @@ has_in "the QA step opens the QA stage only for on" "$qa_step" 'With `on`, then 
 before_wait=${qa_step%%sin-flow-qa wait <key>*}
 case "$before_wait" in *'sin-flow-qa waiting <key>'*) ok ;; *) fail "the QA step must read the waiting list before it writes a row" ;; esac
 
+has_in "a draft PR is made ready before the merge" "$merge_rules" 'run `gh pr ready <number> -R <owner/repo>` first'
+has_in "the merge commit is read after the merge" "$merge_rules" '`gh pr view <number> -R <owner/repo> --json mergeCommit --jq .mergeCommit.oid`'
+has_in "the unit of an own merge stays live" "$merge_rules" '`sin-flow-front set <front> <unit> state live`'
+has_in "the worker gets the merge commit" "$merge_rules" 'Send `merged <merge commit>` to the worker'
+has_in "a go-ahead block sets the state pr" "$merge_rules" 'or that waits for the go-ahead before a merge → set the state `pr`'
+has "$worker" 'sends `merged <merge commit>` as mail'
+has "$worker" '`merge.sh` only removes the branch and the worktree and updates the base'
+has "$worker" 'sin-flow-front report blocked "go-ahead to merge <PR url>"'
+grep -qF 'go-ahead before the merge. See' "$worker" && fail "worker.md still lists the go-ahead as an ask" || ok
+
 team_loop="$root/skills/exec/reference/team-loop.md"
 has "$team_loop" 'a `WAKE merged` takes this same path'
 has "$team_loop" 'the `qa.check: manual` line of `reference/after-pr.md` § Solo step 4'
@@ -92,7 +107,7 @@ tab_open=$(at "$close_rules" 'Then run `sin-flow-front open <front> <unit>`.')
 has_in "section 8 names starting" "$close_rules" 'A unit that stays in the state `starting` with no tab means that an `open` died. Run `sin-flow-front set <front> <unit> state planned`. Then run `sin-flow-front open <front> <unit>`.'
 
 front="$root/bin/sin-flow-front"
-coord_subs=" start add open adopt set seen log status inbox answer steer close successor codex take whois "
+coord_subs=" start add open adopt set seen log status inbox answer steer close account successor codex take whois "
 worker_subs=" ask report want whoami "
 for sub in $(grep -ohE 'sin-flow-front [a-z]+' "$skill" | awk '{print $2}' | sort -u); do
   case "$coord_subs" in *" $sub "*) ok ;; *) fail "SKILL.md names sin-flow-front $sub, not a coordinator subcommand" ;; esac

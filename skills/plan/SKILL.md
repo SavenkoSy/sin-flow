@@ -221,7 +221,7 @@ taken. Exec goes on with either.
 **Finish line** — copy the section from the template verbatim, filling branch and base. It is
 standing authorization; a plan that ends at "ready to commit" is unfinished.
 
-**Mirror.** The local `plan.md` is the truth. The route is not `off` and the mode is not upstream: read `${CLAUDE_PLUGIN_ROOT}/skills/plan/reference/finish.md` § Mirror and follow it.
+**Mirror.** The route is not `off` and the mode is not upstream: read `${CLAUDE_PLUGIN_ROOT}/skills/plan/reference/finish.md` § Mirror and follow it.
 
 ## Step 7 — Plan audit before hand-off
 
@@ -251,7 +251,7 @@ except the `owner UI` entries: each one as a question with its options, your pic
 
 ## Step 10 — Hand off to sin-flow:exec and end the turn
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/plan/reference/finish.md` § Step 10 and follow it. The launch is the last write to the plan file.
+Read `${CLAUDE_PLUGIN_ROOT}/skills/plan/reference/finish.md` § Step 10 and follow it.
 
 ## What this skill never does
 

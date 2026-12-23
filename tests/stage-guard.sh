@@ -26,6 +26,7 @@ if [ "$1" = key ]; then
   case "$PWD" in */product) echo shop ;; */plain) echo plain ;; *) exit 1 ;; esac
   exit 0
 fi
+[ "$1" != user ] || { printf '%s\n' "${EDIT_LINES:-0}"; exit 0; }
 [ "$2" = get ] || exit 1
 case "$1:$3" in
   shop:repo.fork) echo upstream-org/upstream-repo ;;
@@ -297,5 +298,28 @@ out=$(hook_input Edit "$plain/a.rb" "$plain" "$transcript" s2 | env HOME="$home"
 cases=$((cases + 1))
 jq -e '.hookSpecificOutput.permissionDecision == "deny"' <<<"$out" > /dev/null || fail "a transcript with a flow command: no deny"
 echo "transcript scan: deny"
+
+small() {
+  local want=$1 lines=$2 max=$3 tool=${4:-Edit} old=${5:-1} all=${6:-false} text got=pass
+  text=$(seq 1 "$lines")
+  echo "exec 7 sin-flow:exec" > "$home/.claude/state/sessions/s1.flow-stage"
+  out=$(jq -cn --arg p "$plain/app/a.rb" --arg o "$(seq 1 "$old")" --arg n "$text" --arg cwd "$plain" --arg t "$tool" --argjson all "$all" '{session_id: "s1", tool_name: $t, cwd: $cwd, tool_input: {file_path: $p, old_string: $o, new_string: $n, replace_all: $all}}' \
+    | env HOME="$home" CLAUDE_PLUGIN_ROOT="$plugin" EDIT_LINES="$max" bash "$plugin/hooks/scripts/stage-guard.sh")
+  [ -z "$out" ] || got=deny
+  cases=$((cases + 1))
+  [ "$got" = "$want" ] || fail "small edit: $lines lines, old $old, limit $max, $tool, all $all: want $want, got $got"
+}
+reason() {
+  cases=$((cases + 1))
+  case "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$out")" in "$1"*) ;; *) fail "small edit reason: want [$1], got [$out]" ;; esac
+}
+small pass 10 10
+small deny 11 10
+reason 'The exec session changes only 10 lines or fewer itself, with one `Edit` and no `replace_all`.'
+small deny 1 0
+reason 'The exec session edits no repo file.'
+small deny 1 10 Write
+small deny 1 10 Edit 11
+small deny 1 10 Edit 1 true
 
 echo "ok: $cases runs"

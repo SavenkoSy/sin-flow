@@ -28,5 +28,4 @@ Rules that bind every number:
 Write `work/<key>/<id>/evidence/YYYY-MM-DD_ingest-<slug>.md` (a query or raw output beside it: `YYYY-MM-DD_ingest-<slug>.<ext>`): date, environment, base SHA, the source link,
 each query verbatim, each result with its filter set, the repetition table for any rate, one line
 per number saying what it is measured on. `sin-flow:plan` spot-checks this file instead of re-measuring,
-so a number without its query is worthless there. **Skip only when nothing numeric is claimed** —
-and say so in the first message: "not measured" is honest; a silent skip is not.
+so a number without its query is worthless there.

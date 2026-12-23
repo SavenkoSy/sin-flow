@@ -33,8 +33,8 @@ STUB
 chmod +x "$scratch/bin/gh"
 export PATH="$scratch/bin:$PATH"
 
-pr() { jq -n --arg s "$2" --arg at "$3" --arg m "$4" --arg c "$5" --arg f "$6" '{state: $s, mergedAt: (if $at == "" then null else $at end), mergeCommit: (if $m == "" then null else {oid: $m} end), commits: [{oid: $c}], files: [{path: $f}], baseRefName: "main"}' > "$FIX/pr-$1.json"; }
-later() { jq -n --arg f "$1" --arg p "$2" '{files: [{filename: "other.rb", patch: "@@ -1,1 +1,1 @@\n-x\n+y"}, {filename: $f, patch: $p}]}'; }
+pr() { jq -n --arg s "$2" --arg at "$3" --arg m "$4" --arg c "$5" --arg f "$6" '{state: $s, mergedAt: (if $at == "" then null else $at end), mergeCommit: (if $m == "" then null else {oid: $m} end), commits: [{oid: $c}], files: [{path: $f}], baseRefName: "main", title: "[GH-41] Show the total"}' > "$FIX/pr-$1.json"; }
+later() { jq -n --arg f "$1" --arg p "$2" --arg m "${3:-[GH-41] Show the total of an empty list (#90)}" '{commit: {message: $m}, files: [{filename: "other.rb", patch: "@@ -1,1 +1,1 @@\n-x\n+y"}, {filename: $f, patch: $p}]}'; }
 ranges() { jq -n --argjson r "$1" '{data: {repository: {object: {blame: {ranges: ($r | map({startingLine: .[0], endingLine: .[1], commit: {oid: .[2]}}))}}}}}'; }
 
 pr 1 MERGED 2020-01-01T10:00:00Z merge1 own1 app/a.rb
@@ -67,7 +67,7 @@ row() { awk -F'\t' -v pr="https://github.com/o/r/pull/$1" '$1 == pr' "$card" | c
 [ "$out" = "$scratch/run/outcome-new.tsv" ] || fail "case 2: it prints the file of new rows: got $out"
 [ "$(wc -l < "$FLOW_LEARNING_DIR/prs.tsv" | tr -d ' ')" = 5 ] || fail "case 3: four PRs and a header in prs.tsv, got $(wc -l < "$FLOW_LEARNING_DIR/prs.tsv")"
 [ "$(row 1)" = $'2020-01-01T10:00:00Z\t14\tyes\tfix1aaaa\tyes' ] || fail "case 4: a removed line that blame gives to the merge commit: $(row 1)"
-[ "$(row 2)" = $'2020-01-01T10:00:00Z\t14\tno\t-\tno' ] || fail "case 5: other lines of the same file, and a round-2 FAIL: $(row 2)"
+[ "$(row 2)" = $'2020-01-01T10:00:00Z\t14\tno\t-\tyes' ] || fail "case 5: other lines of the same file, and a FAIL of any round: $(row 2)"
 [ -z "$(row 3)" ] || fail "case 6: an open window gets no row"
 [ -z "$(row 4)" ] || fail "case 7: a PR that is not merged gets no row"
 cmp -s "$card" "$scratch/run/outcome-new.tsv" || fail "case 8: outcome-new.tsv holds the rows of this run"
@@ -107,7 +107,7 @@ jq '.baseRefName = "gone"' "$FIX/pr-2.json" > "$FIX/pr-7.json"
 printf 'main\n' > "$FIX/repo-r"
 echo '[{"sha": "fix6eeeeeeee", "parents": [{"sha": "parent6"}]}]' > "$FIX/list-app_f.rb.json"
 cp "$FIX/list-app_f.rb.json" "$FIX/list-app_g.rb.json"
-jq -n '{files: [{filename: "app/f.rb", patch: "@@ -2,1 +2,1 @@\n-x\n+y"}, {filename: "app/g.rb", patch: "@@ -2,1 +2,1 @@\n-x\n+y"}]}' > "$FIX/commit-fix6eeeeeeee.json"
+jq -n '{commit: {message: "[GH-41] Round the total"}, files: [{filename: "app/f.rb", patch: "@@ -2,1 +2,1 @@\n-x\n+y"}, {filename: "app/g.rb", patch: "@@ -2,1 +2,1 @@\n-x\n+y"}]}' > "$FIX/commit-fix6eeeeeeee.json"
 ranges '[[1, 9, "own6"]]' > "$FIX/blame-parent6.json"
 mkdir -p "$scratch/run2"
 printf 'stage\trepo\tpr\nexec\tacme\thttps://github.com/o/r/pull/6\nexec\tacme\thttps://github.com/o/s/pull/7\n' > "$scratch/run2/sessions.tsv"
@@ -124,4 +124,14 @@ FLOW_LEARNING_DIR="$scratch/serial" OUTCOME_JOBS=1 "$S/outcome.sh" "$scratch/run
 FLOW_LEARNING_DIR="$scratch/serial" OUTCOME_JOBS=1 "$S/outcome.sh" "$scratch/run2" > /dev/null 2>&1
 diff <(sort "$scratch/serial/outcome.tsv") <(sort "$card") > /dev/null || fail "case 23: one job and eight jobs write the same rows"
 
-echo "ok: 23 cases"
+mkdir -p "$scratch/run3"
+printf 'stage\trepo\tpr\nexec\tacme\thttps://github.com/o/r/pull/8\n' > "$scratch/run3/sessions.tsv"
+jq '.commits = [{oid: "own8"}] | .mergeCommit = {oid: "merge8"} | .files = [{path: "app/h.rb"}]' "$FIX/pr-1.json" > "$FIX/pr-8.json"
+echo '[{"sha": "feat8ffffffff", "parents": [{"sha": "parent8"}]}]' > "$FIX/list-app_h.rb.json"
+later app/h.rb $'@@ -2,1 +2,1 @@\n-x\n+y' '[GH-77] Add a currency picker (#91)' > "$FIX/commit-feat8ffffffff.json"
+ranges '[[1, 9, "own8"]]' > "$FIX/blame-parent8.json"
+"$S/outcome.sh" "$scratch/run3" > /dev/null
+[ "$(row 8)" = $'2020-01-01T10:00:00Z\t14\ttouched\tfeat8fff\tno' ] || fail "case 24: a later commit of a different ticket is no correction: $(row 8)"
+[ -z "$("$S/outcome.sh" --misses "$scratch/run3")" ] || fail "case 25: a touched PR gives no miss row"
+
+echo "ok: 25 cases"

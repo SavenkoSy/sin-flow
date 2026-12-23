@@ -6,15 +6,19 @@ FLOW_HOME="${FLOW_HOME:-$HOME/.claude/sin-flow}"
 HUMAN_PATHS="$BIN/../examples/human-paths.tsv"
 CONDITIONS_OLD=$'id\tround\tsource\tsurface\tstatement\texpected\toracle\tL\tI\trpn\ttier\trun'
 CONDITIONS_HEADER="$CONDITIONS_OLD"$'\tquote'
+DOC_PATH='(^|/)docs/.*\.(md|txt)$|(^|/)\.(github|claude|cursor)/|(^|/)[A-Z][A-Z_-]*\.md$'
 SCOPE_LINES=('# QA scope:' 'ticket:' 'pr:' 'merge:' 'surfaces:' '## Acceptance criteria' '## Changed' '## Features' '## Known bugs' '## Rulings' '## Open')
 
 usage() {
   cat >&2 <<'EOF'
 usage: sin-flow-qa live <key> <merge sha> [<checkout>]
+       sin-flow-qa ready <key> [<checkout>]
+       sin-flow-qa diff <out dir> <merge sha> <pr url> <checkout>
+       sin-flow-qa surface <qa dir>
        sin-flow-qa scope <qa dir>
        sin-flow-qa size <qa dir> <key>
        sin-flow-qa conditions <qa dir> [<map file>]
-       sin-flow-qa rerun <qa dir> <round>
+       sin-flow-qa rerun <qa dir> <round> [blocked]
        sin-flow-qa bugs <qa dir> <round>
        sin-flow-qa verdict <qa dir> <round> <key> <id> <pr url>
        sin-flow-qa wait <key> <id> <merge sha> <pr url>
@@ -119,6 +123,55 @@ cmd_live() {
   return 4
 }
 
+cmd_ready() {
+  local key=$1 checkout=${2:-$PWD} cmd out name
+  cmd=$(field "$key" measure.preflight)
+  if [ -z "$cmd" ]; then
+    for name in $(sin-flow-profile "$key" fields 2>/dev/null | sed -n 's/^\(sources\.[A-Za-z0-9_-]*\.preflight\):.*/\1/p' | sort -u); do
+      cmd="${cmd:+$cmd && }($(field "$key" "$name"))"
+    done
+  fi
+  if [ -z "$cmd" ]; then echo "READY: no measure.preflight in the profile"; return 0; fi
+  if out=$(cd "$checkout" && bash -c "$cmd" 2>&1); then echo "READY"; return 0; fi
+  echo "NOT READY: $(tail -1 <<<"${out:-the command $cmd failed}")"
+  return 4
+}
+
+cmd_diff() {
+  local out=$1 merge=$2 pr=$3 checkout=$4
+  mkdir -p "$out"
+  if sin-flow-gh pr diff "$pr" >"$out/diff.patch" 2>/dev/null && sin-flow-gh pr diff "$pr" --name-only >"$out/files.txt" 2>/dev/null && [ -s "$out/files.txt" ]; then
+    echo "DIFF gh: $(wc -l <"$out/files.txt" | tr -d ' ') files"
+    return 0
+  fi
+  git -C "$checkout" cat-file -e "$merge^{commit}" 2>/dev/null || git -C "$checkout" fetch -q origin 2>/dev/null
+  if git -C "$checkout" diff "$merge^" "$merge" >"$out/diff.patch" 2>/dev/null && git -C "$checkout" -c core.quotePath=false diff --name-only "$merge^" "$merge" >"$out/files.txt" 2>/dev/null && [ -s "$out/files.txt" ]; then
+    echo "DIFF git: $(wc -l <"$out/files.txt" | tr -d ' ') files of $merge"
+    return 0
+  fi
+  rm -f "$out/diff.patch" "$out/files.txt"
+  bad "no diff of $pr from GitHub or from $merge in $checkout"
+}
+
+test_paths() {
+  local pattern
+  pattern=$(sed -n "s/^TEST_PATH='\(.*\)'$/\1/p" "$BIN/sin-flow-gate")
+  [ -n "$pattern" ] || return 1
+  printf '%s\n' "$pattern"
+}
+
+cmd_surface() {
+  local files="$1/files.txt" pattern left
+  [ -s "$files" ] || bad "no files.txt in $1"
+  pattern=$(test_paths) || bad "no TEST_PATH in sin-flow-gate"
+  left=$(grep -v '^[[:space:]]*$' "$files" | grep -vE "$pattern|$DOC_PATH")
+  if [ -z "$left" ]; then
+    echo "SURFACE none: $(grep -cv '^[[:space:]]*$' "$files") files, each one a test, a doc or CI"
+    return 5
+  fi
+  echo "SURFACE yes: $(wc -l <<<"$left" | tr -d ' ') files, first $(head -1 <<<"$left")"
+}
+
 cmd_scope() {
   local qa=$1 scope="$1/scope.md" ticket="$1/ticket.md" problems line
   [ -f "$scope" ] || { echo "SCOPE no scope.md"; return 1; }
@@ -170,8 +223,7 @@ cmd_size() {
   if [ "$(field "$key" qa.gap)" = off ]; then echo "GAP off"; return 0; fi
   [ -f "$qa/files.txt" ] || bad "no files.txt in $qa"
   [ -f "$qa/scope.md" ] || bad "no scope.md in $qa"
-  pattern=$(sed -n "s/^TEST_PATH='\(.*\)'$/\1/p" "$BIN/sin-flow-gate")
-  [ -n "$pattern" ] || bad "no TEST_PATH in sin-flow-gate"
+  pattern=$(test_paths) || bad "no TEST_PATH in sin-flow-gate"
   files=$(grep -v '^[[:space:]]*$' "$qa/files.txt" | grep -cvE "$pattern")
   surfaces=$(sed -n 's/^surfaces://p' "$qa/scope.md" | head -1 | wc -w | tr -d ' ')
   globs=$(critical_globs "$key") || bad "the critical path list of $key is not a JSON list or a comma list"
@@ -202,7 +254,7 @@ cmd_conditions() {
   local file="$1/conditions.tsv" out
   [ -f "$file" ] || { echo "CONDITIONS no conditions.tsv"; return 1; }
   out=$(awk -F'\t' -v header="$CONDITIONS_HEADER" -v old="$CONDITIONS_OLD" -v zero_ok="${2:-0}" -v old_ok="${3:-0}" \
-    -v scope="$1/scope.md" -v map="${4:-}" '
+    -v scope="$1/scope.md" -v decisions="$1/decisions.md" -v why="$1/no-conditions.txt" -v map="${4:-}" '
     function problem(text) { print "CONDITIONS " text; failed = 1 }
     function flat(s) { gsub(/[[:space:]]+/, " ", s); sub(/^ /, "", s); sub(/ $/, "", s); return s }
     function quoted(id, oracle, quote,    words, word) {
@@ -219,6 +271,7 @@ cmd_conditions() {
         if (line ~ /^AC[0-9]+:/) { id = line; sub(/:.*/, "", id); sub(/^AC[0-9]+:/, "", line); text[id] = flat(line) }
         else if (part == "## Rulings" && line != "none") text["ruling"] = flat(text["ruling"] " " line)
       }
+      while ((getline line < decisions) > 0) if (line !~ /^## /) text["ruling"] = flat(text["ruling"] " " line)
       if (map != "") while ((getline line < map) > 0) if (split(line, cell, /[[:space:]]*\|[[:space:]]*/) >= 3) text["map:" cell[2]] = flat(line)
     }
     NR == 1 {
@@ -243,6 +296,10 @@ cmd_conditions() {
       if ($12 == "yes") run++
     }
     END {
+      if (!rows && !failed && !zero_ok) {
+        if ((getline line < why) > 0 && flat(line) != "") { print "CONDITIONS none: " flat(line); exit 5 }
+        print "CONDITIONS no row in conditions.tsv, and no reason in no-conditions.txt"; exit 1
+      }
       if (!run && !zero_ok) problem("zero rows with run yes")
       if (run >= 5 && tier["P0"] * 100 > rows * 40) problem("impact too high: " tier["P0"] " of " rows " rows are P0")
       if (!failed) printf "CONDITIONS ok: P0 %d P1 %d P2 %d\n", tier["P0"], tier["P1"], tier["P2"]
@@ -254,19 +311,24 @@ cmd_conditions() {
 }
 
 verdict_rows() {
-  awk -F'|' 'NF >= 8 { for (i = 2; i <= 8; i++) { gsub(/^ +| +$/, "", $i) } if ($2 ~ /^[A-Z][0-9]+$/) print $2 "\t" $3 "\t" $5 "\t" $7 }' "$1"
+  awk -F'|' 'NF >= 8 { for (i = 2; i <= 8; i++) { gsub(/^ +| +$/, "", $i) } if ($2 ~ /^[A-Z][0-9]+$/) print $2 "\t" $3 "\t" $5 "\t" $7 "\t" $8 }' "$1"
 }
 
 cmd_rerun() {
-  local qa=$1 round=$2 last files
-  [[ $round =~ ^[2-9]$ ]] || bad "round is not 2 or more: $round"
-  last="$qa/r$((round - 1))/verdict.md"
-  [ -f "$last" ] || bad "no verdict.md in $qa/r$((round - 1))"
+  local qa=$1 round=$2 only=${3:-} last files
+  if [ "$only" = blocked ]; then
+    [[ $round =~ ^[1-9]$ ]] || bad "round is not a number: $round"
+    last="$qa/r$round/verdict.md"
+  else
+    [[ $round =~ ^[2-9]$ ]] || bad "round is not 2 or more: $round"
+    last="$qa/r$((round - 1))/verdict.md"
+  fi
+  [ -f "$last" ] || bad "no verdict.md in ${last%/*}"
   [ -f "$qa/conditions.tsv" ] || bad "no conditions.tsv in $qa"
   files="$qa/r$round/files.txt"
-  [ -f "$files" ] || files=/dev/null
-  verdict_rows "$last" | awk -F'\t' '
-    part == 1 { if ($3 == "pass" || $3 == "ruled") settled[$1] = 1; next }
+  { [ -f "$files" ] && [ "$only" != blocked ]; } || files=/dev/null
+  verdict_rows "$last" | awk -F'\t' -v only="$only" '
+    part == 1 { if (only == "blocked" ? $3 != "blocked" || $5 == "not reproduced" : $3 == "pass" || $3 == "ruled") settled[$1] = 1; next }
     part == 2 { if ($0 != "") touched["diff:" $0] = 1; next }
     FNR > 1 && $12 == "yes" && (!($1 in settled) || $3 in touched) {
       surface = $4 == "ui" ? "ui" : "api"
@@ -523,10 +585,13 @@ mode=$1
 shift
 case "$mode" in
   live) [ $# -eq 2 ] || [ $# -eq 3 ] || usage; cmd_live "$@" ;;
+  ready) [ $# -eq 1 ] || [ $# -eq 2 ] || usage; cmd_ready "$@" ;;
+  diff) [ $# -eq 4 ] || usage; cmd_diff "$@" ;;
+  surface) [ $# -eq 1 ] || usage; cmd_surface "$1" ;;
   scope) [ $# -eq 1 ] || usage; cmd_scope "$1" ;;
   size) [ $# -eq 2 ] || usage; cmd_size "$@" ;;
   conditions) [ $# -eq 1 ] || [ $# -eq 2 ] || usage; cmd_conditions "$1" 0 0 "${2:-}" ;;
-  rerun) [ $# -eq 2 ] || usage; cmd_rerun "$@" ;;
+  rerun) [ $# -eq 2 ] || [ "${3:-}" = blocked ] || usage; cmd_rerun "$@" ;;
   bugs) [ $# -eq 2 ] || usage; cmd_bugs "$@" ;;
   verdict) [ $# -eq 5 ] || usage; cmd_verdict "$@" ;;
   wait) [ $# -eq 4 ] || usage; cmd_wait "$@" ;;
