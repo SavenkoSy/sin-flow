@@ -18,6 +18,7 @@ w_front=""
 w_unit=""
 terms_state=""
 terms=""
+. "$bin/front-close.sh"
 
 usage() {
   cat >&2 <<'EOF'
@@ -25,6 +26,7 @@ usage: sin-flow-front start <front> [--takeover]
        sin-flow-front add <front> <unit> <key> <id|-> <stage> <cwd> <local|cloud> <after|-> <files|-> [target...]
        sin-flow-front open|adopt|set|seen|log|answer|steer|close|successor|codex|take <front> ...
        sin-flow-front status [<front>] [--counts | --changed]
+       sin-flow-front sweep
        sin-flow-front account <front> [<name>|-]
        sin-flow-front inbox <front>
        sin-flow-front whois <key> <id>
@@ -190,18 +192,6 @@ await_agent() {
   done
   return 1
 }
-stop_agent() {
-  local i rc
-  for i in $(seq 1 "${FLOW_FRONT_STOP_TRIES:-20}"); do
-    rc=0; agent_seen "$1" || rc=$?
-    [ "$rc" -ne 1 ] || return 0
-    [ "$rc" -ne 0 ] || run_orca terminal send --terminal "$1" --text $'\x03' || true
-    sleep "${FLOW_FRONT_STOP_SLEEP:-0.4}"
-  done
-  rc=0; agent_seen "$1" || rc=$?
-  [ "$rc" -eq 1 ] || echo "stop: could not confirm that the agent of $1 stopped, closing its tab" >&2
-}
-
 orca_call() {
   local args=("$@") rid code sent tries=0
   while :; do
@@ -591,30 +581,6 @@ cmd_steer() {
   add_log "$front" coordinator "steer $unit: $*"
 }
 
-cmd_close() {
-  [ $# -ge 2 ] || usage
-  local front=$1 unit=$2 stop=${3:-} state place dispatch handle
-  need_front "$front"
-  only_coord "$front"
-  need_unit "$front" "$unit"
-  state=$(uget "$front" "$unit" state)
-  [ "$state" != live ] || [ "$stop" = --stop ] || die 1 "$unit is live: pass --stop to close it"
-  place=$(uget "$front" "$unit" place)
-  if [ "$place" = local ]; then
-    dispatch=$(uget "$front" "$unit" dispatch)
-    handle=$(uget "$front" "$unit" handle)
-    [ "$handle" = - ] || stop_agent "$handle"
-    if [ "$dispatch" != - ]; then
-      run_orca orchestration worker-release --dispatch "$dispatch" || echo "release: $(orca_msg)" >&2
-    fi
-    if [ "$handle" != - ] && ! run_orca terminal close --terminal "$handle" --tab; then
-      case "$(orca_field .error.code) $(orca_field .error.message)" in *not_found*) ;; *) echo "close: $(orca_msg)"; exit 4 ;; esac
-    fi
-  fi
-  uset "$front" "$unit" state closed
-  echo "closed: $unit"
-}
-
 cmd_account() {
   [ $# -ge 1 ] && [ $# -le 2 ] || usage
   local front=$1 name=${2:-} pin
@@ -782,7 +748,7 @@ esac
 
 case "$cmd" in
   status | whoami) ;;
-  start | add | open | adopt | set | seen | log | inbox | answer | steer | close | account | successor | codex | take | whois | ask | report | want) gate ;;
+  start | add | open | adopt | set | seen | log | inbox | answer | steer | close | account | successor | codex | take | whois | ask | report | want | sweep) gate ;;
   *) usage ;;
 esac
 
@@ -799,6 +765,7 @@ case "$cmd" in
   answer) cmd_answer "$@" ;;
   steer) cmd_steer "$@" ;;
   close) cmd_close "$@" ;;
+  sweep) cmd_sweep "$@" ;;
   account) cmd_account "$@" ;;
   successor) cmd_successor "$@" ;;
   codex) cmd_codex "$@" ;;

@@ -107,7 +107,7 @@ tab_open=$(at "$close_rules" 'Then run `sin-flow-front open <front> <unit>`.')
 has_in "section 8 names starting" "$close_rules" 'A unit that stays in the state `starting` with no tab means that an `open` died. Run `sin-flow-front set <front> <unit> state planned`. Then run `sin-flow-front open <front> <unit>`.'
 
 front="$root/bin/sin-flow-front"
-coord_subs=" start add open adopt set seen log status inbox answer steer close account successor codex take whois "
+coord_subs=" start add open adopt set seen log status inbox answer steer close account successor codex take whois sweep "
 worker_subs=" ask report want whoami "
 for sub in $(grep -ohE 'sin-flow-front [a-z]+' "$skill" | awk '{print $2}' | sort -u); do
   case "$coord_subs" in *" $sub "*) ok ;; *) fail "SKILL.md names sin-flow-front $sub, not a coordinator subcommand" ;; esac
@@ -118,7 +118,7 @@ for sub in $(grep -ohE 'sin-flow-front [a-z]+' "$worker" | awk '{print $2}' | so
   grep -qE "^  $sub\) |\| $sub[ )|]" "$front" && ok || fail "$sub is not in the dispatch of bin/sin-flow-front"
 done
 for flag in $(grep -ohE 'sin-flow-front [a-z]+( <[a-z-]+>)* --[a-z]+' "$skill" "$worker" | grep -oE -- '--[a-z]+$' | sort -u); do
-  grep -qF -- "$flag" "$front" && ok || fail "bin/sin-flow-front has no $flag"
+  grep -qF -- "$flag" "$front" "$root/bin/front-close.sh" && ok || fail "bin/sin-flow-front has no $flag"
 done
 for flag in $(grep -ohE 'sin-flow-handoff( [^ `]+)* --[a-z]+' "$skill" "$worker" | grep -oE -- '--[a-z]+$' | sort -u); do
   grep -qF -- "$flag" "$root/bin/sin-flow-handoff" && ok || fail "bin/sin-flow-handoff has no $flag"
