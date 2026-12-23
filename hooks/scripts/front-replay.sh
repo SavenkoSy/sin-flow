@@ -6,6 +6,13 @@ command -v jq >/dev/null 2>&1 || exit 0
 input=$(cat)
 sid=$(jq -r '.session_id // empty' <<<"$input")
 source=$(jq -r '.source // empty' <<<"$input")
+if [ "$(jq -r '.hook_event_name // empty' <<<"$input")" = PreCompact ]; then
+  read -r role front dir _ <<<"$("${CLAUDE_PLUGIN_ROOT}/bin/sin-flow-front" whoami 2>/dev/null)"
+  [ "$role" = coordinator ] || exit 0
+  "${CLAUDE_PLUGIN_ROOT}/bin/sin-flow-front" log "$front" coordinator "compact: $(jq -r '.trigger // "?"' <<<"$input")" >/dev/null 2>&1
+  echo "This session coordinates the front $front. Its state is in $dir/front.md. Keep each promise to the owner, each open owner question, each decision that front.md does not hold, and the id of each running timer and watch. Write the state of a PR or a unit as a past reading with its time, to be read again."
+  exit 0
+fi
 cache="$HOME/.claude/state/sessions/$sid.flow-stage"
 if [ -n "$sid" ] && [ -n "${FLOW_FRONT:-}" ] && [ -n "${FLOW_UNIT:-}" ] && [ ! -s "$cache" ]; then
   case "${FLOW_FRONT_STAGE:-}" in

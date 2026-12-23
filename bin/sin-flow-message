@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+file=${1:-}
+[ -n "$file" ] && [ -f "$file" ] || { echo "usage: sin-flow-message <final-message file>" >&2; exit 2; }
+
+text=$(sed -E 's#https?://[^[:space:])>]*##g; s#(^|[[:space:]])/[^[:space:]]*\.(png|jpe?g|webp|gif)##g' "$file")
+faults=0
+
+show() {
+  [ -n "$2" ] || return 0
+  faults=1
+  printf '%s: %s\n' "$1" "$(sort -u <<<"$2" | head -8 | paste -sd, - | sed 's/,/, /g')"
+}
+
+lines=$(grep -cv '^[[:space:]]*$' "$file")
+[ "$lines" -le 15 ] || { faults=1; echo "lines: $lines of 15"; }
+show "file and line" "$(grep -oE '[A-Za-z0-9_./-]+\.[a-z]{1,5}:[0-9]+' <<<"$text")"
+show "code file" "$(grep -oE '[A-Za-z0-9_./-]+\.(rb|erb|rake|tsx?|jsx?|mjs|cjs|sh|py|sql|ya?ml|json|css)\b' <<<"$text")"
+show "commit" "$(grep -oE '\b[0-9a-f]{7,40}\b' <<<"$text" | grep '[a-f]' | grep '[0-9]')"
+show "finding code" "$(grep -oE '(^|[^A-Za-z0-9-])[KRT][0-9]{1,2}([^A-Za-z0-9-]|$)' <<<"$text" | grep -oE '[KRT][0-9]+')"
+show "code name" "$(grep -oE '\b[a-z][a-z0-9]*(_[a-z0-9]+)+\b|\b[a-z]+[a-z0-9]*[A-Z][A-Za-z0-9]*\(\)' <<<"$text")"
+
+[ "$faults" -eq 0 ] || { echo "Say it in plain words. A name that the ticket uses can stay."; exit 1; }
+echo "ok: $lines lines"

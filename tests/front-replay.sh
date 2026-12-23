@@ -104,4 +104,7 @@ ok
 jq -e '.hooks.SessionStart | map(select(has("matcher") | not)) | .[0].hooks | map(.command) | any(contains("front-replay.sh"))' "$root/hooks/hooks.json" >/dev/null || fail "case 9: manifest"
 ok
 
+jq -e '.hooks.PreCompact | .[0].hooks | map(.command) | any(contains("front-replay.sh"))' "$root/hooks/hooks.json" >/dev/null || fail "case 10: manifest"
+ok
+
 echo "ok: $cases cases"

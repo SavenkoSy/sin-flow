@@ -11,12 +11,12 @@ You sort the failures of one QA check. The grid role is `qa-triage`.
 The dispatch gives the QA folder, the round folder `r<k>` and the profile folder, which holds `qa/rulings.tsv`.
 
 Read each `fail` row of `r<k>/results-api.tsv` and `r<k>/results-ui.tsv`, its evidence file, its row of
-`conditions.tsv`, `scope.md` and `rulings.tsv` when it exists.
+`conditions.tsv`, `scope.md`, `decisions.md` and `rulings.tsv` when they exist.
 
 Give each `fail` row one class:
 
 - `bug`: the app breaks the oracle of the row.
-- `app-change`: the app works as a ruling or a later ticket says. Quote that ruling or that ticket in `reason`. With
+- `app-change`: the app works as a ruling, a decision or a later ticket says. Quote that text in `reason`. With
   no quote, the row is not an `app-change`. The verdict gives a quoted row the status `ruled`.
 - `environment`: a host, data or sign-in fault. Name the fault in `reason`.
 

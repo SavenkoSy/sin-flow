@@ -93,6 +93,9 @@ case "$out" in *"resets in 120 min"*"This is a sin-flow:plan session"*|*"resets 
 out=$(cargs=front-a run_guard coordinator 450000 '{"coordinator": "on"}' | jq -r '.hookSpecificOutput.additionalContext')
 case "$out" in *"sin-flow-front successor"*) ;; *) fail "case 19: coordinator rule: got [$out]" ;; esac
 
+out=$(run_guard plan 850000 '{"context_guard": 0}')
+expect_eq "case 19c: 0 turns the guard off" "" "$out"
+
 out=$(cargs=front-a run_guard coordinator 450000 "")
 expect_eq "case 19b option off" "" "$out"
 

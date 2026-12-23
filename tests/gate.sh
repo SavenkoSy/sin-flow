@@ -106,4 +106,31 @@ expect_eq "a red write lists only the files the gate wrote" "tracked.txt" "$(cat
 git reset -q -- tracked.txt
 git checkout -q -- tracked.txt added.txt
 
+notes_home="$scratch/notes-home"
+notes_work="$notes_home/.claude/sin-flow/work/demo/7"
+mkdir -p "$notes_work/probes" "$scratch/notes-bin" "$scratch/notes-repo/docs"
+printf '#!/usr/bin/env bash\necho "${STUB_GLOBS:-}"\n' > "$scratch/notes-bin/sin-flow-profile"
+chmod +x "$scratch/notes-bin/sin-flow-profile"
+cd "$scratch/notes-repo"
+git init -q -b main .
+echo old > CLAUDE.md
+git add -A
+git commit -qm base
+notes() { printf '%s\n' "$1" | HOME="$notes_home" PATH="$scratch/notes-bin:$PATH" bash "$gate" notes demo || true; }
+echo new > CLAUDE.md
+cp CLAUDE.md "$notes_work/probes/CLAUDE.after.md"
+expect_eq "a tracked file that equals a probe copy passes" "" "$(notes CLAUDE.md)"
+echo evidence > docs/rules.md
+cp docs/rules.md "$notes_work/probes/rules.md"
+expect_eq "a new file that equals a note and that no plan names is a hit" "L1 docs/rules.md" "$(notes docs/rules.md)"
+echo 'Write `other-docs/rules.md` and docs/rules.mdx.' > "$notes_work/plan.md"
+expect_eq "a longer path in the plan does not name the file" "L1 docs/rules.md" "$(notes docs/rules.md)"
+echo 'Write `docs/rules.md`.' > "$notes_work/plan.md"
+expect_eq "a new file that the plan names passes" "" "$(notes docs/rules.md)"
+cp "$notes_work/plan.md" docs/plan-7.md
+expect_eq "a copy of the plan is a hit" "L1 docs/plan-7.md" "$(notes docs/plan-7.md)"
+ln -s "$notes_work/plan.md" docs/link.md
+expect_eq "a link into the notes is a hit" "L1 docs/link.md" "$(notes docs/link.md)"
+expect_eq "a new path that a glob names is a hit" "L1 docs/rules.md" "$(STUB_GLOBS='docs/*.md' notes docs/rules.md)"
+
 echo "ok: $cases cases"

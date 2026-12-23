@@ -1,6 +1,6 @@
 ---
 name: coordinator
-description: 'Coordinator stage of the flow, for a user who turned the option `coordinator` on. Runs one front, which is a set of units of work, from one chat. Splits the request into units, shows the split as one table, and waits for one go-ahead. After that it starts each unit as an Orca worker or a cloud session, answers the questions of the workers from the ledger, sends the owner only the questions that are his, follows each unit through its stages to the merge, closes the tabs, and ends in a short report. It writes no code and runs no merge command. Use when invoked as "/sin-flow:coordinator <front> [adopt | continue:]", or when the user says "coordinate this front", "run these tickets as a front".'
+description: 'Coordinator stage of the flow, for a user who turned the option `coordinator` on. Runs one front, which is a set of units of work, from one chat. Splits the request into units, shows the split as one table, and waits for one go-ahead. After that it starts each unit as an Orca worker or a cloud session, answers the questions of the workers from the ledger, sends the owner only the questions that are his, follows each unit through its stages to the merge, closes the tabs, and ends in a short report. It writes no code, and it merges a PR only on the word of the owner in this chat. Use when invoked as "/sin-flow:coordinator <front> [adopt | continue:]", or when the user says "coordinate this front", "run these tickets as a front".'
 argument-hint: "<front> [adopt | continue:]"
 ---
 
@@ -32,7 +32,7 @@ The grid role of this session is `coordinator`. A unit that runs `qa` reads the 
 ## 2. Phase 1: intake and split
 
 1. Read the request and the sources that the owner names.
-2. Dispatch `sin-flow:read-only-analyst` for each read of code. Read no code in this session.
+2. Dispatch `sin-flow:read-only-analyst` for each read of code and each probe.
 3. Ask the owner each question about the goal. Ask one question in each turn.
 4. Write `## Goal` and `## Decisions` in `front.md`.
 5. Show the split as one table with the columns unit, repo, first stage, files, order and place. Write the table to `## Split`. Wait for one go-ahead.
@@ -60,10 +60,10 @@ After the go-ahead, ask the owner nothing about the split.
 
 On each wake:
 
-1. Run `orca orchestration check`.
+1. Run `orca orchestration check` as a direct Bash call.
 2. Run `sin-flow-front inbox <front>`.
-3. Run `sin-flow-front status <front>`.
-4. Handle each row with the steps below. Open each unit that can start now.
+3. Run `sin-flow-front status <front> --changed`. It prints the rows that changed since the last wake, or `no change`.
+4. Handle each row with the steps below. Open each unit that can start now. With `no change`, an empty inbox and no news on a PR, write one line to the owner and repeat no question.
 5. If the end of your background `sleep 1200` caused this wake, start one new background Bash `sleep 1200`. If Orca mail caused this wake, the timer still runs, so start no timer. If section 1 sent you to these steps (a successor or a restart), no timer runs in this session, so start one background Bash `sleep 1200`. One timer runs at all times. End the turn again.
 
 The brief of a worker holds decided points as statements. It holds no question.
@@ -73,33 +73,38 @@ The brief of a worker holds decided points as statements. It holds no question.
 For each `ask` row:
 
 - A line of `## Decisions`, or the text of the request, answers that exact question → quote that line in the answer. Run `sin-flow-front answer <front> <n> ledger "<the quoted line> · <answer>"`.
-- Otherwise the question is the owner's. Add it to `## Owner questions` with two or three options and a pick.
-
-A question with no such line is always the owner's. Use a line only when it answers that exact question. Answer from a quoted line and from nothing else.
+- A question with no such line is always the owner's. Add it to `## Owner questions`.
 
 A question is also the owner's when a yes changes one of these: a user setting, a profile, a secret, a permission, or anything outside the checkout of the unit. Answer it with a yes only when a line of `## Decisions` names the same change.
 
-Send the owner all open questions as one list. After his answer, write the decision to `## Decisions` and run `sin-flow-front answer <front> <n> owner <text>`.
+Write each question for a reader who has not seen the unit: one sentence on what the user of the product sees, two or three options with what each one changes, and your pick. Send the owner all open questions as one list, one time. Send a question again only when he asks for it. After his answer, write the decision to `## Decisions` and run `sin-flow-front answer <front> <n> owner <text>`.
 
 ## 6. Next stage
 
-For each `next` row, take its six values: stage, target, extra, level, cwd and name.
+For each `next` row, take its six values: stage, target, extra, level, cwd and name. Start when the `done` or `blocked` report of the same unit is also in the inbox. With no report, go on at the next wake.
 
-1. Answer the worker: `sin-flow-front answer <front> <n> ledger "<stage> starts in a new tab"`. Then run `sin-flow-front seen <front> <n>`.
+1. Run `sin-flow-front seen <front> <n>` for the `next` row and for the report. Send no answer, because an answer starts a new task in the tab that ended.
 2. Close the tab of the stage that ended: `sin-flow-front close <front> <unit> --stop`.
 3. Set `stage`, `target`, `extra`, `level`, `cwd` and the state `planned` with `sin-flow-front set <front> <unit> <column> <value>`. Set the state last.
 4. Run `sin-flow-front open <front> <unit>`.
 
 ## 7. Merge
 
-The exec worker runs `sin-flow-automerge` as today. The coordinator runs no merge command.
+The exec worker runs `sin-flow-automerge` as today. A PR that needs the word of the owner is merged from this session, because his word is in this chat. A word that goes to a worker by mail is refused there.
+
+1. The checks of the PR are green → ask one question that names the PR, its title and its base. For a production base, say that the merge releases to production.
+2. The owner says yes → make this the next call, alone: `gh pr merge <number> -R <owner/repo> --<method> --match-head-commit <sha>`. The method is the `merge` option (`sin-flow-profile user merge`), and the sha is the head that you showed him. His word holds for that PR at that head. A new commit needs a new word.
+3. Send `merged <sha>` to the worker with `orca orchestration send --to dispatch:<dispatch>`. It does its steps after the merge and reports `done`.
+4. The call is refused → give the owner the same command one time, as a line that starts with `! `.
+
+The reports:
 
 - A `done` report with `merged <sha>` → set the state `merged` and run `sin-flow-front seen`. Write one line to the owner: the unit, the PR and what changed.
 - A `done` report with no `merged <sha>` and an open PR in the `pr` column of `sin-flow-front status` → set the state `pr` and run `sin-flow-front seen`. Keep the tab. The exec worker watches the PR for review comments until the merge.
 - A `done` report with no `merged <sha>`, no PR and no `next` row for the unit → set the state `done` and run `sin-flow-front seen`.
 - A unit in the state `pr` → on each wake, run `gh pr view <pr> --json state,mergeCommit,comments,reviews,commits`. A merged PR → set the state `merged`, do the QA step below, and write one line to the owner. An open PR with a review or a comment that is newer than its last commit, and a worker that reported `done` → send that review or comment to the worker with `orca orchestration send --to dispatch:<dispatch>`.
 - The QA step, for a PR that a person merged. The exec worker can stop before it sees the merge, so the coordinator writes the row of the QA check. Run `sin-flow-profile <key> get qa.check`. When it prints `on` or `manual`, run `sin-flow-qa waiting <key>`. When no row holds the PR url and the inbox holds no `next` row of the stage `qa` for the unit, run `sin-flow-qa wait <key> <id> <mergeCommit.oid> <pr>`. The `<id>` is the name of the folder of the plan in the `target` of the unit. With `on`, then do steps 2 to 4 of section 6 with the stage `sin-flow:qa`, the target `<key>`, the extra `<id>` and the level `-`.
-- A `blocked` report that names a reason of `sin-flow-automerge` (`gate`, `review`, `human-path`, `ui`, `state`) → set the state `pr`. Show the owner the PR, the reasons and the paths of `look.tsv`. For the reason `ui`, show the screen paths. Send the word of the owner to the worker with `orca orchestration send --to dispatch:<dispatch>`.
+- A `blocked` report that names a reason of `sin-flow-automerge` (`gate`, `review`, `human-path`, `ui`, `state`) → set the state `pr`. Show the owner the PR, the reasons and the paths of `look.tsv`. For the reason `ui`, show the screen paths. On his word, do steps 2 to 4 above.
 
 ## 8. Close
 
@@ -124,26 +129,16 @@ Start a Codex worker with `sin-flow-front codex <front> <unit> <spec-file>` in t
 - A unit hits the forcing list of the plan skill and needs a second review.
 - The owner names Codex.
 
-Start one for those two cases. Give each other review to the usual reviewers.
-
 ## 11. Adopt
 
 `adopt` in the arguments → run `orca terminal list --json`. Show the owner the tabs that look like units of this front. After his word, run `sin-flow-front adopt <front> <unit> <handle>` for each one in the background.
 
-A session that coordinates by hand today copies its units table into `sin-flow-front add` rows.
+## 12. Context and account
 
-## 12. Successor
+The CTX GUARD message arrives → stop your timer and your watches by their task ids. Then do what the message says. With `context_guard: 0` no such message comes, and Claude Code compacts this session in its tab. So write each promise and each open owner question to `front.md` when it appears.
 
-The CTX GUARD message arrives → write `## Hand-over` in `front.md` with the live units, the promises and the open owner questions. Run `sin-flow-front successor <front>`. Tell the owner in one line. Stop.
+The owner names an account → run `sin-flow-front account <front> <name>`. Each new tab of the front starts on it. A usage limit changes no account without his word.
 
 ## 13. End
 
-Each unit is `closed` → write a report of at most 15 lines: each unit with its PR, the line of `sin-flow-front status <front> --counts`, and what stays open.
-
-## What this skill never does
-
-- It writes no code.
-- It runs no probe and reads no code itself.
-- It runs no merge command.
-- It opens no tab with a command other than `sin-flow-front open`.
-- It runs `orca orchestration check` as a direct Bash call in this session.
+Each unit is `closed` → stop your timer by its task id. Write a report of at most 15 lines: each unit with its PR, the line of `sin-flow-front status <front> --counts`, and what stays open.

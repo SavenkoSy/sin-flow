@@ -13,7 +13,7 @@ same first line. Else a comment with the first line `<!-- sin-flow:plan -->` and
 Else create one. Take only a `sin-flow:plan` comment of this plan. Over 60 000 bytes → `sin-flow-mirror --comment plan.md
 <dir>` writes and prints `<dir>/plan-mirror-<n>.md`: part 1 goes where `mirror.md` goes, each next part is the comment
 with its own first line `<!-- sin-flow:plan <id> part <n> -->`, edited in place the same way. The script does the split. Each new evidence file → one
-`sin-flow-gh issue comment --body-file`, from its own `sin-flow-mirror` copy without `--comment`. The script strips every local path.
+`sin-flow-gh issue comment --body-file mirror-<name>.md`, its own `sin-flow-mirror` copy without `--comment`. The script strips every local path.
 `sin-flow-gh issue comment` fails with a `GraphQL:` error → post the same file once through REST:
 `gh api repos/<slug>/issues/<N>/comments -F body=@<file>`.
 A multi-ticket plan goes to every ticket's issue.
@@ -37,8 +37,6 @@ A multi-ticket plan goes to every ticket's issue.
   With `tracker.write.assign: on` or `own`, also set the assignees back to `claims[<n>].was`. A person blocks it:
   also write an `ingest-miss:` line. In each case, name the blocker and what unblocks it. A switch that is off or absent: no board write, and the
   plan row says `board: not written (switch off)`.
-
-A local tracker: the disposition is the unit's row in the plan (`no code — <why>`).
 
 ## Step 10 — Hand off to sin-flow:exec and end the turn
 

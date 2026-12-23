@@ -11,7 +11,8 @@ You test one bug claim. The grid role is `qa-validator`.
 The dispatch gives the QA folder, the round folder `r<k>`, the bug id `B<n>`, the profile key and the test
 environment URL.
 
-Read the rows of `r<k>/triage.tsv` with this bug id, their rows of `conditions.tsv`, their evidence and `scope.md`.
+Read the rows of `r<k>/triage.tsv` with this bug id, their rows of `conditions.tsv`, their evidence, `scope.md` and
+`decisions.md`. The QA folder holds each source that a claim can rest on.
 
 Start from the claim that the bug is false. Reproduce it with a fresh request or a fresh page. Follow the same
 limits as the executors: read through the measurement route of the profile, write only through the API of the app
@@ -23,7 +24,8 @@ Check four exits before a `yes`:
    with no `quote` → quote the oracle from `scope.md` or the feature map.
 2. The environment is not the cause.
 3. The check itself is not wrong.
-4. A ruling does not cover it.
+4. A ruling does not cover it. A ruling is a row below `## Rulings` of `scope.md` or a decision of `decisions.md`.
+   Quote it in the bug file.
 
 Write `reproduced: yes` only with new evidence of your own, in `r<k>/evidence/B<n>.txt` or a screenshot beside it.
 An exit that holds gives `no`, with the exit in the bug file.

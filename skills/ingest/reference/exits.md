@@ -139,8 +139,8 @@ code cited as a permalink at the base SHA, a local source or evidence file summa
   the same first line (`gh api -X PATCH repos/<slug>/issues/comments/<id> -F body=@mirror.md`).
 - Over 60 000 bytes: `sin-flow-mirror --comment plan.md <dir>` writes `<dir>/plan-mirror-<n>.md`. Part 1 is the
   plan comment, and each next part is one more comment.
-- Each evidence file: one `sin-flow-gh issue comment --body-file` (not in upstream mode), from its own
-  `sin-flow-mirror <file>` copy without `--comment`. Write each copy to its own path, apart from the plan copy.
+- Each evidence file: one `sin-flow-gh issue comment --body-file mirror-<name>.md` (not in upstream mode), its own
+  `sin-flow-mirror <file>` copy without `--comment`, apart from the plan copy.
 - `sin-flow-gh issue comment` fails with a `GraphQL:` error → post the same file once through REST:
   `gh api repos/<slug>/issues/<N>/comments -F body=@<file>`.
 

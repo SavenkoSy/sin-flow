@@ -140,6 +140,23 @@ one_reason "one K row" review
 [ "$(cat "$CASE/work/look.tsv")" = "review	lib/a.rb:1" ] || fail "the look list does not name the line of the finding"
 
 new_case on lib/a.rb
+review_pkg "" "$(git rev-parse main)" "K1 | med | possible | lib/a.rb:1 | claim"
+review_pkg -2 "$head" "K1 | low | possible | lib/a.rb:1 | claim"
+one_reason "a low row in the second package" review
+
+new_case on lib/a.rb
+review_pkg "" "$(git rev-parse main)" "K1 | med | possible | lib/a.rb:1 | claim"
+review_pkg -2 "$(git rev-parse main)" "K1 | low | possible | lib/a.rb:1 | claim"
+review_pkg -3 "$head" "K1 | low | possible | lib/a.rb:1 | claim"
+expect "a low row in the third package" 0 "AUTOMERGE on · merge" "on	merge	-"
+
+new_case on lib/a.rb
+review_pkg "" "$(git rev-parse main)" "K1 | med | possible | lib/a.rb:1 | claim"
+review_pkg -2 "$(git rev-parse main)" "K1 | low | possible | lib/a.rb:1 | claim"
+review_pkg -3 "$head" "K1 | med | possible | lib/a.rb:1 | claim"
+one_reason "a med row in the third package" review
+
+new_case on lib/a.rb
 review_pkg "" "$head" "" yes
 one_reason "BLOCKING: yes" review
 

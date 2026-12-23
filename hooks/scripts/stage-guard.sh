@@ -208,6 +208,15 @@ board_rule() {
   fi
 }
 
+small_edit() {
+  local max lines
+  [ "$tool" = Edit ] || return 1
+  max=$("$profile" user exec_edit_lines 2>/dev/null)
+  case "$max" in ''|0|*[!0-9]*) return 1 ;; esac
+  lines=$(jq -r '[(.tool_input.old_string, .tool_input.new_string) // "" | rtrimstr("\n") | split("\n") | length] | max' <<<"$input" 2>/dev/null)
+  [ "${lines:-999}" -le "$max" ]
+}
+
 edit_rules() {
   local d live="" top
   [ -n "$path" ] || return 0
@@ -232,7 +241,8 @@ edit_rules() {
   if [ -z "$agent_id" ]; then
     top=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null)
     if [ -n "$top" ] && [[ $path == "$top"/* ]] && in_stage exec; then
-      deny exec-main-edit "$path" 'The exec session edits no repo file. Write the finding into a brief and dispatch `sin-flow:implementer` with the grid role `fix`. Then read its return block and go on.'
+      small_edit && return 0
+      deny exec-main-edit "$path" 'This change is too large for the exec session. Write the finding into a brief and dispatch `sin-flow:implementer` with the grid role `fix`. Then read its return block and go on.'
     fi
   fi
 

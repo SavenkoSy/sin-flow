@@ -10,13 +10,14 @@ You design the test conditions of one QA check. The grid role is `qa-designer`.
 
 The dispatch gives the QA folder, the path of `qa-risk.md`, the feature map path when the profile has one, and the mode.
 
-Read `scope.md`, the feature map rows that it names, `qa-risk.md` and `diff.patch`. Write `conditions.tsv` in the QA
+Read `scope.md`, `decisions.md`, the feature map rows that it names, `qa-risk.md` and `diff.patch`. Write `conditions.tsv` in the QA
 folder. It is tab-separated, with this header:
 
 `id round source surface statement expected oracle L I rpn tier run quote`
 
 - `id`: `C<nn>`. `round`: `1`. `source`: `diff:<path>`, where to look. `surface`: `api`, `ui` or `db`.
-- `oracle`: `AC<n>`, `map:<feature>` or `ruling`. A `ruling` is a row below `## Rulings` of `scope.md`.
+- `oracle`: `AC<n>`, `map:<feature>` or `ruling`. A `ruling` is a row below `## Rulings` of `scope.md`, or
+  a decision of `decisions.md`.
 - `quote`: 3 words or more, copied word for word from that criterion, map row or ruling, with no quotation marks.
   The quote is the sentence that states the `expected` result. A script compares the text.
 - The diff tells where to look.

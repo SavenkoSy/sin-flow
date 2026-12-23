@@ -38,6 +38,9 @@ mk_repo() {
 mk_repo repo feat
 mk_repo repo-main main
 mk_repo ok feat a2.txt
+mk_repo picking feat
+echo t >> "$scratch/picking/a.txt"
+git -C "$scratch/picking" rev-parse HEAD > "$scratch/picking/.git/CHERRY_PICK_HEAD"
 mk_repo sec1 feat .env
 mk_repo sec2 feat k/id_rsa
 mk_repo sec3 feat tls/site.pem

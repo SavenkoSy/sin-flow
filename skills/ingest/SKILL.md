@@ -164,8 +164,10 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/ingest/reference/measure.md` and follow it. S
 
 ## 4. Talk to the user
 
-The first message: what happens and why, the evidence for each half, and the recommended exit, in the
-user's chat language. Mechanism first, questions after. It says what is true today, read from the code or measured.
+The first message, in the user's chat language: one plain sentence with what happens and why, with no repo,
+table or `file:line` in it. Then the evidence for each half and the recommended exit. Questions come last.
+A cause that you only read in code is "not checked" there. Run the read-only check that proves it before you
+offer options, and do not ask for permission to run it.
 
 **Then one question per turn.** Each question names the decision, two or three options, and your pick
 with why. Product decisions only — contract, semantics, what a number counts, what the user

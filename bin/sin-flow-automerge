@@ -73,13 +73,14 @@ at_head() {
 review_clean() {
   grep -q '^VERIFY · ' "$1/verdict.md" 2>/dev/null || return 1
   grep -q '^BLOCKING: no' "$1/verdict.md" || return 1
-  grep -qE '^K[0-9]+ [|] ' "$1/verdict.md" && return 1
+  grep -qE "^K[0-9]+ [|] $blocking_rows" "$1/verdict.md" && return 1
   grep -qsE '^lens .* failed' "$1/failed.txt" && return 1
   return 0
 }
 
 review_passes() {
-  local pkg found=1
+  local pkg found=1 blocking_rows=""
+  [ "$(ls "$work"/final-review*/verdict.md 2>/dev/null | wc -l)" -lt 3 ] || blocking_rows='(high|med) '
   for pkg in "$work"/final-review*; do
     at_head "$pkg" || continue
     review_clean "$pkg" || return 1

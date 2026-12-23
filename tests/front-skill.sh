@@ -43,10 +43,15 @@ next_stage=$(section 6)
 close_at=$(at "$next_stage" 'sin-flow-front close <front> <unit> --stop')
 set_at=$(at "$next_stage" 'sin-flow-front set <front> <unit> <column> <value>')
 open_at=$(at "$next_stage" 'sin-flow-front open <front> <unit>')
-answer_at=$(at "$next_stage" 'sin-flow-front answer <front> <n> ledger')
-[ -n "$close_at" ] && [ -n "$set_at" ] && [ -n "$open_at" ] && [ -n "$answer_at" ] && ok || fail "section 6 misses the answer, the close, the set or the open"
-[ "$answer_at" -lt "$close_at" ] && [ "$close_at" -lt "$set_at" ] && [ "$set_at" -lt "$open_at" ] && ok || fail "section 6 must answer, close, set planned, then open"
+seen_at=$(at "$next_stage" 'sin-flow-front seen <front> <n>')
+[ -n "$close_at" ] && [ -n "$set_at" ] && [ -n "$open_at" ] && [ -n "$seen_at" ] && ok || fail "section 6 misses the seen, the close, the set or the open"
+[ "$seen_at" -lt "$close_at" ] && [ "$close_at" -lt "$set_at" ] && [ "$set_at" -lt "$open_at" ] && ok || fail "section 6 must mark seen, close, set planned, then open"
 has_in() { case "$2" in *"$3"*) ok ;; *) fail "$1 misses [$3]" ;; esac; }
+case "$next_stage" in *'sin-flow-front answer'*) fail "section 6 answers a tab that ended" ;; *) ok ;; esac
+has "$worker" 'sin-flow-handoff <the arguments of the stage> && sin-flow-front report done "$(cat <file>)"'
+has "$skill" 'gh pr merge <number> -R <owner/repo> --<method> --match-head-commit <sha>'
+has "$skill" 'His word holds for that PR at that head.'
+has "$worker" 'The coordinator merges on the word of the owner'
 has_in "section 6 sets the state last" "$next_stage" 'Set the state last.'
 
 loop=$(section 4)
@@ -92,7 +97,7 @@ tab_open=$(at "$close_rules" 'Then run `sin-flow-front open <front> <unit>`.')
 has_in "section 8 names starting" "$close_rules" 'A unit that stays in the state `starting` with no tab means that an `open` died. Run `sin-flow-front set <front> <unit> state planned`. Then run `sin-flow-front open <front> <unit>`.'
 
 front="$root/bin/sin-flow-front"
-coord_subs=" start add open adopt set seen log status inbox answer steer close successor codex take whois "
+coord_subs=" start add open adopt set seen log status inbox answer steer close account successor codex take whois "
 worker_subs=" ask report want whoami "
 for sub in $(grep -ohE 'sin-flow-front [a-z]+' "$skill" | awk '{print $2}' | sort -u); do
   case "$coord_subs" in *" $sub "*) ok ;; *) fail "SKILL.md names sin-flow-front $sub, not a coordinator subcommand" ;; esac

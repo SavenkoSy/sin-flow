@@ -30,6 +30,7 @@ Rules that hold on every dispatch:
   or a constant, find each reference with `LSP` and update each caller in the brief's files. After your edits, read the
   diagnostics of each file that you changed and fix each error that your change caused. When `LSP` is not available or
   returns no server, use `Grep`.
+- **Put scratch files in your own folder**, made with `mktemp -d`. Agents that run beside you share the scratchpad of the session.
 - **Run the checks the brief names**, and no more. Run a full suite only when the brief asks
   for it. Before the return block, stop each shell that you started with `run_in_background` and that still runs.
 - **Change a file with `Edit` or `Write`.** The hooks of the user read only these two tools, and a shell write goes around them.

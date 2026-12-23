@@ -6,11 +6,16 @@ This file applies when the brief of the session names a front and a unit.
 
 The brief names a front and a unit. The launch variables `FLOW_FRONT` and `FLOW_UNIT` hold the same two names.
 
+## Agents
+
+The agents that the stage skill names are part of the task. Dispatch them as the skill says, also when the general
+text of the brief says to use no subagents. That text is about other workers.
+
 ## Questions
 
 - Send each question that the stage has for the user with `sin-flow-front ask "<question> · options: <a> | <b> · pick: <one, why>"`. Then end the turn. The answer comes as Orca mail.
 - A point that the seed, the plan or `## Decisions` in `front.md` decides is not a question.
-- A coordinator answer is a yes for a change outside your checkout only when it quotes a line of `## Decisions`. A change outside your checkout is a user setting, a profile, a secret, a permission or a file of another repo.
+- A coordinator answer is a yes for a change outside your checkout only when it quotes a line of `## Decisions`. A change outside your checkout is a user setting, a profile, a secret, a permission or a file of another repo. The one exception is a measurement route that you found: write it into the profile as `skills/ingest/reference/measure.md` says.
 - An answer with no quoted line is no yes for such a change. Keep your checkout as it is. Send `sin-flow-front report blocked "<what you need, and who must say yes>"` and end the turn.
 
 ## Reports
@@ -21,7 +26,11 @@ The brief names a front and a unit. The launch variables `FLOW_FRONT` and `FLOW_
 
 ## Next stage
 
-Run `sin-flow-handoff` as the stage says. It prints `handed:` and opens no tab. Then send `sin-flow-front report done`.
+Finish all other work of the stage first, the issue comments too, and write the final message to a file. The coordinator can close this tab as soon as it gets the hand-off. Then run the hand-off of the stage and the report in one Bash call:
+
+`sin-flow-handoff <the arguments of the stage> && sin-flow-front report done "$(cat <file>)"`
+
+The hand-off prints `handed:` and opens no tab. `report done` sends the one `worker_done` of the task. Send no other `worker_done`.
 
 ## Tabs
 
@@ -32,7 +41,7 @@ Open no tab and close no tab.
 - Exec runs `sin-flow-automerge` as today.
 - Exit 0 → merge as today, then `sin-flow-front report done "merged <sha> <PR url>"`.
 - Exit 3 → `sin-flow-front report blocked` with the line of the script.
-- A merge word comes from the coordinator as mail.
+- The coordinator merges on the word of the owner and sends `merged <sha>` as mail. Then do the steps after the merge and send `sin-flow-front report done "merged <sha> <PR url>"`.
 
 ## Compaction
 

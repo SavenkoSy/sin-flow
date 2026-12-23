@@ -224,16 +224,34 @@ cmd_wait() {
 }
 
 cmd_notes() {
-  local work="$HOME/.claude/sin-flow/work" globs hashes p hit hits=0
+  local work="$HOME/.claude/sin-flow/work" key=$1 globs hashes="" p hit hits=0
+  ordered() {
+    local plan
+    git cat-file -e "HEAD:$1" 2>/dev/null && return 0
+    for plan in "$work/$key"/*/plan.md; do
+      [ -f "$plan" ] && awk -v p="$1" '
+        { s = $0
+          while ((i = index(s, p)) > 0) {
+            if (substr(" " s, i, 1) !~ /[A-Za-z0-9_.\/-]/ && substr(s, i + length(p), 1) !~ /[A-Za-z0-9_\/-]/) { found = 1; exit }
+            s = substr(s, i + 1)
+          } }
+        END { exit !found }' "$plan" && return 0
+    done
+    return 1
+  }
+  copy_of_note() {
+    [ -f "$1" ] && ! ordered "$1" || return 1
+    [ -n "$hashes" ] || hashes=$(find "$work" -type f ! -path '*/.git/*' \( -name '*.md' -o -name '*.tsv' -o -name '*.log' -o -name '*.txt' -o -name '*.commands' -o -name '*.patch' \) -exec grep -Il . {} + 2>/dev/null | tr '\n' '\0' | xargs -0 git hash-object 2>/dev/null | sort -u)
+    grep -qxF "$(git hash-object "$1")" <<<"$hashes"
+  }
   globs="$(sin-flow-profile user notes_globs 2>/dev/null) $(sin-flow-profile "$1" get notes.paths 2>/dev/null)"
-  hashes=$(find "$work" -type f ! -path '*/.git/*' \( -name '*.md' -o -name '*.tsv' -o -name '*.log' -o -name '*.txt' -o -name '*.commands' -o -name '*.patch' \) -exec grep -Il . {} + 2>/dev/null | tr '\n' '\0' | xargs -0 git hash-object 2>/dev/null | sort -u)
   while IFS= read -r p; do
     [ -z "$p" ] && continue
     [ ! -e "$p" ] && [ ! -L "$p" ] && git cat-file -e "HEAD:$p" 2>/dev/null && continue
     hit=$(printf '%s\n' "$p" | awk -v globs="$globs" 'function g2r(g){gsub(/[.+^$(){}|\\]/,"\\\\&",g);gsub(/\*/,"[^\n]*",g);gsub(/\?/,".",g);return "^" g "$"} {n=split(globs,a," ");for(i=1;i<=n;i++) if($0 ~ g2r(a[i])){print 1;exit}}')
     if [ -n "$hit" ] && ! git cat-file -e "HEAD:$p" 2>/dev/null; then hit=1
     elif [ -L "$p" ] && [[ $(readlink -f "$p") == "$work"/* ]]; then hit=1
-    elif [ -f "$p" ] && grep -qxF "$(git hash-object "$p")" <<<"$hashes"; then hit=1
+    elif copy_of_note "$p"; then hit=1
     else hit=
     fi
     [ -n "$hit" ] && { echo "L1 $p"; hits=$((hits + 1)); }

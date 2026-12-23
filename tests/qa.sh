@@ -274,6 +274,64 @@ run conditions "$qa"
 expect_eq "conditions with zero run rows rc" 1 "$rc"
 expect_has "conditions with zero run rows" "CONDITIONS zero rows with run yes" "$out"
 
+header > "$qa/conditions.tsv"
+run conditions "$qa"
+expect_eq "conditions with no row rc" 5 "$rc"
+expect_eq "conditions with no row" "CONDITIONS none: no row in conditions.tsv" "$out"
+
+{ good; cond C05 3 3 9 P1 ruling api "keeps the old price"; } > "$qa/conditions.tsv"
+run conditions "$qa"
+expect_eq "a ruling in no file rc" 1 "$rc"
+printf '## Decisions (locked)\n\n- The import keeps the old\n  price of a sale.\n' > "$qa/decisions.md"
+run conditions "$qa"
+expect_eq "a ruling quoted from decisions.md rc" 0 "$rc"
+rm -f "$qa/decisions.md"
+
+surface_case() {
+  printf '%s\n' "${@:4}" > "$qa/files.txt"
+  run surface "$qa"
+  expect_eq "$1 rc" "$2" "$rc"
+  expect_has "$1" "$3" "$out"
+}
+surface_case "a docs PR has no surface" 5 "SURFACE none: 3 files" CLAUDE.md .claude/skills/x/SKILL.md docs/plan.md
+surface_case "a test and CI PR has no surface" 5 "SURFACE none: 2 files" src/a.test.ts .github/workflows/ci.yml
+surface_case "a package file is a surface" 0 "SURFACE yes: 1 files, first package.json" package.json src/a.test.ts
+surface_case "a docs page is a surface" 0 "SURFACE yes: 1 files, first docs/page.mdx" docs/page.mdx
+surface_case "a lower case text file is a surface" 0 "SURFACE yes: 1 files, first app/prompts/mail.md" app/prompts/mail.md
+
+keys
+run ready demo "$repo"
+expect_eq "ready with no key" "READY: no measure.preflight in the profile" "$out"
+keys "measure.preflight=true"
+run ready demo "$repo"
+expect_eq "ready rc" 0 "$rc"
+expect_eq "ready" "READY" "$out"
+keys "measure.preflight=echo vpn is off; exit 1"
+run ready demo "$repo"
+expect_eq "not ready rc" 4 "$rc"
+expect_eq "not ready" "NOT READY: vpn is off" "$out"
+keys "measure.preflight=test -d .git"
+run ready demo "$repo"
+expect_eq "ready runs in the checkout" "READY" "$out"
+keys
+
+printf 'one\n' > "$repo/one.rb"
+git -C "$repo" add one.rb
+git -C "$repo" commit -q -m one
+one=$(git -C "$repo" rev-parse HEAD)
+printf '#!/usr/bin/env bash\nexit 1\n' > "$scratch/bin/sin-flow-gh"
+chmod +x "$scratch/bin/sin-flow-gh"
+run diff "$qa/d1" "$one" https://github.com/o/r/pull/7 "$repo"
+expect_eq "diff from git when GitHub refuses" "DIFF git: 1 files of $one" "$out"
+expect_eq "diff from git names the file" "one.rb" "$(cat "$qa/d1/files.txt")"
+expect_has "diff from git holds the patch" "+one" "$(cat "$qa/d1/diff.patch")"
+run diff "$qa/d2" 0123456789 https://github.com/o/r/pull/7 "$repo"
+expect_eq "diff with no source rc" 2 "$rc"
+printf '#!/usr/bin/env bash\ncase "$*" in *--name-only*) echo gh.rb ;; *) echo patch ;; esac\n' > "$scratch/bin/sin-flow-gh"
+run diff "$qa/d3" "$one" https://github.com/o/r/pull/7 "$repo"
+expect_eq "diff from GitHub" "DIFF gh: 1 files" "$out"
+rm -f "$scratch/bin/sin-flow-gh"
+
 evidence() { local id; for id in "$@"; do echo "200 ok" > "$r/evidence/$id.txt"; done; }
 
 verdict() { run verdict "$qa" "${1:-1}" demo 7 https://github.com/o/r/pull/7; }
@@ -571,6 +629,11 @@ run rerun "$qa" 2
 expect_eq "rerun adds the rows that the fix touched" "$(printf 'RERUN api C02\nRERUN ui C03 C05')" "$out"
 run rerun "$qa" 1
 expect_eq "rerun of round 1 rc" 2 "$rc"
+run rerun "$qa" 1 blocked
+expect_eq "rerun of the blocked rows of one round rc" 0 "$rc"
+expect_eq "rerun of the blocked rows of one round" "RERUN ui C05" "$out"
+run rerun "$qa" 1 other
+expect_eq "rerun with an unknown filter rc" 2 "$rc"
 run rerun "$qa" 3
 expect_eq "rerun with no verdict of the round before rc" 2 "$rc"
 

@@ -26,6 +26,7 @@ if [ "$1" = key ]; then
   case "$PWD" in */product) echo shop ;; */plain) echo plain ;; *) exit 1 ;; esac
   exit 0
 fi
+[ "$1" != user ] || { printf '%s\n' "${EDIT_LINES:-0}"; exit 0; }
 [ "$2" = get ] || exit 1
 case "$1:$3" in
   shop:repo.fork) echo upstream-org/upstream-repo ;;
@@ -297,5 +298,20 @@ out=$(hook_input Edit "$plain/a.rb" "$plain" "$transcript" s2 | env HOME="$home"
 cases=$((cases + 1))
 jq -e '.hookSpecificOutput.permissionDecision == "deny"' <<<"$out" > /dev/null || fail "a transcript with a flow command: no deny"
 echo "transcript scan: deny"
+
+small() {
+  local want=$1 lines=$2 max=$3 tool=${4:-Edit} text out got=pass
+  text=$(seq 1 "$lines")
+  echo "exec 7 sin-flow:exec" > "$home/.claude/state/sessions/s1.flow-stage"
+  out=$(jq -cn --arg p "$plain/app/a.rb" --arg n "$text" --arg cwd "$plain" --arg t "$tool" '{session_id: "s1", tool_name: $t, cwd: $cwd, tool_input: {file_path: $p, old_string: "x", new_string: $n}}' \
+    | env HOME="$home" CLAUDE_PLUGIN_ROOT="$plugin" EDIT_LINES="$max" bash "$plugin/hooks/scripts/stage-guard.sh")
+  [ -z "$out" ] || got=deny
+  cases=$((cases + 1))
+  [ "$got" = "$want" ] || fail "small edit: $lines lines, limit $max, $tool: want $want, got $got"
+}
+small pass 10 10
+small deny 11 10
+small deny 1 0
+small deny 1 10 Write
 
 echo "ok: $cases runs"

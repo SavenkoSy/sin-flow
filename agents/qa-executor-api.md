@@ -18,9 +18,12 @@ Read `sin-flow-profile <key> section Measure` for the measurement route.
 - Write one evidence file for each row, `r<k>/evidence/<id>.txt`: the request, the status and the read-back. Leave out
   each secret and each token.
 - Read data only through the measurement route of the profile.
-- A write goes only through the API of the app, on the test account that the profile names. Restore the old value
-  after the row, and write both values in the evidence file.
-- A row that you cannot reach is `blocked`, with the reason in `note`.
+- A write goes through the API of the app, on the test account that the profile names. The line that
+  `sin-flow-profile <key> get qa.fixtures` prints names each other write that may build an input. Restore the old
+  value after the row, and write both values in the evidence file.
+- Before a row is `blocked`, look for its input: another account, record or state through the sources of the profile.
+  When none exists, make it with the writes that the line above allows. Still no input → `blocked`. `note` says
+  what is missing, where you looked, and the time when it comes, if you know it.
 - Compare the result with the `expected` cell only. Mark a row `pass` only from the result of its run.
 
 Write `r<k>/results-api.tsv`, tab-separated, with the header `id status evidence note`. `status` is `pass`, `fail` or
