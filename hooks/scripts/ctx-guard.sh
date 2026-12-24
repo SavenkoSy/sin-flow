@@ -46,26 +46,33 @@ fi
 [ -n "$stage_line" ] || exit 0
 [ "$skill" != sin-flow:setup ] || exit 0
 guard="$dir/$sid.guard"
-used=$(jq -r '.used_pct // empty' "$sj" 2>/dev/null)
-win=$(jq -r '.window // empty' "$sj" 2>/dev/null)
-case "$win" in ''|*[!0-9]*) win=$window ;; esac
-if [ -z "$used" ] && [ -f "$tp" ]; then
-  tokens=$(tail -n 400 "$tp" | jq -rs '
-    map(select(.type == "assistant" and .message.usage != null)) | last // empty
-    | .message.usage | (.input_tokens // 0) + (.cache_read_input_tokens // 0) + (.cache_creation_input_tokens // 0)' 2>/dev/null)
-  case "$tokens" in ''|*[!0-9]*) ;; *) used=$(( tokens * 100 / window )) ;; esac
-fi
 configured=$(user_pref context_guard)
 case "$configured" in ''|*[!0-9]*) configured=40 ;; esac
 thr=${CTX_GUARD_THRESHOLD:-$configured}
 [ "$thr" != 0 ] || exit 0
+win=$(jq -r '.window // empty' "$sj" 2>/dev/null)
+case "$win" in ''|*[!0-9]*) win=$window ;; esac
+tokens=$(jq -r '.total_input_tokens // empty' "$sj" 2>/dev/null)
+case "$tokens" in 0|*[!0-9]*) tokens="" ;; esac
+if [ -z "$tokens" ] && [ -f "$tp" ]; then
+  tokens=$(tail -n 400 "$tp" | jq -rs '
+    map(select(.type == "assistant" and .message.usage != null)) | last // empty
+    | .message.usage | (.input_tokens // 0) + (.cache_read_input_tokens // 0) + (.cache_creation_input_tokens // 0)' 2>/dev/null)
+fi
+shown_i=$(jq -r '.used_pct // empty' "$sj" 2>/dev/null)
+shown_i=${shown_i%.*}
+case "$shown_i" in *[!0-9]*) shown_i="" ;; esac
+case "$tokens" in
+  ''|0|*[!0-9]*)
+    [ -n "$shown_i" ] || exit 0
+    tokens=$(( shown_i * win / 100 )) ;;
+esac
+real_i=$(( tokens * 100 / win ))
+[ "${shown_i:-0}" -le "$real_i" ] || real_i=$shown_i
 last_ctx=0
 [ -f "$guard" ] && last_ctx=$(sed -n 1p "$guard")
 last_ctx=${last_ctx:-0}
-used_i=${used%.*}
-case "$used_i" in ''|*[!0-9]*) exit 0 ;; esac
-real_i=$used_i
-used_i=$(( real_i * win / window ))
+used_i=$(( tokens * 100 / window ))
 [ "$real_i" -lt 80 ] || [ "$used_i" -ge "$thr" ] || used_i=$thr
 [ "$used_i" -ge "$thr" ] || { rm -f "$guard"; exit 0; }
 level=$(( used_i / 5 * 5 ))

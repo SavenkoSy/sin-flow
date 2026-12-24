@@ -211,6 +211,11 @@
       ],
       "default": "off"
     },
+    "coordinator_home": {
+      "type": "string",
+      "title": "Folder of the coordinator tabs",
+      "description": "An absolute path or a ~/ path of one folder. Each coordinator tab opens in it. Add the folder to Orca as a project first. Empty: a coordinator runs in the folder where you start it."
+    },
     "front_max_live": {
       "type": "number",
       "title": "Units of a front at one time",

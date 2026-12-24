@@ -18,10 +18,10 @@ fresh_home() {
 }
 
 fresh_home
-stdin=$(jq -cn --arg tp "$HOME/cfg/projects/p/s1.jsonl" '{session_id:"s1",transcript_path:$tp,rate_limits:{five_hour:{used_percentage:95},seven_day:{used_percentage:40}},context_window:{used_percentage:12}}')
+stdin=$(jq -cn --arg tp "$HOME/cfg/projects/p/s1.jsonl" '{session_id:"s1",transcript_path:$tp,rate_limits:{five_hour:{used_percentage:95},seven_day:{used_percentage:40}},context_window:{used_percentage:12,total_input_tokens:120500}}')
 out=$(printf '%s' "$stdin" | sh "$wrapper")
 expect_eq "case 1 stdout" "Claude · 12 %" "$out"
-expect_eq "case 1 state" "{\"used_pct\":12,\"window\":null,\"limit_5h\":95,\"limit_5h_reset\":null,\"limit_7d\":40,\"limit_7d_reset\":null,\"config_home\":\"$HOME/cfg\"}" "$(cat "$HOME/.claude/state/sessions/s1.json")"
+expect_eq "case 1 state" "{\"used_pct\":12,\"total_input_tokens\":120500,\"window\":null,\"limit_5h\":95,\"limit_5h_reset\":null,\"limit_7d\":40,\"limit_7d_reset\":null,\"config_home\":\"$HOME/cfg\"}" "$(cat "$HOME/.claude/state/sessions/s1.json")"
 
 fresh_home
 stdin='{"session_id":"s2","note":"a\nb","context_window":{"used_percentage":5}}'

@@ -1,97 +1,9 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-scratch=$(mktemp -d)
-trap 'rm -rf "$scratch"' EXIT
-export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
-export FLOW_HOME="$scratch/flow"
-export FLOW_QA_POLL=0
-cases=0
-
-fail() { echo "FAIL: $*" >&2; exit 1; }
-
-expect_eq() {
-  cases=$((cases + 1))
-  [ "$2" = "$3" ] || fail "$1: want [$2], got [$3]"
-}
-
-expect_has() {
-  cases=$((cases + 1))
-  case "$3" in *"$2"*) ;; *) fail "$1: want substring [$2], got [$3]" ;; esac
-}
-
-expect_not() {
-  cases=$((cases + 1))
-  case "$3" in *"$2"*) fail "$1: did not want [$2], got [$3]" ;; esac
-}
-
-mkdir -p "$scratch/bin" "$scratch/profile"
-cat > "$scratch/bin/sin-flow-profile" <<'EOF'
-#!/usr/bin/env bash
-[ "$1" = demo ] || exit 2
-case "$2" in
-  dir) echo "$PROFILE_DIR" ;;
-  get) v=$(grep "^$3=" "$PROFILE_KEYS" 2>/dev/null | head -1 | cut -d= -f2-); [ -n "$v" ] || exit 1; printf '%s\n' "$v" ;;
-  fields) sed 's/=/: /' "$PROFILE_KEYS" 2>/dev/null ;;
-  *) exit 1 ;;
-esac
-EOF
-cat > "$scratch/bin/gh" <<'EOF'
-#!/usr/bin/env bash
-exit 1
-EOF
-chmod +x "$scratch/bin/sin-flow-profile" "$scratch/bin/gh"
-export PROFILE_DIR="$scratch/profile" PROFILE_KEYS="$scratch/keys"
-
-run() {
-  out=$(PATH="$scratch/bin:$PATH" "$root/bin/sin-flow-qa" "$@" 2>&1)
-  rc=$?
-}
-
-keys() { printf '%s\n' "$@" > "$PROFILE_KEYS"; }
-
-row() { local IFS=$'\t'; printf '%s\n' "$*"; }
-
-old_header() { row id round source surface statement expected oracle L I rpn tier run; }
-
-header() { row id round source surface statement expected oracle L I rpn tier run quote; }
-
-new_qa() {
-  qa=$(mktemp -d "$scratch/qa.XXXXXX")
-  r="$qa/r1"
-  mkdir -p "$r/evidence"
-  bare_scope api
-  echo "LIVE def5678 via qa.live_cmd" > "$qa/live.txt"
-}
-
-bare_scope() { printf 'merge: abc1234\nsurfaces: %s\nAC1: The list shows the paid orders only.\n' "$1" > "$qa/scope.md"; }
-
-repo="$scratch/repo"
-git init -q "$repo"
-git -C "$repo" commit -q --allow-empty -m merge
-merged=$(git -C "$repo" rev-parse HEAD)
-git -C "$repo" commit -q --allow-empty -m later
-later=$(git -C "$repo" rev-parse HEAD)
-
-keys "qa.live_cmd=echo $later"
-run live demo "$merged" "$repo"
-expect_eq "live with a descendant SHA rc" 0 "$rc"
-expect_eq "live with a descendant SHA" "LIVE $later via qa.live_cmd" "$out"
-
-keys "qa.live_cmd=echo build 1234567 $later"
-run live demo "$merged" "$repo"
-expect_eq "live takes the last SHA token of the output" "LIVE $later via qa.live_cmd" "$out"
-
-keys "qa.live_cmd=echo $merged" "qa.live_wait=1"
-run live demo "$later" "$repo"
-expect_eq "live with an older SHA rc" 4 "$rc"
-expect_has "live with an older SHA" "NOT DEPLOYED: live commit $merged does not hold" "$out"
+source "$(dirname "${BASH_SOURCE[0]}")/qa-lib.sh"
 
 keys
-run live demo "$merged" "$repo"
-expect_eq "live with no route rc" 4 "$rc"
-expect_eq "live with no route" "NOT DEPLOYED: no live route in the profile" "$out"
 
 scope_file() {
   cat > "$qa/scope.md" <<EOF
@@ -307,46 +219,6 @@ surface_case "a package file is a surface" 0 "SURFACE yes: 1 files, first packag
 surface_case "a docs page is a surface" 0 "SURFACE yes: 1 files, first docs/page.mdx" docs/page.mdx
 surface_case "a lower case text file is a surface" 0 "SURFACE yes: 1 files, first app/prompts/mail.md" app/prompts/mail.md
 
-keys
-run ready demo "$repo"
-expect_eq "ready with no key" "READY: no measure.preflight in the profile" "$out"
-keys "measure.preflight=true"
-run ready demo "$repo"
-expect_eq "ready rc" 0 "$rc"
-expect_eq "ready" "READY" "$out"
-keys "measure.preflight=echo vpn is off; exit 1"
-run ready demo "$repo"
-expect_eq "not ready rc" 4 "$rc"
-expect_eq "not ready" "NOT READY: vpn is off" "$out"
-keys "sources.db.preflight=true" "sources.api.preflight=echo tunnel is closed; exit 1"
-run ready demo "$repo"
-expect_eq "not ready by a source rc" 4 "$rc"
-expect_eq "not ready by a source" "NOT READY: tunnel is closed" "$out"
-keys "sources.db.preflight=true"
-run ready demo "$repo"
-expect_eq "ready by a source" "READY" "$out"
-keys "measure.preflight=test -d .git"
-run ready demo "$repo"
-expect_eq "ready runs in the checkout" "READY" "$out"
-keys
-
-printf 'one\n' > "$repo/one.rb"
-git -C "$repo" add one.rb
-git -C "$repo" commit -q -m one
-one=$(git -C "$repo" rev-parse HEAD)
-printf '#!/usr/bin/env bash\nexit 1\n' > "$scratch/bin/sin-flow-gh"
-chmod +x "$scratch/bin/sin-flow-gh"
-run diff "$qa/d1" "$one" https://github.com/o/r/pull/7 "$repo"
-expect_eq "diff from git when GitHub refuses" "DIFF git: 1 files of $one" "$out"
-expect_eq "diff from git names the file" "one.rb" "$(cat "$qa/d1/files.txt")"
-expect_has "diff from git holds the patch" "+one" "$(cat "$qa/d1/diff.patch")"
-run diff "$qa/d2" 0123456789 https://github.com/o/r/pull/7 "$repo"
-expect_eq "diff with no source rc" 2 "$rc"
-printf '#!/usr/bin/env bash\ncase "$*" in *--name-only*) echo gh.rb ;; *) echo patch ;; esac\n' > "$scratch/bin/sin-flow-gh"
-run diff "$qa/d3" "$one" https://github.com/o/r/pull/7 "$repo"
-expect_eq "diff from GitHub" "DIFF gh: 1 files" "$out"
-rm -f "$scratch/bin/sin-flow-gh"
-
 evidence() { local id; for id in "$@"; do echo "200 ok" > "$r/evidence/$id.txt"; done; }
 
 verdict() { run verdict "$qa" "${1:-1}" demo 7 https://github.com/o/r/pull/7; }
@@ -517,75 +389,6 @@ expect_has "guard names a row moved to deferred" "GUARD: C03 run yes → deferre
 
 run verdict "$qa" x demo 7 https://github.com/o/r/pull/7
 expect_eq "verdict with a wrong round rc" 2 "$rc"
-cat > "$scratch/bin/gh" <<'EOF'
-#!/usr/bin/env bash
-filter=""
-prev=""
-for a in "$@"; do
-  [ "$prev" = --jq ] && filter=$a
-  prev=$a
-done
-case "$2" in
-  repos/o/r/commits/*) f="$GH_FIX/commit.json" ;;
-  "repos/o/r/commits?"*) f="$GH_FIX/page-${2##*page=}.json" ;;
-  repos/o/r/deployments/*/statuses) f="$GH_FIX/statuses.json" ;;
-  "repos/o/r/deployments?"*) f="$GH_FIX/deployments.json" ;;
-  repos/o/r/compare/*) f="$GH_FIX/compare.json" ;;
-  *) exit 1 ;;
-esac
-[ -f "$f" ] || exit 1
-jq -r "$filter" "$f"
-EOF
-export GH_FIX="$scratch/gh"
-mkdir -p "$GH_FIX"
-subjects() { jq -n '[$ARGS.positional[] | {commit: {message: (. + "\n\nbody")}}]' --args "$@"; }
-jq -n '{commit: {message: "later (#7)\n\nthe body of the merge commit"}}' > "$GH_FIX/commit.json"
-subjects "release 12" "later (#7)" merge > "$GH_FIX/page-1.json"
-
-keys "qa.live_cmd=echo $merged" "qa.live_wait=1" "repo.slug=o/r"
-run live demo "$later" "$repo"
-expect_eq "live by subject rc" 0 "$rc"
-expect_eq "live by subject" "LIVE $merged via subject" "$out"
-
-keys "qa.live_cmd=echo $later" "qa.live_wait=1" "repo.slug=o/r"
-run live demo "$merged" "$repo"
-expect_eq "an ancestor stays live by the SHA" "LIVE $later via qa.live_cmd" "$out"
-
-jq -n '{commit: {message: "later"}}' > "$GH_FIX/commit.json"
-keys "qa.live_cmd=echo $merged" "qa.live_wait=1" "repo.slug=o/r"
-subjects "release 12" later merge > "$GH_FIX/page-1.json"
-run live demo "$later" "$repo"
-expect_eq "a subject with no PR number rc" 4 "$rc"
-expect_has "a subject with no PR number" "NOT DEPLOYED: live commit $merged does not hold" "$out"
-jq -n '{commit: {message: "later (#7)"}}' > "$GH_FIX/commit.json"
-
-subjects "release 12" "later on (#7)" merge > "$GH_FIX/page-1.json"
-keys "qa.live_cmd=echo $merged" "qa.live_wait=1" "repo.slug=o/r"
-run live demo "$later" "$repo"
-expect_eq "no commit with the subject rc" 4 "$rc"
-expect_has "no commit with the subject" "NOT DEPLOYED: live commit $merged does not hold" "$out"
-
-subjects $(seq 1 100) > "$GH_FIX/page-1.json"
-subjects other "later (#7)" > "$GH_FIX/page-2.json"
-run live demo "$later" "$repo"
-expect_eq "the subject on the second page" "LIVE $merged via subject" "$out"
-
-subjects $(seq 1 100) > "$GH_FIX/page-2.json"
-subjects $(seq 1 100) > "$GH_FIX/page-3.json"
-subjects "later (#7)" > "$GH_FIX/page-4.json"
-run live demo "$later" "$repo"
-expect_eq "the subject after 300 commits rc" 4 "$rc"
-
-subjects "later (#7)" > "$GH_FIX/page-1.json"
-echo '[{"id": 1, "sha": "fedcba9"}]' > "$GH_FIX/deployments.json"
-echo '[{"state": "success"}]' > "$GH_FIX/statuses.json"
-echo '{"status": "diverged"}' > "$GH_FIX/compare.json"
-keys "qa.environment=test" "qa.live_wait=1" "repo.slug=o/r"
-run live demo "$later" "$repo"
-expect_eq "an environment deployment by subject" "LIVE fedcba9 via subject" "$out"
-
-printf '#!/usr/bin/env bash\nexit 1\n' > "$scratch/bin/gh"
-
 new_qa
 { good; cond C05 3 3 9 P1 AC1 api "shows the unpaid orders"; } > "$qa/conditions.tsv"
 run conditions "$qa"

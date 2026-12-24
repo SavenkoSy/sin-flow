@@ -121,8 +121,8 @@ for each hit and exits 1 when there is one. Run it on every commit, also when ea
    `NOTE`. Keep HEAD on the branch that you started on in this mode. Before the script and after it, `git branch
    --show-current` must print the branch you started on. Empty or different → `STATUS: blocked`, `NOTE: HEAD moved
    to <ref>`. Put only the result line of the gate in the return.
-   A green run also writes `<log>.green`: the `HEAD` it ran on and the tree ids of the checkout it tested. A red run
-   and a `commands: true` run write none. `ship` and `commit` read that record through `sin-flow-gate green-for`.
+   A green run also writes `<log>.green`: the `HEAD` it ran on and the tree ids of the checkout it tested. A red run,
+   a `commands: true` run and a run with only package install commands write none. `ship` and `commit` read that record through `sin-flow-gate green-for`.
 4. `canary` given and the profile sets `gates.spec_cmd` → after a green step 3, for each unit line run
    `sin-flow-gate canary <work_dir> <unit> <base> '<gates.spec_cmd>' <files…>` and put its line in a `NOTE` as it
    prints it. `<unit>` is the first word of the unit line as the caller wrote it. Use that word as the unit, also when it differs from the ticket id,
@@ -135,7 +135,7 @@ for each hit and exits 1 when there is one. Run it on every commit, also when ea
 
 ## Mode `local` — commit, no push
 
-1. `git status --porcelain -uall`, `git diff`, `git diff --cached`, `git log --oneline -5`; read new
+1. `git status --porcelain -uall`, `git diff --no-textconv`, `git diff --cached --no-textconv`, `git log --oneline -5`; read new
    untracked files except L1 hits.
 2. Branch. On the base branch → create the convention branch. On a `worktree-*` branch or any other
    non-conforming branch → `git branch -m` in place (a worktree is bound to its branch). A conforming
@@ -186,13 +186,13 @@ the branch is ahead of `<push-remote>` → skip steps 4–6, run the green check
    Body: `body_file`, else write `<work_dir>/pr-body.md` from the caller's paragraph and the diff.
    Shape, in order: a signature line `[<ID>]` when there is an id; `Ref #<N>` for a GitHub issue —
    non-closing, verified with `sin-flow-gh issue view <N> -R <repo.slug>`, and
-   omitted for a non-GitHub prefix; then `## Why`, `## What`, `## Rollback` — a heading with no
+   omitted for a non-GitHub prefix or with `pr.relink_after_bot: on`, because a workflow of that repo owns the issue link; then `## Why`, `## What`, `## Rollback` — a heading with no
    content says so on its own line. No Test plan, no QA checklist. `wc -w` ≤ 200; over → cut words that carry no fact.
    Run `git diff --stat origin/<base>...HEAD` and make sure What accounts for every file in it.
    `shots` given → § Screens step 1 adds the last heading to the body file.
 5. Upstream mode: `sin-flow-gh pr create -R <repo.slug> --base <base> --head <fork-owner>:<branch> --title '<title>' --body-file <path>` —
    no `--assignee`, no `--milestone`, no assignee retry. Otherwise `sin-flow-gh pr create --base <base> --head <branch> --assignee @me --title '<title>' --body-file <path>`, plus `--draft` when `draft` is true, plus
-   `--milestone '<milestone>'` when `tracker.board` is set and the `Ref #<N>` issue has one
+   `--milestone '<milestone>'` when `tracker.board` is set and the GitHub issue `<N>` has one
    (`sin-flow-gh issue view <N> -R <repo.slug> --json milestone`);
    title = the convention subject. Then run `git log --format=%s origin/<base>..HEAD | grep -oE '\[[A-Z]+-[0-9]+\]' |
    sort -u -t- -k2n | tr -d '\n'`. When it prints more than one id, the title starts with that text. The caller's

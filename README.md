@@ -184,6 +184,12 @@ stage starts as `cloud_local` says (default `auto`). The profile key `cloud.stag
 - `/sin-flow:setup` reports what the cloud route lacks. `sin-flow-cloud probe --start` starts a session that reports
   what the cloud VM loaded.
 
+### Coordinator
+
+The `coordinator` option turns on `/sin-flow:coordinator`. The `front_max_live` option (default 3) is the number of units of one front that run at one time.
+
+The `coordinator_home` option is one folder in which each coordinator tab opens, so all coordinators are under one project in the sidebar. Give an absolute path or a `~/` path, and add the folder to Orca as a project first. You can start a coordinator in any folder: it moves to a tab in the home and reads the `CLAUDE.md` of the folder where you started. When the option is empty, a new coordinator runs in the folder where you start it.
+
 ### Your own scripts
 
 A step that acts outside the flow can run your own script instead of the built-in. The

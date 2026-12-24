@@ -8,7 +8,8 @@ round that § Solo also uses). **Solo → below.**
 
 1. **No server.** Bring the app up only when the user asks to look — as the profile's `## Run` says, deep-linked to
    what changed, with one line per changed screen on the path a user takes from the start page (sign-in and role
-   included). Shut it down once the user approves; if the user rejected something, it stays up.
+   included). Start it with `sin-flow-server run <workspace> app "<command>"` and `run_in_background`. Once the user
+   approves, run `sin-flow-server stop <workspace>`; if the user rejected something, it stays up.
 2. A state the app cannot reach on its own (an empty table, a role) → hand the user a console snippet that uses the
    repo's own write path only; run it only when the user says «you run it».
 3. **The auto-merge decision, then the user's verdict.** `merge.auto` is `shadow` or `on` → read

@@ -150,6 +150,9 @@ FLOW_CWD=$(cd "${cwd:-$target_dir}" && (git rev-parse --show-toplevel 2>/dev/nul
 FLOW_NAME="${name:-${stage#sin-flow:}}"
 FLOW_NAME="${FLOW_NAME:-continue-$$}"
 prof="$(dirname "$adapters")/sin-flow-profile"
+coord_home=$("$prof" user coordinator_home 2>/dev/null || true)
+coord_home=${coord_home/#\~\//$HOME/}
+if [ -n "$cwd" ] && [ -n "$coord_home" ] && [ -d "$coord_home" ] && [ "$(cd "$cwd" && pwd -P)" = "$(cd "$coord_home" && pwd -P)" ]; then FLOW_CWD=$(cd "$cwd" && pwd); fi
 flow_home=$(cd "$FLOW_HOME" 2>/dev/null && pwd -P || echo "$FLOW_HOME")
 if [ "$(cd "$FLOW_CWD" && pwd -P)" = "$flow_home" ]; then
   work_key=$(printf '%s/\n' "$(cd "${cwd:-$target_dir}" && pwd -P)" | sed -n "s#^$flow_home/work/\([^/]*\)/.*#\1#p")

@@ -98,6 +98,16 @@ for entry in '`continue:` in the arguments' 'The front exists and `continue:` is
   has_in "the resume path goes to the wake steps" "$entry_line" 'go to the wake steps of section 4'
 done
 
+request_at=$(at "$start" 'fronts/<front>/request.md')
+home_at=$(at "$start" 'sin-flow-front home <front>')
+start_at=$(at "$start" 'Run `sin-flow-front start <front>`.')
+[ -n "$request_at" ] && [ -n "$home_at" ] && [ -n "$start_at" ] && [ "$request_at" -lt "$home_at" ] && [ "$home_at" -lt "$start_at" ] && ok || fail "a new front must write the request, run home, then start"
+has_in "the opened home stops this session" "$start" '`home: opened` → tell the user in one line where the coordinator runs, and stop.'
+has_in "the start folder gives its CLAUDE.md" "$start" 'Read the `CLAUDE.md` of that folder one time'
+has_in "the previous tab closes only when it is idle" "$start" 'When it shows that the tab is idle, run `orca terminal close --terminal <handle> --tab`.'
+has_in "a later task writes its ids to the row" "$merge_rules" 'write its `dispatchId` and its `taskId` to the columns `dispatch` and `task`'
+has "$worker" 'sin-flow-front report done --task <id> --dispatch <id> "<the message>"'
+
 close_rules=$(section 8)
 has_in "section 8 never closes a pr unit" "$close_rules" 'Leave the tab of a unit in the state `pr` open.'
 has_in "section 8 names tab-only" "$close_rules" 'A unit in the state `tab-only`'
@@ -107,7 +117,7 @@ tab_open=$(at "$close_rules" 'Then run `sin-flow-front open <front> <unit>`.')
 has_in "section 8 names starting" "$close_rules" 'A unit that stays in the state `starting` with no tab means that an `open` died. Run `sin-flow-front set <front> <unit> state planned`. Then run `sin-flow-front open <front> <unit>`.'
 
 front="$root/bin/sin-flow-front"
-coord_subs=" start add open adopt set seen log status inbox answer steer close account successor codex take whois sweep "
+coord_subs=" home start add open adopt set seen log status inbox answer steer close account successor codex take whois sweep "
 worker_subs=" ask report want whoami "
 for sub in $(grep -ohE 'sin-flow-front [a-z]+' "$skill" | awk '{print $2}' | sort -u); do
   case "$coord_subs" in *" $sub "*) ok ;; *) fail "SKILL.md names sin-flow-front $sub, not a coordinator subcommand" ;; esac

@@ -211,6 +211,16 @@ options '{"coordinator":"on","handoff":"orca","workspace":"orca","memory_floor":
 run "$H" --cwd "$repo" --name ingest-u1 sin-flow:ingest "$PLAIN/x.md"
 lacks "case 18: no front, no workspace name" "$(cat "$CALLS")" "orca worktree set"
 
+reset
+mkdir -p "$repo/home"
+options "$(jq -n --arg h "$repo/home" '{coordinator: "on", coordinator_home: $h, handoff: "orca", memory_floor: 0}')"
+PLAIN="$repo/home" run "$H" --cwd "$repo/home" --name coordinator-front-a --prompt "/sin-flow:coordinator front-a"
+has "case 19: a home inside a repo opens in the home, in its plain folder project" "$(cat "$CALLS")" "orca terminal create --worktree id:w1::$repo/home --title coordinator-front-a --command cd $repo/home && "
+reset
+options '{"coordinator":"on","handoff":"orca","memory_floor":0}'
+NEWWT="$repo" run "$H" --cwd "$repo/home" --name x --prompt "text"
+has "case 19: with no home option the tab opens in the repo root" "$(cat "$CALLS")" "--worktree id:w2::$repo "
+
 run "$H" --front front-a --cwd "$PLAIN" sin-flow:setup
 eq "case 13: --front with no --unit exits 2" "$rc" 2
 run "$H" --unit u1 --cwd "$PLAIN" sin-flow:setup

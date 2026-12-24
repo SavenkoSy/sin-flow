@@ -68,4 +68,15 @@ expect_eq "a round that is not a number is a usage error" 1 "$code"
 run pr 12 "$scratch/pr" --round 2
 expect_eq "round in pr mode is a usage error" 1 "$code"
 
+printf '*.enc diff=vault\n' > "$repo/.gitattributes"
+printf 'cipher-one\n' > "$repo/app.enc"
+git -C "$repo" add -A
+git -C "$repo" commit -qm vault
+git -C "$repo" config diff.vault.textconv 'echo CLEAR-SECRET; cat'
+expect_has "the driver prints the marker in a plain diff" "CLEAR-SECRET" "$(git -C "$repo" diff main HEAD)"
+run exec main "$scratch/vault" --intent "$scratch/plan.md"
+expect_eq "a package with a textconv driver builds" 0 "$code"
+expect_has "the patch holds the stored text" "+cipher-one" "$(cat "$scratch/vault/diff.patch")"
+expect_eq "the patch holds no text of the driver" 0 "$(grep -c 'CLEAR-SECRET' "$scratch/vault/diff.patch" || true)"
+
 echo "build-package: $cases cases ok"

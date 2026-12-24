@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+usage() {
+  echo "usage: sin-flow-server run <work_dir> <name> <command> | sin-flow-server stop <work_dir>" >&2
+  exit 2
+}
+
+bad() { echo "sin-flow-server: $*" >&2; exit 2; }
+
+start_of() { TZ=UTC LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null | awk '{ $1 = $1; print }'; }
+
+alive() {
+  TZ=UTC LC_ALL=C ps -axo pid=,ppid=,pgid=,stat=,lstart= | GROUP="$1" KNOWN="$2" awk '
+    BEGIN {
+      group = ENVIRON["GROUP"]
+      n = split(ENVIRON["KNOWN"], line, "\n")
+      for (i = 1; i <= n; i++) known[line[i]] = 1
+    }
+    $4 ~ /^Z/ { next }
+    {
+      parent[$1] = $2
+      row[$1] = $1 " " $5 " " $6 " " $7 " " $8 " " $9
+      if ($3 == group || row[$1] in known) hit[$1] = 1
+    }
+    END {
+      do {
+        more = 0
+        for (pid in parent) if (!(pid in hit) && parent[pid] in hit) { hit[pid] = 1; more = 1 }
+      } while (more)
+      for (pid in hit) print row[pid]
+    }'
+}
+
+send() { kill "-$1" $(cut -d' ' -f1 <<<"$2") 2>/dev/null; }
+
+scan() {
+  left=$(alive "$pid" "$seen")
+  seen=$(printf '%s\n%s\n' "$seen" "$left" | sed '/^$/d' | sort -u)
+  [ -n "$left" ]
+}
+
+cmd_run() {
+  local dir=$1 name=$2 command=$3 file pid start now
+  [ -d "$dir" ] || bad "no work folder: $dir"
+  case "$name" in ''|.*|*/*) bad "not a server name: $name" ;; esac
+  file="$dir/$name.server"
+  if [ -f "$file" ]; then
+    IFS=$'\t' read -r pid start <"$file"
+    [[ $pid =~ ^[1-9][0-9]*$ ]] || bad "no pid in $file"
+    now=$(start_of "$pid")
+    if [ "${now:-$start}" = "$start" ] && [ -n "$(alive "$pid" "")" ]; then
+      bad "$name runs already with the pid $pid. Run: sin-flow-server stop $dir"
+    fi
+  fi
+  exec perl -e '
+    my ($file, $command) = @ARGV;
+    setpgrp(0, 0);
+    getpgrp(0) == $$ or die "sin-flow-server: no new process group: $!\n";
+    my $start = join " ", split " ", `TZ=UTC LC_ALL=C ps -o lstart= -p $$`;
+    $start ne "" or die "sin-flow-server: ps gave no start time\n";
+    open(my $out, ">", $file) or die "sin-flow-server: $file: $!\n";
+    print $out "$$\t$start\n";
+    close $out or die "sin-flow-server: $file: $!\n";
+    exec "bash", "-c", $command or die "sin-flow-server: bash: $!\n";
+  ' "$file" "$command"
+}
+
+stop_one() {
+  local file=$1 name pid start now seen="" left="" i
+  name=$(basename "$file" .server)
+  IFS=$'\t' read -r pid start <"$file"
+  [[ $pid =~ ^[1-9][0-9]*$ ]] || bad "no pid in $file"
+  now=$(start_of "$pid")
+  if { [ -n "$now" ] && [ "$now" != "$start" ]; } || ! scan; then
+    rm -f "$file"
+    echo "gone: $name"
+    return 0
+  fi
+  send TERM "$left"
+  for ((i = 0; i < 50; i++)); do
+    sleep 0.1
+    scan || break
+  done
+  for ((i = 0; i < 20; i++)); do
+    scan || break
+    send KILL "$left"
+    sleep 0.1
+  done
+  if scan; then
+    echo "alive: $name $(cut -d' ' -f1 <<<"$left" | sort -n | tr '\n' ' ' | sed 's/ $//')"
+    return 1
+  fi
+  rm -f "$file"
+  echo "stopped: $name, $(wc -l <<<"$seen" | tr -d ' ') processes"
+}
+
+cmd_stop() {
+  local dir=$1 file found="" status=0
+  [ -d "$dir" ] || bad "no work folder: $dir"
+  for file in "$dir"/*.server; do
+    [ -f "$file" ] || continue
+    found=1
+    stop_one "$file" || status=1
+  done
+  [ -n "$found" ] || echo "no server"
+  return $status
+}
+
+case "${1:-}" in
+  run) [ $# -eq 4 ] || usage; cmd_run "$2" "$3" "$4" ;;
+  stop) [ $# -eq 2 ] || usage; cmd_stop "$2" ;;
+  *) usage ;;
+esac

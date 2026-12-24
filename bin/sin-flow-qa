@@ -124,14 +124,18 @@ cmd_live() {
 }
 
 cmd_ready() {
-  local key=$1 checkout=${2:-$PWD} cmd out name
+  local key=$1 checkout=${2:-$PWD} cmd out name names
   cmd=$(field "$key" measure.preflight)
   if [ -z "$cmd" ]; then
-    for name in $(sin-flow-profile "$key" fields 2>/dev/null | sed -n 's/^\(sources\.[A-Za-z0-9_-]*\.preflight\):.*/\1/p' | sort -u); do
-      cmd="${cmd:+$cmd && }($(field "$key" "$name"))"
+    names=$(sin-flow-profile "$key" fields 2>/dev/null | sed -n 's/^sources\.\([A-Za-z0-9_-]*\)\.preflight:.*/\1/p' | sort -u)
+    if [ -z "$names" ]; then echo "READY: no measure.preflight in the profile"; return 0; fi
+    echo "READY"
+    for name in $names; do
+      cmd=$(field "$key" "sources.$name.preflight")
+      out=$(cd "$checkout" && bash -c "$cmd" 2>&1 </dev/null) || echo "off: $name: $(tail -1 <<<"${out:-the command $cmd failed}")"
     done
+    return 0
   fi
-  if [ -z "$cmd" ]; then echo "READY: no measure.preflight in the profile"; return 0; fi
   if out=$(cd "$checkout" && bash -c "$cmd" 2>&1); then echo "READY"; return 0; fi
   echo "NOT READY: $(tail -1 <<<"${out:-the command $cmd failed}")"
   return 4
@@ -145,7 +149,7 @@ cmd_diff() {
     return 0
   fi
   git -C "$checkout" cat-file -e "$merge^{commit}" 2>/dev/null || git -C "$checkout" fetch -q origin 2>/dev/null
-  if git -C "$checkout" diff "$merge^" "$merge" >"$out/diff.patch" 2>/dev/null && git -C "$checkout" -c core.quotePath=false diff --name-only "$merge^" "$merge" >"$out/files.txt" 2>/dev/null && [ -s "$out/files.txt" ]; then
+  if git -C "$checkout" diff --no-textconv "$merge^" "$merge" >"$out/diff.patch" 2>/dev/null && git -C "$checkout" -c core.quotePath=false diff --name-only "$merge^" "$merge" >"$out/files.txt" 2>/dev/null && [ -s "$out/files.txt" ]; then
     echo "DIFF git: $(wc -l <"$out/files.txt" | tr -d ' ') files of $merge"
     return 0
   fi

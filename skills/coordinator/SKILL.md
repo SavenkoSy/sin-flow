@@ -25,9 +25,13 @@ The grid role of this session is `coordinator`. A unit that runs `qa` reads the 
 ## 1. Start
 
 - The option `coordinator` is not `on`, or `ORCA_TERMINAL_HANDLE` is empty → say in one line what to fix (the option `coordinator` set to `on`, or a start inside an Orca tab), and stop.
-- `continue:` in the arguments → run `sin-flow-front start <front> --takeover`, read `front.md`, go to the wake steps of section 4.
-- The front exists and `continue:` is absent → read `front.md`, go to the wake steps of section 4.
-- Otherwise run `sin-flow-front start <front>`.
+- `continue:` in the arguments → run `sin-flow-front start <front> --takeover`, read `front.md`, read the start folder as step 4 below says, go to the wake steps of section 4. When the takeover prints `previous: <handle>`, run `orca terminal wait --terminal <handle> --for tui-idle --timeout-ms 60000`. When it shows that the tab is idle, run `orca terminal close --terminal <handle> --tab`. Otherwise leave the tab open.
+- The front exists and `continue:` is absent → read `front.md`, go to the wake steps of section 4. A front exists when its folder holds the file `coordinator`.
+- Otherwise the front is new:
+  1. When `$FLOW_HOME/fronts/<front>/request.md` is absent, write the request of the user to it, word for word, with each link and path, and with `adopt` when it is in the arguments. When the file exists, it is the request.
+  2. Run `sin-flow-front home <front>`. `home: opened` → tell the user in one line where the coordinator runs, and stop. `home: no tab yet` → tell the user the line that is printed above it, and stop. `home: here` → go on.
+  3. Run `sin-flow-front start <front>`.
+  4. When the file `origin` of the front exists, it names the start folder. Read the `CLAUDE.md` of that folder one time, because it does not load by itself.
 
 ## 2. Phase 1: intake and split
 
@@ -97,6 +101,8 @@ The exec worker runs `sin-flow-automerge` as today. A PR that needs the word of 
 3. After the merge, read the merge commit: `gh pr view <number> -R <owner/repo> --json mergeCommit --jq .mergeCommit.oid`. Run `sin-flow-front set <front> <unit> state live`. The unit then waits for the `done` report of its worker, and no wake handles it as a merge by a person.
 4. Send `merged <merge commit>` to the worker with `orca orchestration send --to dispatch:<dispatch>`. It removes the branch and the worktree, updates the base, does its other steps after the merge and reports `done`. A cloud unit has no such worker: set the state `merged` and do the QA step below.
 5. The call is refused → give the owner the same command one time, as a line that starts with `! `. After the merge, do steps 3 and 4.
+
+A message to a worker that finished starts a new task. When the receipt of `orca orchestration send` holds a `dispatchId`, write its `dispatchId` and its `taskId` to the columns `dispatch` and `task` with `sin-flow-front set`.
 
 The reports:
 
