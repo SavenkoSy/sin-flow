@@ -148,6 +148,17 @@ bad shipper-secret shipper Bash "$(bash_in 'printf "%s\n" "$x" | git add -A --pa
 bad shipper-secret shipper Bash "$(bash_in 'printf "%s\n" `cat l.txt` | git add -A --pathspec-from-file=- && git commit -m x')" "$scratch/add"
 good shipper-secret shipper Bash "$(bash_in "cat $scratch/list-ok.txt | git add -A --pathspec-from-file=- && git commit -m x")" "$scratch/modsafe"
 good shipper-secret shipper Bash "$(bash_in "printf 'src/s.txt\\n' | git add -A --pathspec-from-file=- && git commit -m x")" "$scratch/add"
+for name in .env.example config/.env.sample .env.template .env.production.example; do
+  mk_repo "template-${name//\//-}" feat "$name"
+  good shipper-secret shipper Bash "$(bash_in 'git commit -m x')" "$scratch/template-${name//\//-}"
+done
+for name in .env.local .env.production .env.example.local credentials.json.example; do
+  mk_repo "secret-$name" feat "$name"
+  bad shipper-secret shipper Bash "$(bash_in 'git commit -m x')" "$scratch/secret-$name"
+done
+echo t > "$scratch/add/.env.example"
+good shipper-secret shipper Bash "$(bash_in 'git add .env.example && git commit -m x')" "$scratch/add"
+bad shipper-secret shipper Bash "$(bash_in 'git add .env.example .env && git commit -m x')" "$scratch/add"
 good shipper-secret shipper Bash "$(bash_in "echo x; printf 'src/s.txt\\n' | git add -A --pathspec-from-file=- && git commit -m x")" "$scratch/add"
 good shipper-secret shipper Bash "$(bash_in "git add --pathspec-from-file=$scratch/list-ok-nonl.txt && git commit -m x")" "$scratch/add"
 good shipper-secret shipper Bash "$(bash_in "git add --pathspec-file-nul --pathspec-from-file=$scratch/list-nul.txt && git commit -m x")" "$scratch/modsafe"

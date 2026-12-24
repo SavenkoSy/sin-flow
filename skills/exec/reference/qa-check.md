@@ -46,7 +46,8 @@ profile key and the paths that its step names.
 1. **Live.** `mkdir -p QA`, then `sin-flow-qa live <key> <sha> CHECKOUT > QA/live.txt`. Exit 4 → ledger `QA r<k>: not deployed`, one
    line to the user with the `NOT DEPLOYED` reason, stop. No test runs. After a `LIVE` line, run
    `sin-flow-qa ready <key> CHECKOUT`. `NOT READY` → give the user its line at once (a VPN, a sign-in), and go on
-   with steps 2 and 3, which need no test environment.
+   with steps 2 and 3, which need no test environment. Without `measure.preflight` the command checks each source on
+   its own. `READY` with a line `off: <source>: <reason>` for a source that fails is not a stop.
 2. **Scope, round 1 only.** Save three files. `QA/ticket.md` is the text of the unit in the header `ticket:`, read
    from the tracker as text (a GitHub issue → `sin-flow-gh issue view <n> --json title,body --jq '.title + "\n\n" + .body'`), and from nothing else.
    When it holds no criterion for this PR (a parent feature), append the `What` lines of the PR body. With
@@ -64,7 +65,9 @@ profile key and the paths that its step names.
    **nothing to check**, as in step 2, with the reason of that line. A failure → one more dispatch with the script
    lines. A second failure → ledger the lines, tell the user, stop. A file with no row and no reason is a failure.
 4. **Run.** `mkdir -p QA/r<k>`. A row with `run` `yes` and the surface `api` or `db` → run `sin-flow-qa ready <key>
-   CHECKOUT` again. Exit 4 → ledger `QA r<k>: not ready`, one line to the user with its reason, stop. Dispatch
+   CHECKOUT` again. Exit 4 → ledger `QA r<k>: not ready`, one line to the user with its reason, stop. Ledger each `off:` line and
+   put it in each dispatch of this step, with this rule: a condition that needs a source that is off is `blocked` with the note
+   `environment: <source> is off, <reason>`, and each other condition runs. Dispatch
    `qa-executor-api` and `qa-executor-ui` in one message, each only when its surface has a row with `run` `yes`. The API server is `qa.api_server`, then `ui.after_merge`, then `ui.server`.
    The UI server is `ui.after_merge`, then `ui.server`. The UI dispatch carries the path of `visual-check.md` and the
    values of `ui.env_file`, `ui.signin`, `ui.signin_ready`, `ui.roles`, `ui.console_allow` and `qa.http_allow` that
@@ -85,7 +88,8 @@ profile key and the paths that its step names.
 8. **Map.** `MAP` exists → dispatch `qa-scope` with `mode: close`, `MAP` and `CHECKOUT`.
 9. **PASS** (exit 0) → one line to the user, with each `ruled` row. **PARTIAL** (exit 3) → first, when the
    network was down (each call to several hosts failed), or a blocked row with no result has a note that names no
-   search for its input (a `not reproduced` row has a result and stays as it is), run `sin-flow-qa rerun QA <k> blocked` and dispatch the executor of each `RERUN` line one time with its
+   search for its input (a `not reproduced` row has a result and stays as it is, and a row whose source is still off
+   in a new `sin-flow-qa ready` stays blocked), run `sin-flow-qa rerun QA <k> blocked` and dispatch the executor of each `RERUN` line one time with its
    ids. Then do steps 5 and 6 again, one time. Then one line with each reason still blocked and each `GUARD` line
    of `QA/r<k>/verdict.md`. A `noted` row is a browser line that is not a bug. It does not make a round PARTIAL.
 10. **FAIL** (exit 1) in round 1 or 2 → a fix PR at once. Write no comment and no `Reopened` status. Write the plan

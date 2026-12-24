@@ -105,6 +105,7 @@ if [ "$tool" = Bash ]; then
   re_commit='^git( -C [^ ]+)? commit( |$)'
   re_feed='(printf|echo)[^;&|]*\|[[:space:]]*git[^;&|]*--pathspec-from-file'
   secret_re='(^|/)(\.env[^/]*|[^/]*\.pem|[^/]*\.key|[^/]*\.p12|credentials[^/]*|id_[a-z0-9]+)$'
+  template_re='(^|/)\.env[^/]*\.(example|sample|template)$'
   closing_re='\b(clos(e|es|ed)|fix(es|ed)?|resolv(e|es|ed))\b:?[[:space:]]+([[:alnum:]._-]+/[[:alnum:]._-]+)?#[0-9]+'
   redir_re='(^|[^>])>[[:space:]]*[^>[:space:];|&]*'
   write_re='(>|tee|sed -i)[^|;&]*'
@@ -112,6 +113,8 @@ if [ "$tool" = Bash ]; then
   base_read=""
   added_secret=""
   last=""
+
+  secret_names() { grep -E "$secret_re" | grep -vE "$template_re" | head -1; }
 
   git_dir() {
     local d=$dir
@@ -272,7 +275,7 @@ if [ "$tool" = Bash ]; then
     [ -z "$unknown" ] || paths=()
     [ -z "$upd" ] || flags=-m
     [ -z "$force" ] || exclude=
-    hit=$(git -C "$(git_dir "$1")" ls-files $flags $exclude -- ${paths[@]+"${paths[@]}"} 2>/dev/null | grep -E "$secret_re" | head -1)
+    hit=$(git -C "$(git_dir "$1")" ls-files $flags $exclude -- ${paths[@]+"${paths[@]}"} 2>/dev/null | secret_names)
     [ -z "$hit" ] || added_secret=$hit
   }
 
@@ -335,9 +338,9 @@ if [ "$tool" = Bash ]; then
     [[ $1 =~ $re_commit ]] || return 0
     commit_args "$1"
     gd=$(git_dir "$1")
-    [ -n "$hit" ] || hit=$(git -C "$gd" diff --cached --name-only 2>/dev/null | grep -E "$secret_re" | head -1)
-    [ -n "$hit" ] || [ -z "$all" ] || hit=$(git -C "$gd" diff --name-only 2>/dev/null | grep -E "$secret_re" | head -1)
-    [ -n "$hit" ] || [ ${#paths[@]} -eq 0 ] || hit=$(git -C "$gd" diff HEAD --name-only -- "${paths[@]}" 2>/dev/null | grep -E "$secret_re" | head -1)
+    [ -n "$hit" ] || hit=$(git -C "$gd" diff --cached --name-only 2>/dev/null | secret_names)
+    [ -n "$hit" ] || [ -z "$all" ] || hit=$(git -C "$gd" diff --name-only 2>/dev/null | secret_names)
+    [ -n "$hit" ] || [ ${#paths[@]} -eq 0 ] || hit=$(git -C "$gd" diff HEAD --name-only -- "${paths[@]}" 2>/dev/null | secret_names)
     [ -z "$hit" ] || deny shipper-secret "$hit" "This commit holds a file with the name of a secret: $hit. Leave the path out of the add and out of the paths of the commit, and do not use \`-a\` while it has changes. If it is staged, run \`git restore --staged $hit\`. Name the path in a \`NOTE\`. Then commit again."
   }
 

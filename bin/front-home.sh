@@ -1,0 +1,89 @@
+coord_home() {
+  local h
+  h=$(pref coordinator_home)
+  case "$h" in "~/"*) h="$HOME/${h#\~/}" ;; esac
+  printf '%s' "$h"
+}
+need_home() { [[ $1 = /* && -d $1 ]] || die 2 "the option coordinator_home names no folder: $1"; }
+at_home() {
+  local real
+  real=$(cd "$1" 2>/dev/null && pwd -P) || return 1
+  [ "$(pwd -P)" = "$real" ]
+}
+start_folder() { git rev-parse --show-toplevel 2>/dev/null || pwd; }
+
+open_coordinator() {
+  local front=$1 cwd=$2 prompt=$3 grid effort rc=0
+  grid=$("$prof" model coordinator "*" "$PWD") || die 2 "no model for the coordinator: $grid"
+  read -r model effort <<<"$grid"
+  local hargs=(--cwd "$cwd" --name "coordinator-$front" --model "$model")
+  case "${effort:--}" in - | "") ;; *) hargs+=(--effort "$effort") ;; esac
+  hargs+=(--prompt "$prompt")
+  pin_account "$front"
+  out=$(sin-flow-handoff "${hargs[@]}" 2>&1) || rc=$?
+  printf '%s\n' "$out"
+  [ "$rc" -eq 0 ] || exit 4
+}
+
+cmd_home() {
+  [ $# -eq 1 ] || usage
+  local front=$1 home model out
+  valid "$front"
+  home=$(coord_home)
+  if [ -z "$home" ] || [ "$(pref handoff)" = same-session ] || at_home "$home"; then echo "home: here"; return 0; fi
+  need_home "$home"
+  [ ! -e "$fronts/$front/coordinator" ] || die 1 "the front $front exists: its coordinator opens the next tab with successor"
+  mkdir -p "$fronts/$front"
+  start_folder > "$fronts/$front/origin"
+  open_coordinator "$front" "$home" "/sin-flow:coordinator $front"
+  if grep -q '^opened:' <<<"$out"; then echo "home: opened $home"; else echo "home: no tab yet"; fi
+}
+
+cmd_start() {
+  local front=${1:-} takeover=0 run old home handle="${ORCA_TERMINAL_HANDLE:--}" d
+  [ -n "$front" ] || usage
+  [ "${2:-}" != --takeover ] || takeover=1
+  valid "$front"
+  d="$fronts/$front"
+  if [ "$takeover" = 1 ]; then
+    [ -f "$d/coordinator" ] || die 1 "no front $front"
+    IFS=$'\t' read -r run old _ < "$d/coordinator"
+    run_orca orchestration run-use --id "$run" || die 4 "run-use failed: $(orca_msg)"
+    printf '%s\t%s\t%s\n' "$run" "$handle" "$(now)" > "$d/coordinator.tmp.$$"
+    mv "$d/coordinator.tmp.$$" "$d/coordinator"
+    add_log "$front" coordinator "takeover: the Run $run is bound to $handle"
+    echo "takeover: $front run $run handle $handle"
+    case "${old:--}" in - | "$handle") ;; *) echo "previous: $old" ;; esac
+    return 0
+  fi
+  [ ! -e "$d/coordinator" ] || die 1 "the front $front exists"
+  run_orca orchestration run-create --environment local --objective "front $front" || die 4 "run-create failed: $(orca_msg)"
+  run=$(orca_field .result.runId)
+  [ -n "$run" ] || die 4 "run-create gave no .result.runId"
+  mkdir -p "$d/briefs"
+  home=$(coord_home)
+  [ -f "$d/origin" ] || { [ -n "$home" ] && at_home "$home"; } || start_folder > "$d/origin"
+  printf '%s\t%s\t%s\n' "$run" "$handle" "$(now)" > "$d/coordinator"
+  printf '%s\n' "$units_header" > "$d/units.tsv"
+  printf '%s\n' "$mail_header" > "$d/mail.tsv"
+  printf '%s\n' "$log_header" > "$d/log.tsv"
+  printf '# Front %s\n\n## Goal\n\n## Decisions\n\n## Split\n\n## Owner questions\n\n## Hand-over\n' "$front" > "$d/front.md"
+  echo "front $front: run $run"
+}
+
+cmd_successor() {
+  [ $# -eq 1 ] || usage
+  local front=$1 cwd model out
+  need_front "$front"
+  only_coord "$front"
+  cwd=$(coord_home)
+  if [ -n "$cwd" ]; then
+    need_home "$cwd"
+    [ -f "$fronts/$front/origin" ] || at_home "$cwd" || start_folder > "$fronts/$front/origin"
+  else
+    cwd=$(cat "$fronts/$front/origin" 2>/dev/null || true)
+    [ -d "$cwd" ] || cwd=$PWD
+  fi
+  open_coordinator "$front" "$cwd" "/sin-flow:coordinator $front continue:"
+  add_log "$front" coordinator "successor: $model"
+}

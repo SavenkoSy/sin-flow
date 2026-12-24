@@ -75,6 +75,21 @@ echo note > untracked-note.md
 expect_eq "green run on the committed tree" "green" "$(bash "$gate" run "$work/gate-fix.log" "$work/pass.commands")"
 expect_exit "an untracked file left out of the commit still passes" 0 bash "$gate" green-for "$work" "$later"
 
+mkdir -p "$scratch/tools"
+for tool in npm yarn pnpm bundle; do printf '#!/usr/bin/env bash\necho installed\n' > "$scratch/tools/$tool"; done
+chmod +x "$scratch/tools"/*
+run_tools() { printf '%s\n' "$2" > "$work/$1.commands"; PATH="$scratch/tools:$PATH" bash "$gate" run "$work/$1.log" "$work/$1.commands"; }
+for install in 'npm ci' 'npm install' 'yarn install' 'pnpm install' 'bundle install' 'cd . && npm ci' 'cd . && bundle install --quiet' 'rm -f none && cd . && npm ci' $'npm ci\nbundle install'; do
+  expect_eq "an install run prints green: $install" "green" "$(run_tools install "$install")"
+  expect_eq "an install run writes no record: $install" "" "$(ls "$work/install.log.green" 2>/dev/null)"
+  expect_eq "wait reads an install run as green: $install" "green" "$(bash "$gate" wait "$work/install.log")"
+done
+for real in $'npm ci\necho checked' 'npm ci && echo checked' 'npm run install-check'; do
+  expect_eq "a run with a real gate prints green: $real" "green" "$(run_tools real "$real")"
+  expect_eq "a run with a real gate writes the record: $real" "1" "$([ -f "$work/real.log.green" ] && echo 1)"
+  rm -f "$work/real.log.green"
+done
+
 expect_eq "red run prints red" "red: echo \"3 examples, 1 failure\"; exit 1 (exit 1)" "$(bash "$gate" run "$work/gate-fix.log" "$work/fail.commands" || true)"
 expect_eq "red run removes the old record" "" "$(ls "$work/gate-fix.log.green" 2>/dev/null)"
 expect_exit "red run closes the ship" 1 bash "$gate" green-for "$work" "$later"
@@ -82,6 +97,44 @@ expect_exit "red run closes the ship" 1 bash "$gate" green-for "$work" "$later"
 cd "$scratch/plain"
 expect_eq "green run outside a repo prints green" "green" "$(bash "$gate" run "$work/gate-plain.log" "$work/pass.commands")"
 expect_eq "green run outside a repo writes no record" "" "$(ls "$work/gate-plain.log.green" 2>/dev/null)"
+cd "$scratch/repo"
+
+expect_exit "wait reads a red run as red" 1 bash "$gate" wait "$work/gate-fix.log"
+
+count_of() { printf "$1" > "$work/count.log"; bash "$gate" count "$work/count.log"; }
+expect_eq "the spec reporter of node counts pass and fail" "3" "$(count_of '✔ one (0.5ms)\nℹ tests 5\nℹ suites 1\nℹ pass 2\nℹ fail 1\nℹ cancelled 0\nℹ skipped 1\nℹ todo 1\nℹ duration_ms 34.9\n')"
+expect_eq "the spec reporter with colors counts" "2" "$(count_of '\033[34mℹ tests 2\033[39m\n\033[34mℹ pass 2\033[39m\n\033[34mℹ fail 0\033[39m\n')"
+expect_eq "the tap reporter of node counts pass and fail" "3" "$(count_of 'TAP version 13\nok 1 - 9 passed\n1..4\n# tests 4\n# suites 0\n# pass 2\n# fail 1\n# cancelled 0\n# skipped 1\n# todo 0\n')"
+expect_eq "tape counts with two spaces" "2" "$(count_of '# tests 2\n# pass  2\n\n# ok\n')"
+expect_eq "two node runs in one command add up" "5" "$(count_of 'ℹ tests 5\nℹ pass 5\nℹ fail 0\nℹ tests 0\nℹ pass 0\nℹ fail 0\n')"
+expect_eq "a node run that skips each test counts 0" "0" "$(count_of 'ℹ tests 4\nℹ pass 0\nℹ fail 0\nℹ skipped 4\n')"
+expect_eq "a log with no test summary counts none" "" "$(count_of 'built 4 files\n')"
+if command -v node >/dev/null; then
+  mkdir -p "$scratch/node"
+  echo "require('node:test').test('one', () => {})" > "$scratch/node/a.test.js"
+  for reporter in spec tap; do
+    echo "node --test --test-reporter=$reporter $scratch/node/a.test.js" > "$work/node.commands"
+    expect_eq "node $reporter runs green" "green" "$(bash "$gate" run "$work/node.log" "$work/node.commands")"
+    expect_eq "node $reporter counts one test" "=== exit 0 · tests 1 ===" "$(tail -1 "$work/node.log")"
+    none="node --test --test-reporter=$reporter --test-name-pattern=absent $scratch/node/a.test.js"
+    echo "$none" > "$work/node.commands"
+    expect_eq "node $reporter with 0 tests is red" "red: $none ran 0 tests" "$(bash "$gate" run "$work/node.log" "$work/node.commands" || true)"
+  done
+fi
+
+git init -q -b main "$scratch/crypt"
+cd "$scratch/crypt"
+echo '*.enc diff=vault' > .gitattributes
+echo cipher-one > app.enc
+echo 'grep -q cipher-two app.enc && echo "1 examples, 0 failures"' > app.test.sh
+git add -A
+git commit -q -m base
+git config diff.vault.textconv 'echo CLEAR-SECRET; cat'
+echo cipher-two > app.enc
+expect_eq "the driver prints the marker in a plain diff" "1" "$(git diff | grep -c 'CLEAR-SECRET' | awk '{print ($1 > 0)}')"
+expect_eq "the canary reverts and restores a file with a textconv driver" "CANARY base: $(git rev-parse HEAD | cut -c1-12) · reverted: app.enc CANARY reverted: red CANARY restored: green tests 1" "$(bash "$gate" canary "$work" crypt main bash app.enc app.test.sh)"
+expect_eq "the canary patch holds the stored text" "1" "$(grep -c '^+cipher-two$' "$work/canary-crypt.patch")"
+expect_eq "the canary patch holds no text of the driver" "0" "$(grep -c 'CLEAR-SECRET' "$work/canary-crypt.patch" || true)"
 cd "$scratch/repo"
 
 expect_eq "verdict without a canary log" "Unit u1: complete (abc123, audit clean)" "$(bash "$gate" verdict "$work" u1 abc123 clean)"

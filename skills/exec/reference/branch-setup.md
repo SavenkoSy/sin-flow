@@ -10,10 +10,11 @@
   --name <id> --branch <branch:> --base <base>`, then § Hand-off with `--cwd <its path:>`, end the turn.
   The live plugin checkout (`${CLAUDE_PLUGIN_ROOT}` points to it) is this case also when it is clean.
   No `branch:` → `sin-flow:shipper` names it on its first `local` / `commit`. Work on the feature branch.
-- `git diff --name-only <old HEAD> HEAD` lists a lockfile → the first gate's `commands` start with the CI install
-  step. A folder with a `package.json` that a gate enters has no `node_modules`, or a symlink to another checkout's
-  (`find . -maxdepth 2 -name node_modules -type l`) → before the first dispatch, one `sin-flow:shipper` `gate`,
-  `label: install`, `commands:` `[rm <link> && ]cd <its folder> && <the CI install step>`. A hook denies it →
+- `git diff --name-only <old HEAD> HEAD` lists a lockfile → its folder needs the CI install step. A folder with a
+  `package.json` that a gate enters needs it too when it has no `node_modules`, or a symlink to another checkout's
+  (`find . -maxdepth 2 -name node_modules -type l`). Before the first dispatch, run the step yourself, with no gate
+  and no `sin-flow:shipper`: one plain Bash call in each folder, `[rm <link> && ]cd <its folder> && <the CI install
+  step>`. A hook denies it →
   link the main checkout's `node_modules` when its lockfile is the same (`cmp`) and its `.bin` exists; otherwise
   ledger `Ruling: packages missing — <folder>`, go on, and name the install command in the final message.
 - Each name in `repo.local_files` that this checkout lacks and `repo.path` has → `cp -p <repo.path>/<name>

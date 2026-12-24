@@ -84,7 +84,8 @@ waiting list with `sin-flow-qa wait`. The next `/sin-flow:qa` takes that row as 
 of two fix rounds holds. With `qa.check: manual`, the user starts that `/sin-flow:qa`. With `qa.check: on`, exec
 opens it in a new tab `qa-<id>` after the merge, as § Hand-off from exec of `CHECK` says.
 
-A note that names a missing input or an environment fault is `environment: <reason>`, `not run`, or a note of the
+A note that names a missing input or an environment fault is `environment: <reason>` (also a source that
+`sin-flow-qa ready` prints as `off:`), `not run`, or a note of the
 executor that names an absent account, record or state, or a failed network call. Other notes, for example
 `no evidence` or `not reproduced`, do not change in a new round. Thus `sin-flow-qa done` removes such a row.
 

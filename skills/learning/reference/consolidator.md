@@ -120,6 +120,7 @@ Body:
    nothing. A mode that an `accepted cost <date>:` line in `LD/ledger.md` names gets one line with its count and that
    date, and proposes nothing. New rows that contradict the reason of that line make it a ranked mode again.
 6. **Diff proposals**, by `proposals.md`. Sections 0 to 5 hold no proposal. Each proposal in 6 points back to 0 to 5.
+   A proposed copy of a file starts from the live file and holds only the edits of your own stage.
 
 Stage exec only: copy the `===` final-message block of one read session whole from `<sid8>.long.txt` to
 `D/flow-exec/final-message-<sid8>.md`. Name it in your return only when it breaks the Final message shape in

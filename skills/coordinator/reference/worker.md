@@ -23,6 +23,7 @@ text of the brief says to use no subagents. That text is about other workers.
 - The final message of the stage keeps its shape. Send it with `sin-flow-front report done "<the message>"`.
 - A stop that needs a person → `sin-flow-front report blocked "<why, and what unblocks it>"`.
 - When exec stops because the base is not the profile base, send `report blocked` with that reason.
+- The coordinator can send a later task to this tab. That task has its own task id and dispatch id. Pass both to its report: `sin-flow-front report done --task <id> --dispatch <id> "<the message>"`. The same two options work with `report blocked`.
 
 ## Next stage
 

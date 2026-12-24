@@ -57,6 +57,8 @@ and, in the cwd:
 - the count is not 0, but the PR of the current branch is merged: `git switch -c <branch> origin/<base>`, and the old
   branch stays. A squash merge leaves the old commits outside `<base>`, so the count alone does not show it. The check:
   `sin-flow-gh pr list --head "$(git branch --show-current)" --state merged --limit 1 --json number --jq length` prints 1.
+- `git rev-list --count HEAD --not --remotes=origin` is 0: the worktree has no own commit, because it started at another
+  remote branch. `git switch -c <branch> origin/<base>`.
 - otherwise: ask the user, and wait for the answer before any second worktree.
 
 Only the first unit takes it; every other unit gets a new one as below.

@@ -62,7 +62,7 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
 git_diff() {
-  git -c core.quotePath=false --literal-pathspecs diff --no-color --no-ext-diff "$@"
+  git -c core.quotePath=false --literal-pathspecs diff --no-color --no-ext-diff --no-textconv "$@"
 }
 
 write_local_diff() {

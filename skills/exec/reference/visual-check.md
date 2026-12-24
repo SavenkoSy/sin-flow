@@ -40,7 +40,7 @@ Whatever the depth, each changed surface gets all of these:
   `t.newPage({ viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false })`.
 - **Before and after.** The same server and data with the worktree at the base commit give the before shots:
   `git switch --detach <base sha>`, the shots, then `git switch <branch>`. A change to boot config needs a restart
-  each time. The name of a before shot ends with `-before`, so it does not replace the after shot.
+  each time (§ How). The name of a before shot ends with `-before`, so it does not replace the after shot.
 - **The longest real text.** Each card or row surface that the diff touches shows the record with the longest real
   name and the longest real title in the dev data, read through the route of the measure doc. The item names the
   record and the query that found it.
@@ -60,9 +60,13 @@ Whatever the depth, each changed surface gets all of these:
 
 ## How
 
-- The server: start it as the profile's `## Run` says (or the repo README for a non-TTY shell), when
-  `lsof -nP -iTCP:<port> -sTCP:LISTEN` shows none. A change to app boot config needs a restart. Shut it down
-  after the check — unless the user asked to look.
+- The server: when `lsof -nP -iTCP:<port> -sTCP:LISTEN` shows none, start the app with
+  `sin-flow-server run <workspace> app "<command>"` and `run_in_background`. The command is the one of the profile's
+  `## Run` (or the repo README for a non-TTY shell). Start each stub server the same way, with its own name.
+  A change to app boot config needs a restart: `sin-flow-server stop <workspace>`, then `run` again for each server.
+- End the check with `sin-flow-server stop <workspace>`, also when the check failed. Keep the servers only when the user
+  asked to look. The command stops each process of each server and looks at the processes again. A free port does not
+  show that the server is dead. An `alive:` line → return it as a `FAIL:` line with its pids.
 - The port is held by a server whose cwd (`lsof -a -p <pid> -d cwd -Fn`) is another worktree → another session
   runs its check. Leave it running, and start yours at once on the first free port of `<port>+10`,
   `<port>+20`, … (`lsof` prints nothing), with the same env, and use that port in every URL of this check.

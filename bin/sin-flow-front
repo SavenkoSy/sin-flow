@@ -16,13 +16,17 @@ errf=""
 raw=""
 w_front=""
 w_unit=""
+w_task=""
+w_dispatch=""
 terms_state=""
 terms=""
 . "$bin/front-close.sh"
+. "$bin/front-home.sh"
 
 usage() {
   cat >&2 <<'EOF'
-usage: sin-flow-front start <front> [--takeover]
+usage: sin-flow-front home <front>
+       sin-flow-front start <front> [--takeover]
        sin-flow-front add <front> <unit> <key> <id|-> <stage> <cwd> <local|cloud> <after|-> <files|-> [target...]
        sin-flow-front open|adopt|set|seen|log|answer|steer|close|successor|codex|take <front> ...
        sin-flow-front status [<front>] [--counts | --changed]
@@ -32,7 +36,7 @@ usage: sin-flow-front start <front> [--takeover]
        sin-flow-front whois <key> <id>
        sin-flow-front whoami
        sin-flow-front ask <text>                     (a worker)
-       sin-flow-front report next|local|done|blocked|note <text>   (a worker)
+       sin-flow-front report next|local|done|blocked|note [--task <id> --dispatch <id>] <text>   (a worker)
        sin-flow-front want <stage> <target> <extra> <level> <cwd> <name>   (a worker)
        a worker takes --front <front> --unit <unit>, or FLOW_FRONT and FLOW_UNIT, or its tab handle
 EOF
@@ -91,7 +95,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 143' TERM INT HUP
 
-need_front() { valid "$1"; [ -d "$fronts/$1" ] || die 1 "no front $1"; }
+need_front() { valid "$1"; [ -f "$fronts/$1/units.tsv" ] || die 1 "no front $1"; }
 need_unit() { [ -n "$(tget "$1" units.tsv "$2" unit)" ] || die 1 "no unit $2 in the front $1"; }
 account_home() {
   local dir=${1%/} want home f hit=""
@@ -126,7 +130,7 @@ only_coord() {
   h=$(cut -f2 "$fronts/$1/coordinator" 2>/dev/null || true)
   [ -n "${ORCA_TERMINAL_HANDLE:-}" ] && [ "$h" = "${ORCA_TERMINAL_HANDLE:-}" ] || die 1 "only the coordinator of $1 does this"
 }
-all_fronts() { local d; for d in "$fronts"/*/; do [ -d "$d" ] && basename "$d"; done; return 0; }
+all_fronts() { local d; for d in "$fronts"/*/; do [ -f "$d/units.tsv" ] && basename "$d"; done; return 0; }
 
 tget() { awk -F'\t' -v u="$3" -v c="$4" 'NR == 1 { for (i = 1; i <= NF; i++) if ($i == c) k = i; next } $1 == u { print $k; exit }' "$fronts/$1/$2"; }
 uget() { tget "$1" units.tsv "$2" "$3"; }
@@ -261,35 +265,6 @@ write_brief() {
   brief="$fronts/$front/briefs/$unit-$stage.txt"
   printf 'Start the skill `sin-flow:%s` with the Skill tool. Arguments: `%s`. You work under the coordinator of the front `%s` as the unit `%s`. Read `%s/skills/coordinator/reference/worker.md` first and follow it.\n' \
     "$stage" "${args:-none}" "$front" "$unit" "$plugin" > "$brief"
-}
-
-cmd_start() {
-  local front=${1:-} takeover=0 run out handle="${ORCA_TERMINAL_HANDLE:--}" d
-  [ -n "$front" ] || usage
-  [ "${2:-}" != --takeover ] || takeover=1
-  valid "$front"
-  d="$fronts/$front"
-  if [ "$takeover" = 1 ]; then
-    [ -d "$d" ] || die 1 "no front $front"
-    run=$(cut -f1 "$d/coordinator")
-    run_orca orchestration run-use --id "$run" || die 4 "run-use failed: $(orca_msg)"
-    printf '%s\t%s\t%s\n' "$run" "$handle" "$(now)" > "$d/coordinator.tmp.$$"
-    mv "$d/coordinator.tmp.$$" "$d/coordinator"
-    add_log "$front" coordinator "takeover: the Run $run is bound to $handle"
-    echo "takeover: $front run $run handle $handle"
-    return 0
-  fi
-  [ ! -e "$d" ] || die 1 "the front $front exists"
-  run_orca orchestration run-create --environment local --objective "front $front" || die 4 "run-create failed: $(orca_msg)"
-  run=$(orca_field .result.runId)
-  [ -n "$run" ] || die 4 "run-create gave no .result.runId"
-  mkdir -p "$d/briefs"
-  printf '%s\t%s\t%s\n' "$run" "$handle" "$(now)" > "$d/coordinator"
-  printf '%s\n' "$units_header" > "$d/units.tsv"
-  printf '%s\n' "$mail_header" > "$d/mail.tsv"
-  printf '%s\n' "$log_header" > "$d/log.tsv"
-  printf '# Front %s\n\n## Goal\n\n## Decisions\n\n## Split\n\n## Owner questions\n\n## Hand-over\n' "$front" > "$d/front.md"
-  echo "front $front: run $run"
 }
 
 cmd_add() {
@@ -566,6 +541,8 @@ cmd_answer() {
       delmsg="no dispatch for $unit"
     else
       run_orca orchestration send --to "dispatch:$dispatch" --subject "answer $n" --body "$text" && ok=1
+      dispatch=$(orca_field .result.dispatchId)
+      [ "$ok" = 0 ] || [ -z "$dispatch" ] || uset "$front" "$unit" dispatch "$dispatch" task "$(orca_field .result.taskId)"
     fi
   fi
   if [ "$ok" = 1 ]; then
@@ -605,23 +582,6 @@ cmd_account() {
     add_log "$front" coordinator "account: ${2}"
   fi
   if [ -f "$pin" ]; then echo "account: $(account_name "$(cat "$pin")")"; else echo "account: not set, each tab uses the account of the caller"; fi
-}
-
-cmd_successor() {
-  [ $# -eq 1 ] || usage
-  local front=$1 grid model effort out rc=0
-  need_front "$front"
-  only_coord "$front"
-  grid=$("$prof" model coordinator "*" "$PWD") || die 2 "no model for the coordinator: $grid"
-  read -r model effort <<<"$grid"
-  local hargs=(--cwd "$PWD" --name "coordinator-$front" --model "$model")
-  case "${effort:--}" in - | "") ;; *) hargs+=(--effort "$effort") ;; esac
-  hargs+=(--prompt "/sin-flow:coordinator $front continue:")
-  pin_account "$front"
-  out=$(sin-flow-handoff "${hargs[@]}" 2>&1) || rc=$?
-  printf '%s\n' "$out"
-  [ "$rc" -eq 0 ] || exit 4
-  add_log "$front" coordinator "successor: $model"
 }
 
 cmd_codex() {
@@ -683,8 +643,8 @@ mail_route() {
   local kind=$1 text=$2 unit_task unit_dispatch
   local unit=$w_unit front=$w_front
   mail_add "$front" "$unit" "$kind" "$text"
-  unit_task=$(uget "$front" "$unit" task)
-  unit_dispatch=$(uget "$front" "$unit" dispatch)
+  unit_task=${w_task:-$(uget "$front" "$unit" task)}
+  unit_dispatch=${w_dispatch:-$(uget "$front" "$unit" dispatch)}
   local args=()
   case "$kind" in
     ask) args=(orchestration ask --question "$unit $mail_n: $text") ;;
@@ -716,6 +676,7 @@ cmd_report() {
   local kind=$1
   shift
   case "$kind" in next | local | done | blocked | note) ;; *) usage ;; esac
+  [ -n "$w_task" ] && [ -n "$w_dispatch" ] || [ -z "$w_task$w_dispatch" ] || die 2 "pass --task and --dispatch together"
   need_worker
   mail_route "$kind" "$*"
 }
@@ -739,6 +700,8 @@ case "$cmd" in
       case "$1" in
         --front) w_front=${2:?--front needs a value}; shift 2 ;;
         --unit) w_unit=${2:?--unit needs a value}; shift 2 ;;
+        --task) w_task=${2:?--task needs a value}; shift 2 ;;
+        --dispatch) w_dispatch=${2:?--dispatch needs a value}; shift 2 ;;
         *) keep+=("$1"); shift ;;
       esac
     done
@@ -755,11 +718,12 @@ esac
 
 case "$cmd" in
   status | whoami) ;;
-  start | add | open | adopt | set | seen | log | inbox | answer | steer | close | account | successor | codex | take | whois | ask | report | want | sweep) gate ;;
+  home | start | add | open | adopt | set | seen | log | inbox | answer | steer | close | account | successor | codex | take | whois | ask | report | want | sweep) gate ;;
   *) usage ;;
 esac
 
 case "$cmd" in
+  home) cmd_home "$@" ;;
   start) cmd_start "$@" ;;
   add) cmd_add "$@" ;;
   open) cmd_open "$@" ;;

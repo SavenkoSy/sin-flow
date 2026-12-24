@@ -71,13 +71,6 @@ column, not a separate flow.
    `$S/findings.sh patterns` and `$S/never.sh <key>` for each repo of the run. A row that one of the two
    `findings.sh` calls prints, or an `enforced: none` line → read `reference/checks.md`. The exec consolidator
    starts when both are done.
-
-   **Prompt audit.** Author mode only. `$S/audit-due.sh D/run` prints each session model of this run that
-   `LD/prompt-audit.tsv` does not hold. For each printed model, in one background Bash call, for `skills` and for
-   `agents`: `claude -p "/doctor prompt-audit ${CLAUDE_PLUGIN_ROOT}/<dir>" --model <model> --permission-mode plan
-   --disallowedTools "Write Edit NotebookEdit" --settings '{"disableAllHooks":true}' >
-   D/run/prompt-audit-<model>-<dir>.txt`, then `$S/audit-due.sh done <model>`. The audit changes no file. The brief of step 5 names these files. Each finding goes to the consolidator
-   of the stage whose file it names (an agent or a shared file: exec), which ranks it like any other row.
 5. **Consolidators.** Each stage with 3 or more rows goes to one consolidator, at most 4 in flight. The stage
    `learning` gets none: its rows are the rows of `reference/self.md`. A stage with
    fewer rows, or a stage the user leaves out, is skipped and named in the ledger entry. Run `$S/inbox-number.sh`

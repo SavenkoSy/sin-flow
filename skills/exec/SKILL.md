@@ -62,8 +62,9 @@ stop.
 
 ## The orchestrator does not run the work
 
-- Bash here is bookkeeping: `ls`, `git status`, `git diff --stat`, `git diff` into a file (`git add -N` first for new
-  files), writing a brief, a ledger append, the issue diff. A test run, a build, a log tail and a grep over app
+- Bash here is bookkeeping: `ls`, `git status`, `git diff --stat`, `git diff --no-textconv` into a file (`git add -N`
+  first for new files), writing a brief, a ledger append, the issue diff, and the package install step of
+  `reference/branch-setup.md`. A test run, a build, a log tail and a grep over app
   code go to `sin-flow:shipper` or an implementer.
 - With the option `exec_edit_lines` above 0, make a fix of that many lines or fewer yourself with `Edit`. The gate, the commit by `sin-flow:shipper` and the review of the fix diff stay the same.
 - Output whose size you cannot predict goes to a file you `grep -c`.
@@ -126,7 +127,8 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/exec/reference/final-review.md` and follow it
 Follow `reference/visual-check.md` (one source; point to it). Dispatch one `sin-flow:implementer` (grid role
 `visual`) with that path, every unit's `### UI checklist`, the ledger's `Ruling:` lines that changed a rendered
 surface, the profile's `ui.*` values, `## Run` and the UI section of its `measure.doc`, and the label `<id>`. It
-returns `VISUAL / RESULT / FAIL / SHOTS / CARDS`; ledger it. One `sin-flow:read-only-analyst` (grid role `adversarial`), a different agent from the one that
+returns `VISUAL / RESULT / FAIL / SHOTS / CARDS`; ledger it. After each return, run `sin-flow-server stop <workspace>`
+one time, because an agent can stop early. Skip it only when the user asked to look. An `alive:` line goes to the ledger. One `sin-flow:read-only-analyst` (grid role `adversarial`), a different agent from the one that
 made the shots, judges them as § Judge of that file says. Act on both as § After says. The route sweep after
 a merge needs no UI surface: § After the merge of that file runs it when the profile sets `ui.sweep`.
 
