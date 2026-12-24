@@ -129,6 +129,18 @@ out=$(PATH="$fake_orca:$PATH" clean_env ORCA_WORKTREE_ID="w2::$shown" sin-flow-h
 expect_eq "case 18c rc" 0 "$rc"
 case "$out" in "orca terminal create --worktree id:w2::$shown "*) ;; *) fail "case 18c: got $out" ;; esac
 
+cat > "$fake_orca/orca" <<EOF
+#!/bin/sh
+[ "\$1 \$2" = "worktree list" ] || exit 9
+jq -n --arg p "$plain" '{result: {worktrees: [{id: "w1::\(\$p)::workspace:x", path: \$p, displayName: "side group"}, {id: "w1::\(\$p)", path: \$p, displayName: "main group"}]}}'
+EOF
+out=$(PATH="$fake_orca:$PATH" clean_env sin-flow-handoff --probe --cwd "$plain" --prompt x)
+case "$out" in "orca terminal create --worktree id:w1::$plain "*) ;; *) fail "case 18d: got $out" ;; esac
+out=$(PATH="$fake_orca:$PATH" clean_env FLOW_WORKSPACE="side group" sin-flow-handoff --probe --cwd "$plain" --prompt x)
+case "$out" in "orca terminal create --worktree id:w1::$plain::workspace:x "*) ;; *) fail "case 18e: got $out" ;; esac
+out=$(PATH="$fake_orca:$PATH" clean_env FLOW_WORKSPACE=absent sin-flow-handoff --probe --cwd "$plain" --prompt x)
+case "$out" in "orca terminal create --worktree id:w1::$plain"*) ;; *) fail "case 18f: got $out" ;; esac
+
 fake=$(mktemp -d "$scratch/fake.XXXXXX")
 printf '#!/bin/sh\n' > "$fake/tmux"
 chmod +x "$fake/tmux"

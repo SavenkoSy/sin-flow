@@ -26,7 +26,7 @@ lacks() { last_check=$1; case "$2" in *"$3"*) fail "$1: [$3] must not be in [$2]
 count() { grep -cF -- "$1" "$CALLS" || true; }
 line_of() { grep -nF -- "$1" "$CALLS" | head -1 | cut -d: -f1 || true; }
 
-unset FLOW_CONFIG_DIR CLAUDE_CODE_REMOTE CLAUDE_CODE_ENTRYPOINT FLOW_CLOUD TMUX CMUX_WORKSPACE_ID ORCA_TERMINAL_HANDLE FLOW_FRONT FLOW_UNIT XDG_CONFIG_HOME $(compgen -e | grep '^CLAUDE_PLUGIN_OPTION_' || true)
+unset FLOW_CONFIG_DIR CLAUDE_CODE_REMOTE CLAUDE_CODE_ENTRYPOINT FLOW_CLOUD TMUX CMUX_WORKSPACE_ID ORCA_TERMINAL_HANDLE ORCA_WORKTREE_ID FLOW_WORKSPACE FLOW_FRONT FLOW_UNIT XDG_CONFIG_HOME $(compgen -e | grep '^CLAUDE_PLUGIN_OPTION_' || true)
 export HOME="$scratch/home"
 export CLAUDE_CONFIG_DIR="$HOME/.claude" FLOW_HOME="$HOME/.claude/sin-flow" FLOW_CONFIG_DIR="$HOME/.claude"
 export CALLS="$scratch/calls" ALL="$scratch/all" FAKE="$scratch/fake" FLOW_FRONT_RETRY_SLEEP=0 FLOW_FRONT_AGENT_SLEEP=0 FLOW_FRONT_AGENT_TRIES=3 FLOW_FRONT_STOP_SLEEP=0 FLOW_FRONT_STOP_TRIES=3
@@ -49,6 +49,7 @@ EOF
 cat > "$scratch/stub/sin-flow-handoff" <<'EOF'
 #!/usr/bin/env bash
 printf 'handoff %s\n' "$*" >> "$CALLS"
+[ -z "${FLOW_WORKSPACE:-}" ] || printf 'workspace %s\n' "$FLOW_WORKSPACE" >> "$CALLS"
 printf '%s\n' "$#" >> "$FAKE/handoff.argc"
 [ ! -f "$FAKE/handoff.hook" ] || bash "$FAKE/handoff.hook"
 if [ -f "$FAKE/handoff.out" ]; then cat "$FAKE/handoff.out"; else printf 'handle: term_new1\naccount: /acct/second\ncwd: /work/app\n'; fi

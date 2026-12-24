@@ -8,19 +8,37 @@ need_home() { [[ $1 = /* && -d $1 ]] || die 2 "the option coordinator_home names
 at_home() {
   local real
   real=$(cd "$1" 2>/dev/null && pwd -P) || return 1
-  [ "$(pwd -P)" = "$real" ]
+  [ "$(cd "$(start_folder)" && pwd -P)" = "$real" ]
 }
-start_folder() { git rev-parse --show-toplevel 2>/dev/null || pwd; }
+start_folder() {
+  local shown=${ORCA_WORKTREE_ID:-}
+  shown=${shown#*::}
+  shown=${shown%%::*}
+  if [[ $shown = /* && -d $shown ]]; then echo "$shown"; else git rev-parse --show-toplevel 2>/dev/null || pwd; fi
+}
+of_origin() {
+  local origin key
+  origin=$(cat "$fronts/$1/origin" 2>/dev/null || true)
+  key=$([ ! -d "$origin" ] || "$prof" key "$origin" 2>/dev/null || true)
+  [ -n "$key" ] || return 0
+  case "$2" in
+    label) "$prof" "$key" get coordinator.label 2>/dev/null || echo "$key" ;;
+    *) "$prof" "$key" get "coordinator.$2" 2>/dev/null || true ;;
+  esac
+}
 
 open_coordinator() {
-  local front=$1 cwd=$2 prompt=$3 grid effort rc=0
+  local front=$1 cwd=$2 prompt=$3 grid effort label rc=0
   grid=$("$prof" model coordinator "*" "$PWD") || die 2 "no model for the coordinator: $grid"
   read -r model effort <<<"$grid"
-  local hargs=(--cwd "$cwd" --name "coordinator-$front" --model "$model")
+  label=$(of_origin "$front" label)
+  local name="coordinator-$front"
+  [ -z "$(coord_home)" ] || name="${label:+$label }$front"
+  local hargs=(--cwd "$cwd" --name "$name" --model "$model")
   case "${effort:--}" in - | "") ;; *) hargs+=(--effort "$effort") ;; esac
   hargs+=(--prompt "$prompt")
   pin_account "$front"
-  out=$(sin-flow-handoff "${hargs[@]}" 2>&1) || rc=$?
+  out=$(FLOW_WORKSPACE=$(of_origin "$front" workspace) sin-flow-handoff "${hargs[@]}" 2>&1) || rc=$?
   printf '%s\n' "$out"
   [ "$rc" -eq 0 ] || exit 4
 }

@@ -59,7 +59,7 @@ echo "opened: term_x tab" > "$FAKE/handoff.out"
 run at "$work/sub" home front-a
 eq "case 3: exit 0" "$rc" 0
 eq "case 3: the last line" "$(tail -1 <<<"$out")" "home: opened $home"
-eq "case 3: the hand-off" "$(count "handoff --cwd $home --name coordinator-front-a --model sonnet --effort high --prompt /sin-flow:coordinator front-a")" 1
+eq "case 3: the hand-off" "$(count "handoff --cwd $home --name front-a --model sonnet --effort high --prompt /sin-flow:coordinator front-a")" 1
 eq "case 3: origin is the git top level" "$(cat "$(dir front-a)/origin")" "$work"
 run f status
 eq "case 3: a front that did not start is not in the list" "$out" "no fronts"
@@ -136,6 +136,25 @@ clear
 run worker front-d u1 report done --dispatch ctx_3 "half"
 eq "case 7: one id alone exits 2" "$rc" 2
 eq "case 7: one id alone sends nothing" "$(calls)" 0
+case_done
+
+git -C "$work" remote add origin https://github.com/acme/app.git
+mkdir -p "$FLOW_HOME/profiles/app"
+printf -- '---\nkey: app\nrepo.slug: acme/app\n---\n' > "$FLOW_HOME/profiles/app/profile.md"
+reset
+run at "$work/sub" home front-e
+eq "case 8: the profile key is the label" "$(count "handoff --cwd $home --name app front-e --model")" 1
+eq "case 8: no workspace key" "$(count workspace)" 0
+printf -- '---\nkey: app\nrepo.slug: acme/app\ncoordinator.label: ap\ncoordinator.workspace: side group\n---\n' > "$FLOW_HOME/profiles/app/profile.md"
+clear
+run at "$work/sub" home front-f
+eq "case 8: the label of the profile" "$(count "handoff --cwd $home --name ap front-f --model")" 1
+eq "case 8: the workspace of the profile" "$(count "workspace side group")" 1
+clear
+run env ORCA_WORKTREE_ID="r1::$work" bash -c 'cd "$1" && sin-flow-front home front-g' _ "$scratch"
+eq "case 8: a shell in another folder keeps the start folder of the tab" "$(cat "$(dir front-g)/origin")" "$work"
+run env ORCA_WORKTREE_ID="r1::$home::workspace:w9" bash -c 'cd "$1" && sin-flow-front home front-h' _ "$scratch"
+eq "case 8: a shell that left the home is at home" "$out" "home: here"
 case_done
 
 echo "front-home: $cases cases ok"
