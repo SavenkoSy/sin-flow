@@ -3,6 +3,9 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export CLAUDE_PLUGIN_ROOT="$root"
+HOME=$(mktemp -d)
+export HOME
+trap 'rm -rf "$HOME"' EXIT
 unset CLAUDE_CONFIG_DIR $(compgen -e | grep '^CLAUDE_PLUGIN_OPTION_' || true)
 hook="$root/hooks/scripts/ponytail.sh"
 input='{"hook_event_name":"SubagentStart","agent_type":"sin-flow:implementer"}'

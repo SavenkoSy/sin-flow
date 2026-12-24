@@ -190,6 +190,8 @@ The `coordinator` option turns on `/sin-flow:coordinator`. The `front_max_live` 
 
 The `coordinator_home` option is one folder in which each coordinator tab opens, so all coordinators are under one project in the sidebar. Give an absolute path or a `~/` path, and add the folder to Orca as a project first. You can start a coordinator in any folder: it moves to a tab in the home and reads the `CLAUDE.md` of the folder where you started. When the option is empty, a new coordinator runs in the folder where you start it.
 
+The profile keys `coordinator.label` and `coordinator.workspace` set the short title and the Orca workspace of such a tab.
+
 ### Your own scripts
 
 A step that acts outside the flow can run your own script instead of the built-in. The
