@@ -51,6 +51,27 @@ count_tests() {
     }' "$1"
 }
 
+with_turn() {
+  local turn="${FLOW_HOME:-$HOME/.claude/sin-flow}/gate.turn" log=$1 section=$2 cmd=$3
+  if [ -n "${FLOW_GATE_TURN:-}" ] || [ "$cmd" = true ] || ! command -v perl >/dev/null; then
+    bash -c "$cmd" >"$section" 2>&1
+    return
+  fi
+  mkdir -p "$(dirname "$turn")"
+  FLOW_GATE_TURN=1 perl -MFcntl=:flock -e '
+    my ($turn, $log, $waited, @command) = @ARGV;
+    my $asked = time;
+    open(my $lock, ">>", $turn) or die "gate turn: $turn: $!\n";
+    unless (flock($lock, LOCK_EX | LOCK_NB)) {
+      if (open(my $note, ">>", $log)) { print $note "=== waits: another gate runs on this machine ===\n"; close $note }
+      flock($lock, LOCK_EX) or die "gate turn: $turn: $!\n";
+    }
+    if (open(my $mark, ">", $waited)) { print $mark time - $asked; close $mark }
+    my $status = system { $command[0] } @command;
+    exit($status == -1 ? 127 : $status & 127 ? 128 + ($status & 127) : $status >> 8);
+  ' "$turn" "$log" "$section.waited" bash -c "$cmd" >"$section" 2>&1
+}
+
 tree_with() {
   local scratch index tree
   scratch=$(mktemp -d)
@@ -92,8 +113,10 @@ cmd_run() {
     [ "$cmd" = true ] || gated=1
     echo "=== $cmd ===" >>"$log"
     started=$SECONDS
-    bash -c "$cmd" >"$section" 2>&1
+    with_turn "$log" "$section" "$cmd"
     status=$?
+    waited=$(cat "$section.waited" 2>/dev/null)
+    rm -f "$section.waited"
     cat "$section" >>"$log"
     after=$([ -n "$tracked" ] && tree_with --update)
     if [ -n "$tracked" ] && [ "$after" != "$tracked" ]; then
@@ -109,7 +132,7 @@ cmd_run() {
       return 1
     fi
     tests=$(count_tests "$section")
-    echo "=== secs $((SECONDS - started)) ===" >>"$log"
+    echo "=== secs $((SECONDS - started - ${waited:-0})) ===" >>"$log"
     echo "=== exit $status · tests ${tests:-none} ===" >>"$log"
     if [ "$status" -ne 0 ]; then
       tail -40 "$section" >"$log.tail"

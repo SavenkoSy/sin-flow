@@ -7,6 +7,8 @@ trap 'rm -rf "$scratch"' EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 gate="$root/bin/sin-flow-gate"
 work="$scratch/work"
+export FLOW_HOME="$scratch/home"
+unset FLOW_GATE_TURN
 cases=0
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -105,6 +107,27 @@ bash "$gate" run "$work/gate-stages.log" "$work/stages.commands" >/dev/null || t
 expect_eq "a red write lists only the files the gate wrote" "tracked.txt" "$(cat "$work/gate-stages.log.tail")"
 git reset -q -- tracked.txt
 git checkout -q -- tracked.txt added.txt
+
+one="$scratch/turn-one" two="$scratch/turn-two" order="$scratch/turn-order"
+mkdir -p "$one" "$two"
+echo "echo one-in >> $order; sleep 3; echo one-out >> $order; echo '3 examples, 0 failures'" > "$one/slow.commands"
+echo "echo two-in >> $order; echo two-out >> $order; echo '3 examples, 0 failures'" > "$two/fast.commands"
+bash "$gate" run "$one/gate.log" "$one/slow.commands" >"$one/out" &
+first=$!
+for _ in $(seq 1 40); do [ -s "$order" ] && break; sleep 0.1; done
+expect_eq "a gate of another folder waits and ends green" "green" "$(bash "$gate" run "$two/gate.log" "$two/fast.commands")"
+wait "$first"
+expect_eq "the first gate ends green" "green" "$(cat "$one/out")"
+expect_eq "two gates run one after the other" "one-in one-out two-in two-out" "$(paste -sd ' ' - <"$order")"
+expect_eq "the log says that the gate waits" "1" "$(grep -c '^=== waits: another gate' "$two/gate.log")"
+expect_eq "the seconds leave out the wait" "1" "$(sed -n 's/^=== secs \([0-9]*\) ===$/\1/p' "$two/gate.log" | awk '{print ($1 <= 1)}')"
+echo 'exit 7' > "$two/seven.commands"
+expect_eq "the exit code of the command comes through" "red: exit 7 (exit 7)" "$(bash "$gate" run "$two/gate-7.log" "$two/seven.commands" || true)"
+echo 'kill -9 $PPID' > "$two/dies.commands"
+bash "$gate" run "$two/gate-dies.log" "$two/dies.commands" >/dev/null 2>&1 || true
+expect_eq "a dead holder frees the turn" "green" "$(bash "$gate" run "$two/gate-after.log" "$two/fast.commands")"
+echo "bash $gate run $one/inner.log $two/fast.commands; echo '3 examples, 0 failures'" > "$two/nested.commands"
+expect_eq "a gate inside a gate does not wait for itself" "green" "$(bash "$gate" run "$two/gate-nested.log" "$two/nested.commands")"
 
 notes_home="$scratch/notes-home"
 notes_work="$notes_home/.claude/sin-flow/work/demo/7"
