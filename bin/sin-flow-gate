@@ -30,14 +30,16 @@ split_commands() {
 
 count_tests() {
   awk '
+    { gsub(/\033\[[0-9;]*m/, "") }
+    /^✔ [^ ]+\.[cm]?[jt]sx? \(/ || /^ok [0-9]+ - [^ ]+\.[cm]?[jt]sx?$/ { ran-- }
     /no tests ran|No test files found/ { last = "zero" }
     /[0-9]+ examples?, [0-9]+ failures?/ || /[0-9]+ runs, [0-9]+ assertions/ || /(^|[^0-9a-z])[0-9]+ passed/ || /(^|[^0-9a-z])[0-9]+ failed/ { last = $0 }
-    /(#|ℹ) tests +[0-9]+(\033\[[0-9;]*m)*$/ { last = "node" }
-    match($0, /(#|ℹ) (pass|fail) +[0-9]+(\033\[[0-9;]*m)*$/) { split(substr($0, RSTART, RLENGTH), part, " "); ran += part[3] }
+    /(#|ℹ) tests +[0-9]+$/ { last = "node" }
+    match($0, /(#|ℹ) (pass|fail) +[0-9]+$/) { split(substr($0, RSTART, RLENGTH), part, " "); ran += part[3] }
     END {
       if (last == "") exit
       if (last == "zero") { print 0; exit }
-      if (last == "node") { print ran; exit }
+      if (last == "node") { print (ran > 0 ? ran : 0); exit }
       n = 0; pending = 0; runs = 0; skips = 0; examples = 0
       line = last
       while (match(line, /[0-9]+ [a-z]+/)) {

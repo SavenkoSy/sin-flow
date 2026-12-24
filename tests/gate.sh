@@ -107,6 +107,8 @@ expect_eq "the spec reporter with colors counts" "2" "$(count_of '\033[34mℹ te
 expect_eq "the tap reporter of node counts pass and fail" "3" "$(count_of 'TAP version 13\nok 1 - 9 passed\n1..4\n# tests 4\n# suites 0\n# pass 2\n# fail 1\n# cancelled 0\n# skipped 1\n# todo 0\n')"
 expect_eq "tape counts with two spaces" "2" "$(count_of '# tests 2\n# pass  2\n\n# ok\n')"
 expect_eq "two node runs in one command add up" "5" "$(count_of 'ℹ tests 5\nℹ pass 5\nℹ fail 0\nℹ tests 0\nℹ pass 0\nℹ fail 0\n')"
+expect_eq "a file with no matching test is no test (spec)" "0" "$(count_of '\033[32m✔ sub/a.test.js \033[90m(31.08ms)\033[39m\033[39m\nℹ tests 1\nℹ pass 1\nℹ fail 0\n')"
+expect_eq "a file with no matching test is no test (tap)" "1" "$(count_of 'ok 1 - sub/a.test.js\nok 2 - adds two numbers\n# tests 2\n# pass 2\n# fail 0\n')"
 expect_eq "a node run that skips each test counts 0" "0" "$(count_of 'ℹ tests 4\nℹ pass 0\nℹ fail 0\nℹ skipped 4\n')"
 expect_eq "a log with no test summary counts none" "" "$(count_of 'built 4 files\n')"
 if command -v node >/dev/null; then
