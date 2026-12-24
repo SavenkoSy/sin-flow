@@ -107,8 +107,8 @@
     },
     "tab_plugins_off": {
       "type": "string",
-      "title": "Plugins off in tabs that write no code",
-      "description": "Space-separated plugin ids that sin-flow-handoff turns off in a stage tab other than exec and turns on in an exec tab, for example language-server plugins. Your own sessions keep your setting, so you can turn them off there. Empty: no change."
+      "title": "Plugins off in stage tabs",
+      "description": "Space-separated plugin ids that sin-flow-handoff turns off in each stage tab, for example language-server plugins. Your own sessions keep your setting. Empty: no change."
     },
     "max_live_agents": {
       "type": "number",

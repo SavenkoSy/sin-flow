@@ -237,9 +237,7 @@ pref() { "$(dirname "$adapters")/sin-flow-profile" user "$1" 2>/dev/null || true
 plugins_off=""
 off_ids=$(pref tab_plugins_off)
 if [ -n "$stage" ] && [ -n "${off_ids// /}" ]; then
-  on=false
-  [ "$stage" != sin-flow:exec ] || on=true
-  plugins_off=" --settings $(q "$(jq -cn --arg ids "$off_ids" --argjson on "$on" '{enabledPlugins: ($ids | split(" ") | map(select(. != "") | {(.): $on}) | add)}')")"
+  plugins_off=" --settings $(q "$(jq -cn --arg ids "$off_ids" '{enabledPlugins: ($ids | split(" ") | map(select(. != "") | {(.): false}) | add)}')")"
 fi
 front_vars=""
 tab_text=" $(q "$text")"
