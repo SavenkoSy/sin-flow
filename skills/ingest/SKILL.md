@@ -20,6 +20,8 @@ sources, integrations, consumers, sensitive paths, deviations — comes from the
 
 Chat with the user in the `chat_language` option (`sin-flow-profile user chat_language`), or in the language the user writes in when it is absent, whatever language the source is in. Headings and fixed phrases defined here are rendered in that language. Files, commits, PRs and issues are always English.
 
+**The user complains about the flow, repeats a word or orders a change of the flow** → in the same turn run `sin-flow-inbox owner ingest <short name of the pain>`, with `--order` for an order. It takes the message itself. Say its `chat:` line, then repair.
+
 **Cloud session.** `CLAUDE_CODE_REMOTE` is `true` and the `handoff` option is `cloud` → read
 `${CLAUDE_PLUGIN_ROOT}/skills/exec/reference/cloud.md` first and follow it. In each other session, skip this line.
 
@@ -75,7 +77,7 @@ Repeat form: `/sin-flow:ingest [key] <source> [<source> …]`. Sources can be in
 | measurement route or a source unavailable now | continue; step 3 records "not measured: <source> unavailable (<reason>)" |
 | `work/` not a git repo or no remote | one warning line, continue |
 
-Resolve the key, the profile and the grid row `ingest-reader` with `${CLAUDE_PLUGIN_ROOT}/skills/ingest/reference/key-and-ids.md` § Key and profile.
+Resolve the key, the profile, the grid row `ingest-reader` and the notes folder `~/.claude/sin-flow/work/<key>/<id>/` with `${CLAUDE_PLUGIN_ROOT}/skills/ingest/reference/key-and-ids.md`.
 
 Then, whatever validate printed: `sin-flow-profile <key> get repo.fork` prints a slug → upstream mode: read
 `reference/upstream.md` once; its § Rules to read run before step 1.
@@ -93,10 +95,6 @@ Then, whatever validate printed: `sin-flow-profile <key> get repo.fork` prints a
 
 A source or exit the profile does not enable is said in one line with the profile key that would
 enable it; then the nearest enabled one is used. How each source is read: `reference/sources.md`.
-
-## Ids and the notes folder
-
-Every run owns `~/.claude/sin-flow/work/<key>/<id>/`. Take the id from `${CLAUDE_PLUGIN_ROOT}/skills/ingest/reference/key-and-ids.md` § Ids and the notes folder.
 
 ---
 
@@ -135,7 +133,7 @@ Every other repo you read, a consumer or a sibling, takes its branch the same wa
 profile. Each analyst brief names the ref of each repo. A claim read at another ref is not
 carried forward.
 
-More than two files → fan out `sin-flow:read-only-analyst` agents (grid row `ingest-reader`), one narrow question each, all in
+Read the code path yourself. A question over a whole repo → `sin-flow:read-only-analyst` (grid row `ingest-reader`), one narrow question each, all in
 one message, `file:line` in a reply of ≤ 40 lines; relay only its conclusion. An agent's report is a
 reading, not a fact, until step 3 measures it or you read the lines yourself. Every claim carried
 forward is tagged **measured**, **read at `file:line`** or **inferred**. A "no" in chat is a claim
@@ -200,10 +198,8 @@ id are yours; the user's word changes a verdict, it does not start one, and no h
 change the verdict is still open — ask it, then act. A question that changes only the seed follows the
 `ingest_wait` option (`sin-flow-profile user ingest_wait`): `answer` — ask it, then act; `pick` — ask it,
 write your pick under `## Open decisions` as `default: <option>`, and run the exit in the same turn. After the tab opens, keep
-the seed and each file already in `evidence/` as they are; write a new fact to a new `evidence/` file and send its path to the plan tab in one message: `SendMessage` to the tab's name. When `ListAgents` does
-not list that name (the tab runs under another account), send it through the terminal the `handoff` option
-names, then read that terminal once to confirm the tab took it. A send that fails with `terminal_not_found`: find
-the live terminal by its title in `orca terminal list --json`, send once more, and keep its new handle.
+the seed and each file already in `evidence/` as they are; write a new fact to a new `evidence/` file and send its path to the plan tab in one message (`SendMessage`; for a tab of
+another account, the terminal that the `handoff` option names).
 
 | Exit | When | Produces | Hands to |
 |---|---|---|---|

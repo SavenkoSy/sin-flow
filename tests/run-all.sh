@@ -5,7 +5,11 @@ tests="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
-unset FLOW_HOME FLOW_FRONT FLOW_UNIT FLOW_FRONT_STAGE FLOW_FRONT_OPEN
+unset CLAUDE_CONFIG_DIR FLOW_HOME FLOW_FRONT FLOW_UNIT FLOW_FRONT_STAGE FLOW_FRONT_OPEN
+mkdir -p "$scratch/stub"
+printf '#!/bin/sh\nprintf "orca %%s\\n" "$*" >> "%s/orca-calls"\nexit 1\n' "$scratch" > "$scratch/stub/orca"
+chmod +x "$scratch/stub/orca"
+export PATH="$scratch/stub:$PATH"
 failed=0
 suites=0
 

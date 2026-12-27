@@ -28,8 +28,8 @@ printf '{"claude_code_session_id":"session_%s","claude_code_session_url":"https:
 EOF
 cat > "$scratch/stub/claude" <<'EOF'
 #!/usr/bin/env bash
+case "$1" in --version) echo "9.9.9 (Claude Code)"; exit 0 ;; --help) echo "  --cloud [description]"; exit 0 ;; esac
 printf 'claude %s\n' "$*" >> "$CALLS"
-[ "$1" != --help ] || { echo "  --cloud [description]"; exit 0; }
 case " $* " in *" --cloud "*) ;; *) exit 1 ;; esac
 [ -t 0 ] && [ -t 1 ] || { echo "Error: --cloud requires an interactive terminal"; exit 1; }
 echo $$ > "$CALLS.pid"
@@ -42,6 +42,8 @@ printf '\033[32mCreated cloud session: Demo task\033[0m\nView: https://claude.ai
 EOF
 printf '#!/usr/bin/env bash\nexit 1\n' > "$scratch/stub/memory_pressure"
 chmod +x "$scratch/stub/"*
+. "$root/tests/cloud-lib.sh"
+no_real_claude "$scratch/tools"
 export PATH="$scratch/stub:$root/bin:$PATH"
 
 options() { jq -n --argjson o "$1" '{pluginConfigs: {"sin-flow@test": {options: $o}}}' > "$CLAUDE_CONFIG_DIR/settings.json"; }
@@ -144,7 +146,8 @@ has "FLOW_CLOUD=off keeps one hand-off local" "$out" "paste into a new terminal 
 ok
 
 options '{"handoff":"print"}'
-[ -z "$(sin-flow-cloud check "$product")" ] && ok || fail "check: no cloud option, no cloud row"
+out=$(sin-flow-cloud check "$product")
+[ "$out" = "$(printf '✓\tuser\tcloud\toff: the option handoff is print, and the profile demo names no cloud.stages\t')" ] && ok || fail "check: the cloud is off, want one line: [$out]"
 options '{"handoff":"cloud","cloud_max_live":0}'
 rows=$(sin-flow-cloud check "$product")
 has "check: the trigger file is ok" "$rows" "✓	project	cloud-trigger	trigger file ok"
@@ -164,11 +167,14 @@ git -C "$scratch/vmclone" remote add origin "http://proxy@127.0.0.1:9/git/o/demo
 
 mv "$HOME/.config/sin-flow/cloud/demo.env" "$scratch/demo.env"
 has "check: a missing trigger file is an owner step" "$(sin-flow-cloud check "$product")" "✗	project	cloud-trigger	no trigger file for demo	owner: at claude.ai/code make a scheduled task"
+: > "$CALLS"
+out=$(run --name exec-12-3 exec "$plan")
+has "no trigger file: the stage starts on this machine" "$out" "paste into a new terminal tab"
+[ ! -s "$CALLS" ] && ok || fail "no trigger file: a start command ran"
 rc=0
-out=$(run --name exec-12-3 exec "$plan") || rc=$?
-[ "$rc" -ne 0 ] || fail "no trigger file: want a failed start"
+out=$(FLOW_CWD="$product" FLOW_NAME=exec-12-3 FLOW_STAGE=sin-flow:exec FLOW_TARGET="$plan" sin-flow-cloud start 2>&1) || rc=$?
+[ "$rc" -ne 0 ] && ok || fail "no trigger file: want a failed start"
 has "no trigger file: the owner step" "$out" "owner: make a scheduled task with an API trigger"
-has "no trigger file: the local line is printed" "$out" "paste into a new terminal tab"
 mv "$scratch/demo.env" "$HOME/.config/sin-flow/cloud/demo.env"
 
 echo dirty >> "$product/app.txt"

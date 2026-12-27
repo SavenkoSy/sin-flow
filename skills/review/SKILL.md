@@ -14,6 +14,8 @@ argument-hint: "<PR number|url> [quick|thorough] [--at <sha>] [--base <sha>] | p
 
 Chat with the user in the `chat_language` option (`sin-flow-profile user chat_language`), or in the language the user writes in when it is absent. Headings and fixed phrases defined here are rendered in that language. Files, commits, PRs and issues are always English.
 
+**The user complains about the flow, repeats a word or orders a change of the flow** → in the same turn run `sin-flow-inbox owner review <short name of the pain>`, with `--order` for an order. It takes the message itself. Say its `chat:` line, then repair.
+
 `REF=${CLAUDE_PLUGIN_ROOT}/skills/review/reference` — the package script, the pipeline, the lenses.
 
 Depth: an explicit `quick` / `thorough` wins; otherwise `build-package.sh` picks `thorough` when the

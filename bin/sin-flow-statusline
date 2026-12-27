@@ -1,4 +1,15 @@
 #!/bin/sh
+front_line() {
+  [ -n "${ORCA_TERMINAL_HANDLE:-}" ] || return 0
+  for bound in "${FLOW_HOME:-$HOME/.claude/sin-flow}"/fronts/*/coordinator; do
+    [ -f "$bound" ] || continue
+    IFS="$(printf '\t')" read -r _ handle _ < "$bound" || true
+    [ "$handle" = "$ORCA_TERMINAL_HANDLE" ] || continue
+    [ ! -s "${bound%coordinator}line" ] || { printf '%s' "${1:-}"; cat "${bound%coordinator}line"; }
+    return 0
+  done
+}
+if [ "${1:-}" = --front ]; then front_line; exit 0; fi
 input=$(cat)
 transcript=$(printf '%s' "$input" | jq -r '.transcript_path // ""' 2>/dev/null)
 sid=$(printf '%s' "$input" | jq -r '.session_id // ""' 2>/dev/null)
@@ -17,8 +28,13 @@ if [ -n "$sid" ]; then
 fi
 if [ -n "${1:-}" ]; then
   if command -v bash >/dev/null 2>&1; then shell=bash; else shell=sh; fi
-  printf '%s' "$input" | "$shell" -c "$1"
+  rc=0
+  printf '%s' "$input" | "$shell" -c "$1" || rc=$?
+  front_line "
+"
+  exit "$rc"
 else
   line=$(printf '%s' "$input" | jq -r '"\(.model.display_name // "Claude") · \((.context_window.used_percentage // 0) | floor) %"' 2>/dev/null)
   printf '%s\n' "${line:-Claude}"
+  front_line
 fi

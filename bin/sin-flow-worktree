@@ -68,8 +68,30 @@ fi
 [ -n "$repo" ] && [ -n "$name" ] && [ -n "$branch" ] && [ -n "$base" ] || usage
 repo=$(dirname "$(cd "$repo" && git rev-parse --path-format=absolute --git-common-dir)")
 
+copy_local_files() {
+  local key files one
+  key=$("$(dirname "${BASH_SOURCE[0]}")/sin-flow-profile" key "$repo" 2>/dev/null) || return 0
+  files=$("$(dirname "${BASH_SOURCE[0]}")/sin-flow-profile" "$key" get repo.local_files 2>/dev/null | jq -r '.[]?' 2>/dev/null) || return 0
+  while IFS= read -r one; do
+    [ -n "$one" ] && [ -f "$repo/$one" ] && [ ! -e "$1/$one" ] && [ ! -L "$1/$one" ] || continue
+    mkdir -p "$(dirname "$1/$one")"
+    cp -p "$repo/$one" "$1/$one"
+    echo "copied: $one"
+  done <<< "$files"
+}
+
+hide_plain_worktrees() {
+  local shown
+  shown=$(orca repo list --json 2>/dev/null </dev/null | jq -r --arg p "$repo" '.result.repos[]? | select(.path == $p) | .externalWorktreeVisibility // empty' 2>/dev/null) || return 0
+  [ "$shown" = show ] || return 0
+  orca repo set --repo "path:$repo" --external-worktree-visibility hide --json >/dev/null 2>&1 </dev/null || return 0
+  echo "orca: hides the plain git worktrees of $repo" >&2
+}
+
 existing=$(git -C "$repo" worktree list --porcelain | awk -v ref="refs/heads/$branch" '/^worktree /{p=substr($0,10)} $0=="branch " ref {print p; exit}')
 if [ -n "$existing" ]; then
+  [ "$mode" != orca ] || hide_plain_worktrees
+  copy_local_files "$existing"
   printf 'mode: %s\npath: %s\nstate: resume\n' "$mode" "$existing"
   exit 0
 fi
@@ -87,18 +109,6 @@ if git -C "$repo" show-ref --verify --quiet "refs/heads/$branch"; then
     exit 1
   fi
 fi
-
-copy_local_files() {
-  local key files one
-  key=$("$(dirname "${BASH_SOURCE[0]}")/sin-flow-profile" key "$repo" 2>/dev/null) || return 0
-  files=$("$(dirname "${BASH_SOURCE[0]}")/sin-flow-profile" "$key" get repo.local_files 2>/dev/null | jq -r '.[]?' 2>/dev/null) || return 0
-  while IFS= read -r one; do
-    [ -n "$one" ] && [ -f "$repo/$one" ] && [ ! -e "$1/$one" ] || continue
-    mkdir -p "$(dirname "$1/$one")"
-    cp -p "$repo/$one" "$1/$one"
-    echo "copied: $one"
-  done <<< "$files"
-}
 
 case "$base" in
   origin/*) git -C "$repo" fetch -q origin "${base#origin/}" ;;
@@ -131,6 +141,7 @@ out=$(create 2>&1) || {
 path=$(jq -r '.result.worktree.path' <<<"$out")
 [ -n "$path" ] && [ "$path" != null ] || { echo "orca worktree create returned no path: $out" >&2; exit 1; }
 git -C "$path" branch -m "$branch"
+hide_plain_worktrees
 copy_local_files "$path"
 shell=$(orca terminal list --worktree "path:$path" --json | jq -r '.. | objects | select(has("handle") and (has("agentIdentity") | not)) | .handle' | head -1)
 printf 'mode: orca\npath: %s\nstate: new\nshell: %s\n' "$path" "$shell"

@@ -10,22 +10,21 @@ This file applies when `CLAUDE_CODE_REMOTE` is `true` and the `handoff` option i
   and prints `plugin: clone <folder>`. Read each `${CLAUDE_PLUGIN_ROOT}` as that folder. When the Agent tool has no
   `sin-flow:<agent>` type, give a `general-purpose` agent the file `agents/<agent>.md` of that folder as its brief.
 - **Rules.** The user rules come only from the bootstrap output. They do not come with the session.
-- **Notes.** `~/.claude/sin-flow` is the clone of the notes repository. Write notes only below
-  `~/.claude/sin-flow/work/<key>/<id>/`. The notes reach the remote only through `sin-flow-cloud stop done`.
-  Run it one time, before the last message. It commits the notes and pushes them.
-  After that, the Stop hook pushes the notes at the end of each turn, so a fix round also reaches the local machine.
+- **Notes.** Write notes only below `~/.claude/sin-flow/work/<key>/<id>/`. Run `sin-flow-cloud stop done` one time,
+  before the last message. It pushes the notes and each screenshot in that folder that is smaller than 3 MB. After
+  that, the Stop hook pushes the notes at the end of each turn.
+- **STOP.** When the bootstrap prints `STOP`, the task runs on the local machine again. Change nothing and end.
 - **GitHub.** `sin-flow-gh` uses REST here. `gh api repos/…` also works. `gh api graphql`, `gh pr …` and `gh issue …` do
   not work. When `sin-flow-gh` prints `Recorded for the local machine`, that call is done for this session. Go on.
-- **No private source.** The `tunnel`, the `preflight` and the `verify` command of a `sources.*` entry, and the env
-  file of a source, belong to the local machine. A claim that needs such a source keeps the measured number of the seed. Without
-  that number, write `not measured: cloud session` and name the local unit that measures it.
+- **No key.** The tunnel, the `preflight`, the `verify` command and the env file of a `sources.*` entry belong to the
+  local machine. A claim that needs one keeps the measured number of the seed. A check that needs one goes to
+  `progress.md`, heading `## After the merge`, one list item for each check: the command, and what it must show.
+  Then go on. Such a step does not block the run.
 - **No worktree and no tab.** The product clone is the checkout. `sin-flow-handoff`
   continues in this session, or it records the next session for the local machine and tells you to stop.
 - **Not here:** a local MCP server, the Codex reviewer, an iOS simulator, a file of `repo.local_files`. Write one
-  ledger line for each one that a step needs, and go on with the steps that do not need it.
-
-- **The user watches from a terminal tab.** The local tab shows your commits, the PR and its checks. A message from
-  the user can come in between turns. Make each commit and each push for a step of the work.
+  ledger line for each one that a step needs, and go on with the other steps.
+- **The user watches from a terminal tab.** It shows your commits, the PR and its checks. Push after each step.
 
 ## exec
 
@@ -62,3 +61,15 @@ This file applies when `CLAUDE_CODE_REMOTE` is `true` and the `handoff` option i
 
 - Ask each question in this session. The user answers from the web or the phone.
 - The exits `plan` and `hotfix` continue in this session.
+
+## Set-up, for a person on the local machine
+
+1. Set the option `work_remote` to a private repository. Run `sin-flow-cloud home` and read what it leaves out.
+2. At claude.ai/code connect GitHub. The Claude GitHub App must reach the product repository and the notes repository.
+3. In the cloud environment of each account set `FLOW_NOTES_URL` to the clone URL of the notes repository.
+   `examples/cloud-setup.sh` is a setup script that installs a browser.
+4. In the profile set `cloud.stages: exec` and `cloud.route: cli`. Set the option `handoff` to `cloud`, and
+   `cloud_local` to your terminal. Set `cloud_return_minutes` to `5` for a silent start to come back by itself.
+5. Write what only your cloud machine has (variables, tools, packages) as list items into `profiles/<key>/cloud.md`.
+   Each plan gets these lines in its section `Cloud session`.
+6. Run `sin-flow-cloud check`, then `sin-flow-cloud probe --start`.

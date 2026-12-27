@@ -1,0 +1,90 @@
+merge_runs() { local pid; pid=$(cat "$fronts/$1/.merge.pid" 2>/dev/null || true); [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; }
+
+wait_state() {
+  local front=$1 old=$2 full=$3 seen=$4 table room mark
+  awk -F'\t' 'FILENAME == ARGV[1] { seen[$1]; next } FNR > 1 && $9 == "open" && !($1 in seen) { print "mail " $1 "\t" $3 " " $4 }' "$seen" "$fronts/$front/mail.tsv"
+  room=$(cat "$fronts/$front/.room" 2>/dev/null || true)
+  [ -z "$room" ] || [ "$(date +%s)" -lt "$room" ] || printf 'account\thas room now: run sin-flow-front open %s\n' "$front"
+  if [ "$full" = 0 ]; then grep -E '^(pr|tab|cloud|qa) ' "$old" || true; return 0; fi
+  merge_runs "$front" || read_prs "$front"
+  awk -F'\t' 'NR > 1 && $2 != "-" { print "pr " $1 "\t" $2 " · " $3 " · " $9 " comments · " $5 }' "$fronts/$front/prs.tsv" 2>/dev/null || true
+  for mark in "$fronts/$front"/.qa-*; do
+    [ -f "$mark" ] || continue
+    rm -f "$mark"
+    printf 'qa %s\t%s\n' "${mark##*/.qa-}" "$(qa_unit "$front" "${mark##*/.qa-}" | tail -1)"
+  done
+  terms_state=""
+  table=$(status_front "$front" 0)
+  if awk -F'\t' '$8 == "?" { f = 1 } END { exit !f }' <<<"$table"; then grep -E '^(tab|cloud) ' "$old" || true
+  else awk -F'\t' '$4 == "cloud" { print "cloud " $1 "\t" $6 } $4 == "local" && $6 == "live" && $8 == "gone" { print "tab " $1 "\tgone with no report" }' <<<"$table"; fi
+}
+
+cmd_wait() {
+  [ $# -eq 1 ] || usage
+  local front=$1 d="$fronts/$1" me=${CLAUDE_CODE_SESSION_ID:-$$} snap seen new news i=0 end quiet="^$"
+  need_front "$front"
+  only_coord "$front"
+  snap="$d/.wait-$me" seen="$d/.seen-$me"
+  if [ -f "$snap.pid" ] && kill -0 "$(cat "$snap.pid")" 2>/dev/null; then echo "wait: one runs already"; return 0; fi
+  echo $$ > "$snap.pid"
+  wait_pid="$snap.pid"
+  touch "$seen"
+  [ -f "$snap" ] || { : > "$snap"; quiet='^(tab|cloud) '; }
+  end=$(($(date +%s) + ${FLOW_FRONT_WAIT_MAX:-28800}))
+  while :; do
+    new=$(wait_state "$front" "$snap" "$((i % 5 == 0 ? 1 : 0))" "$seen") || new=$(cat "$snap")
+    write_line "$front"
+    news=$(awk 'FILENAME == ARGV[1] { old[$0]; next } NF && !($0 in old)' "$snap" - <<<"$new" | grep -vE $'^pr [^\t]*\t(runs|unread) ' | grep -vE "$quiet" || true)
+    quiet="^$"
+    printf '%s\n' "$new" > "$snap.tmp"
+    mv "$snap.tmp" "$snap"
+    if [ -n "$news" ]; then
+      sed -n 's/^mail \([0-9]*\).*/\1/p' <<<"$news" >> "$seen"
+      printf 'news:\n%s\n' "$news"
+      break
+    fi
+    [ "$(date +%s)" -lt "$end" ] || { echo "no news in $((${FLOW_FRONT_WAIT_MAX:-28800} / 3600)) h"; break; }
+    i=$((i + 1))
+    sleep "${FLOW_FRONT_WAIT_SLEEP:-60}"
+  done
+}
+
+report_state() {
+  local front=$1 unit=$2 kind=$3 text=$4 pr stage
+  case "$(uget "$front" "$unit" state)" in merged | closed) return 0 ;; esac
+  pr=$(grep -oE 'https://[^/ ]+/[^/ ]+/[^/ ]+/pull/[0-9]+' <<<"$text" | head -1 || true)
+  stage=$(uget "$front" "$unit" stage)
+  stage=${stage#sin-flow:}
+  [ -z "$pr" ] || [ "$stage" != exec ] || uset "$front" "$unit" pr "$pr"
+  ! awk -F'\t' -v u="$unit" 'NR > 1 && $3 == u && $4 == "next" && $9 == "open" { f = 1 } END { exit !f }' "$fronts/$front/mail.tsv" || return 0
+  if [[ $text =~ ^merged\ [0-9a-f]{7,40} ]]; then uset "$front" "$unit" state merged
+  elif [ -n "$pr" ] && [ "$stage" = exec ]; then uset "$front" "$unit" state pr
+  elif [ "$kind" = "done" ]; then uset "$front" "$unit" state "done"; fi
+}
+
+cmd_next() {
+  [ $# -eq 2 ] || usage
+  local front=$1 n=$2 unit text report stage target extra level cwd name now_cwd key gone=0
+  need_front "$front"
+  only_coord "$front"
+  [ "$(tget "$front" mail.tsv "$n" kind)" = next ] || die 1 "mail row $n is no next row"
+  [ "$(tget "$front" mail.tsv "$n" state)" = open ] || die 1 "mail row $n is handled already"
+  unit=$(tget "$front" mail.tsv "$n" unit)
+  report=$(awk -F'\t' -v u="$unit" 'NR > 1 && $3 == u && ($4 == "done" || $4 == "blocked") && $9 == "open" { r = $1 } END { print r }' "$fronts/$front/mail.tsv")
+  if [ -z "$report" ] && [ "$(uget "$front" "$unit" handle)" != - ]; then
+    agent_seen "$(uget "$front" "$unit" handle)" || gone=$?
+    [ "$gone" = 1 ] || waits "the report of $unit"
+  fi
+  text=$(tget "$front" mail.tsv "$n" text)
+  IFS=$'\037' read -r stage target extra level cwd name <<<"${text//\\t/$'\037'}"
+  [ -d "$cwd" ] || die 1 "no folder $cwd"
+  now_cwd=$(uget "$front" "$unit" cwd)
+  if ! unit_worktree "$cwd" >/dev/null && unit_worktree "$now_cwd" >/dev/null; then cwd=$now_cwd; fi
+  cmd_close "$front" "$unit" --stop
+  uset "$front" "$unit" stage "$stage" target "$target" extra "$extra" level "$level" cwd "$cwd" handle - dispatch - task - state planned
+  tsv_set "$front" mail.tsv "$n" state answered
+  [ -z "$report" ] || tsv_set "$front" mail.tsv "$report" state answered
+  key=$(uget "$front" "$unit" key)
+  case "$key:$(place_of "$front" "$unit" why)" in -:* | *:set\ *) ;; *) place_unit "$front" "$unit" "$key" "$stage" "$target" ;; esac
+  "$bin/sin-flow-front" open "$front" "$unit"
+}

@@ -4,6 +4,21 @@
 one author among the last 20 merged PRs means team. **Team → `reference/team-loop.md`** (its step 1 holds the rebase
 round that § Solo also uses). **Solo → below.**
 
+### The option `close_finished` is `on`
+
+`sin-flow-profile user close_finished` prints it. Do the loop of your repo as written, and end the turn when the PR
+waits only for its merge. Do not close the tab yourself, and do not stop the watcher. A hook runs
+`sin-flow-front sweep`. In a front, or when another person merges, it closes the tab 5 minutes later. When the user
+merges (§ Solo, or `merge.auto` is `on` or `shadow`) and no coordinator runs, the tab stays open until the merge,
+because your final message holds the question and the pictures. After the merge the sweep does these steps, and you do
+them only when you merge or when a `WAKE merged` comes first: the ledger line, `status: merged`, the QA row, the remote
+branch, the local base and the workspace. The QA check of the set tests the result. In a repo with no `qa.check`, the
+sweep opens this stage again for its checks after the merge.
+
+A new comment, a conflict or a red check after the close opens this stage again. In a front, its coordinator opens it.
+The text is `continue: <reason> PR: <url>`: run step 1 of `reference/team-loop.md`, then step 4 for a comment. For
+`the checks after the merge`, run only § After the merge of `reference/visual-check.md` and `ci.after_merge`.
+
 ### Solo — the user's review
 
 1. **No server.** Bring the app up only when the user asks to look — as the profile's `## Run` says, deep-linked to
@@ -28,7 +43,7 @@ round that § Solo also uses). **Solo → below.**
    commit. What it removed is only what its output and the disk show. Ledger `Plan <id>: merged <sha>`, `status:
    merged` in the header; one line back; then § After the merge of `reference/visual-check.md` (one
    `sin-flow:implementer`, grid role `visual`). `qa.check: on` → read § Hand-off from exec of
-   `reference/qa-check.md` and follow it: a new session `qa-<id>` runs the QA check, and this session runs it only
+   `reference/qa-check.md` and follow it: a session `qa-<key>` runs the QA check, and this session runs it only
    when the hand-off opens no session.
    `qa.check: manual` → `sin-flow-qa wait <key> <id> <sha> <PR url>`, ledger `QA: waiting`, one line that
    `/sin-flow:qa` runs the check. `ci.after_merge: on` → watch each workflow run on the merge commit to its end (`gh

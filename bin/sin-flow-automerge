@@ -4,10 +4,12 @@ gh_bin="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/sin-flow-gh"
 gh() { "$gh_bin" "$@"; }
 
 FLOW_HOME="${FLOW_HOME:-$HOME/.claude/sin-flow}"
-DEFAULTS="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/examples/human-paths.tsv"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DEFAULTS="$here/../examples/human-paths.tsv"
+CASES="$FLOW_HOME/same-view.tsv"
 
 usage() {
-  echo "usage: sin-flow-automerge <PR url> <work_dir> [--ui-surface]" >&2
+  echo "usage: sin-flow-automerge <PR url> <work_dir> [--ui-surface] | sin-flow-automerge look <work_dir> [--ui-surface]" >&2
   exit 2
 }
 
@@ -58,16 +60,113 @@ hits() {
     }' "$1" "$2"
 }
 
-touched() {
-  local out
-  out=$(hits "$1" "$scratch/paths") || return 0
-  [ -n "$out" ]
+tree_of() { git rev-parse --verify -q "$1^{tree}"; }
+
+own_diff() {
+  local from
+  from=$(git merge-base "$1" "origin/$base" 2>/dev/null) || from=$(git merge-base "$1" "$base" 2>/dev/null) || return 1
+  git diff --no-renames --binary --full-index "$from" "$1" 2>/dev/null | sed -E '/^index /d; s/^@@ .*/@@/' | git hash-object --stdin
 }
 
 at_head() {
-  local sha
+  local sha tree
   sha=$(sed -n 's/^SHA=//p' "$1/manifest.env" 2>/dev/null | head -1)
-  [ -n "$sha" ] && [ "$(git rev-parse --verify -q "$sha^{tree}")" = "$head_tree" ]
+  [ -n "$sha" ] && tree=$(tree_of "$sha") || return 1
+  [ "$tree" != "$head_tree" ] || return 0
+  [ -n "$head_own" ] && [ "$(own_diff "$sha")" = "$head_own" ]
+}
+
+ledger_visible() {
+  sed -nE 's/^[-* ]*visible:[[:space:]]*//p' "$work/progress.md" 2>/dev/null | grep -viE '^none([^[:alnum:]]|$)' | tail -1
+}
+
+look_of() {
+  local tests_key
+  look=none
+  hits "$scratch/ui" "$scratch/paths" >"$scratch/ui_paths" || echo "?" >>"$scratch/ui_paths"
+  tests_key=$(field merge.test_paths)
+  if [ -n "$tests_key" ]; then list_of "$tests_key"; else class_of test; fi >"$scratch/tests"
+  hits "$scratch/tests" "$scratch/ui_paths" >"$scratch/ui_tests"
+  grep -vxFf "$scratch/ui_tests" "$scratch/ui_paths" >"$scratch/screens" || true
+  if [ -s "$scratch/screens" ]; then
+    git -c core.quotePath=false diff --no-renames --no-ext-diff --no-color -U1000000 "$fork" HEAD | "$here/look.pl" "$scratch/screens" >"$scratch/look" || look=visible
+    class_of text >"$scratch/text"
+    hits "$scratch/text" "$scratch/screens" >"$scratch/no_page"
+    awk -F'\t' -v OFS='\t' 'FILENAME == ARGV[1] { text[$0] = 1; next } $1 == "logic" && $2 in text { $1 = "visible"; $3 = "a text that no page shot shows: " $3 } 1' \
+      "$scratch/no_page" "$scratch/look" >"$work/ui-files.tsv"
+    if grep -q '^visible' "$work/ui-files.tsv"; then look=visible; elif grep -q '^logic' "$work/ui-files.tsv" && [ "$look" = none ]; then look=logic; fi
+  fi
+  [ "$ui_flag" -eq 0 ] || [ "$look" != none ] || look=visible
+  change=$(ledger_visible)
+  if [ -n "$change" ] && { [ "$ui_flag" -eq 1 ] || [ -s "$scratch/ui_paths" ]; }; then look=visible; fi
+}
+
+first_cases() {
+  local n
+  n=$(sin-flow-profile user same_view_first 2>/dev/null) || n=""
+  [[ $n =~ ^[0-9]+$ ]] && echo "$n"
+}
+
+view_result() {
+  local result pair why from to rest rows=0
+  [ -f "$work/same-view.tsv" ] || { echo "missing	-	no compare of the old and the new page"; return; }
+  while IFS=$'\t' read -r result pair rest rest rest why from to; do
+    rows=$((rows + 1))
+    [ "$result" = equal ] || { printf '%s\t%s\t%s\n' "$result" "$pair" "$why"; return; }
+    if [ "$(tree_of "$from")" != "$(tree_of "$fork")" ] || [ "$(tree_of "$to")" != "$head_tree" ]; then
+      printf 'stale\t%s\tthe pictures are not of this commit and its base\n' "$pair"
+      return
+    fi
+  done < <(tail -n +2 "$work/same-view.tsv")
+  if [ "$rows" -gt 0 ]; then echo "equal	-	$rows pairs"; else echo "missing	-	no pair of pictures"; fi
+}
+
+proved_same() {
+  local first result pair why place row
+  first=$(first_cases) || return 1
+  IFS=$'\t' read -r result pair why < <(view_result)
+  note="$pair: $why"
+  row="$key	${url%%[?#]*}	$head	$result	$pair	$why"
+  [ -f "$CASES" ] || printf 'date\tkey\tpr\thead\tresult\tpair\twhy\n' >"$CASES"
+  cut -f2- "$CASES" | grep -qxF -- "$row" || printf '%s\t%s\n' "$(date +%F)" "$row" >>"$CASES"
+  [ "$result" = equal ] || return 1
+  place=$(awk -F'\t' -v pr="${url%%[?#]*}" 'NR > 1 && $5 == "equal" && !($3 in seen) { seen[$3] = 1; n++; if ($3 == pr) { print n; exit } }' "$CASES")
+  note="nothing: the old and the new page are equal to the pixel. Case $place of the first $first that you see"
+  [ "$place" -gt "$first" ]
+}
+
+pictures() {
+  local shots dir before after pair n=0
+  if [ -f "$work/same-view.tsv" ]; then
+    awk -F'\t' -v OFS='\t' '
+      NR == 1 { next }
+      $1 != "equal" { if (odd++ < 10) print $3, $4, $5; next }
+      m++ < 10 { row[m] = $3 OFS $4 OFS $5 }
+      END { for (i = 1; !odd && i in row; i++) print row[i] }' "$work/same-view.tsv"
+    return
+  fi
+  shots=$(field ui.screenshots)
+  for dir in "$work/screens" "${shots:+${shots/#\~/$HOME}/$(basename "$work")}" "$FLOW_HOME/work/screens/$(basename "$work")"; do
+    [ -n "$dir" ] && [ -d "$dir" ] || continue
+    while IFS= read -r before; do
+      after="${before%-before.png}.png"
+      [ -f "$after" ] || after="$(dirname "$before" | sed 's/-before$//')/$(basename "$after")"
+      [ -f "$after" ] || continue
+      pair=$(basename "$after" .png)
+      printf '%s\t%s\t%s\n' "$(sed -E 's/^(chromium|webkit)-//; s/-(390|1280)$//; s/-/ /g' <<<"$pair")" "$before" "$after"
+    done < <(find "$dir" -name '*-before.png' | sort)
+  done | awk -F'\t' '{ row[NR] = $0; if ($3 ~ /\/chromium-/) { c = 1; mine[NR] = 1 } } END { for (i = 1; i <= NR && n < 10; i++) if (!c || mine[i]) { print row[i]; n++ } }'
+}
+
+ui_question() {
+  local what='the ledger has no line "visible:"' rows page before after
+  [ -z "$change" ] || what=$change
+  [ -z "$note" ] || what="${change:+$change. }$note"
+  rows=$(pictures)
+  [ -n "$rows" ] || rows="-	-	-"
+  while IFS=$'\t' read -r page before after; do
+    printf 'ui\t%s\t%s\t%s\t%s\n' "$page" "$what" "$before" "$after"
+  done <<<"$rows"
 }
 
 review_clean() {
@@ -89,24 +188,38 @@ review_passes() {
   return $found
 }
 
-checks_pass() {
+read_pr() { gh pr view "$url" --json state,isDraft,baseRefName,headRefName,headRefOid 2>/dev/null; }
+
+checks_state() {
   local out err
   err=$(mktemp)
   out=$(gh pr checks "$url" --json bucket 2>"$err")
   if jq -e 'type == "array"' <<<"$out" >/dev/null 2>&1; then
-    rm -f "$err"
-    jq -e 'all(.[]; .bucket == "pass" or .bucket == "skipping")' <<<"$out" >/dev/null
-    return
+    jq -r 'if any(.[]; .bucket == "fail" or .bucket == "cancel") then "red" elif all(.[]; .bucket == "pass" or .bucket == "skipping") then "green" else "pending" end' <<<"$out"
+  elif grep -qi 'no checks reported' "$err"; then
+    echo green
+  else
+    echo unread
   fi
-  grep -qi 'no checks reported' "$err"
-  out=$?
   rm -f "$err"
-  return $out
+}
+
+checks_pass() {
+  local state try
+  for try in {1..15}; do
+    state=$(checks_state)
+    case "$state" in green) return 0 ;; red) return 1 ;; esac
+    [ "$try" -eq 15 ] || sleep 20
+  done
+  return 1
 }
 
 url=""
 work=""
 ui_flag=0
+look_only=0
+note=""
+[ "${1:-}" != look ] || { look_only=1; url=-; shift; }
 for arg in "$@"; do
   case "$arg" in
     --ui-surface) ui_flag=1 ;;
@@ -115,30 +228,33 @@ for arg in "$@"; do
   esac
 done
 [ -n "$url" ] && [ -n "$work" ] || usage
-[[ $url =~ ^https://[^/]+/[^/]+/[^/]+/pull/[0-9]+ ]] || unreadable "not a PR url: $url"
+[ "$look_only" -eq 1 ] || [[ $url =~ ^https://[^/]+/[^/]+/[^/]+/pull/[0-9]+ ]] || unreadable "not a PR url: $url"
 
 key=$(sin-flow-profile key 2>/dev/null) || key=""
 mode=""
 [ -z "$key" ] || mode=$(field merge.auto)
 case "$mode" in
   shadow|on) ;;
-  *) echo "AUTOMERGE off · human"; exit 3 ;;
+  *) [ "$look_only" -eq 0 ] || { echo "LOOK off"; exit 0; }; echo "AUTOMERGE off · human"; exit 3 ;;
 esac
 
 [ -d "$work" ] || unreadable "no work folder: $work"
 top=$(git rev-parse --show-toplevel 2>/dev/null) || unreadable "not in a checkout"
 cd "$top" || unreadable "no checkout at $top"
 [ -f "$DEFAULTS" ] || unreadable "no defaults file: $DEFAULTS"
-pr=$(gh pr view "$url" --json state,isDraft,baseRefName,headRefName,headRefOid 2>/dev/null) || unreadable "gh pr view failed: $url"
-head=$(jq -r '.headRefOid // empty' <<<"$pr")
-branch=$(jq -r '.headRefName // empty' <<<"$pr")
-[ -n "$head" ] && [ -n "$branch" ] || unreadable "the PR has no head: $url"
+if [ "$look_only" -eq 0 ]; then
+  pr=$(read_pr) || { sleep 3; pr=$(read_pr); } || { sleep 3; pr=$(read_pr); } || unreadable "gh pr view failed three times: $url"
+  head=$(jq -r '.headRefOid // empty' <<<"$pr")
+  branch=$(jq -r '.headRefName // empty' <<<"$pr")
+  [ -n "$head" ] && [ -n "$branch" ] || unreadable "the PR has no head: $url"
+fi
 
 base=$(field repo.base)
 [ -n "$base" ] || base=$(sin-flow-profile "$key" section Inferred 2>/dev/null | sed -n 's/^base: \([^ ;]*\).*/\1/p' | head -1)
 [ -n "$base" ] || unreadable "the profile names no base"
 fork=$(git merge-base HEAD "origin/$base" 2>/dev/null) || fork=$(git merge-base HEAD "$base" 2>/dev/null) || unreadable "base $base not found here"
 
+mkdir -p "$FLOW_HOME"
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 diffed=0
@@ -164,16 +280,27 @@ else
   class_of text
 fi >"$scratch/ui"
 
+rm -f "$work/ui-files.tsv"
+look_of
+if [ "$look_only" -eq 1 ]; then
+  more=""
+  [ "$look" != logic ] || [ -z "$(first_cases)" ] || more=" · three passes"
+  echo "LOOK $look$more"
+  exit 0
+fi
+
 reasons=()
 
-head_tree=$(git rev-parse --verify -q "$head^{tree}") || head_tree=""
+head_tree=$(tree_of "$head") || head_tree=""
+head_own=""
+[ -z "$head_tree" ] || head_own=$(own_diff "$head") || head_own=""
 if [ "$diffed" -ne 0 ] || [ ! -s "$scratch/paths" ] || [ -z "$head_tree" ] || [ "$(git rev-parse HEAD)" != "$head" ] \
   || ! sin-flow-gate green-for "$work" "$head" >/dev/null 2>&1 || ! checks_pass; then
   reasons+=(gate)
 fi
 { [ -n "$head_tree" ] && review_passes; } || reasons+=(review)
 [ -z "$(hits "$scratch/human" "$scratch/human_checked")" ] || reasons+=(human-path)
-{ [ "$ui_flag" -eq 0 ] && ! touched "$scratch/ui"; } || reasons+=(ui)
+case "$look" in none) ;; logic) proved_same || reasons+=(ui) ;; *) reasons+=(ui) ;; esac
 [ "$(jq -r '"\(.state) \(.isDraft) \(.baseRefName)"' <<<"$pr")" = "OPEN false $base" ] || reasons+=(state)
 
 decision=merge
@@ -184,7 +311,6 @@ if [ ${#reasons[@]} -gt 0 ]; then
 fi
 
 log="$FLOW_HOME/automerge.tsv"
-mkdir -p "$FLOW_HOME"
 [ -f "$log" ] || printf 'date\tkey\tpr\thead\tmode\tdecision\treasons\n' >"$log"
 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date +%F)" "$key" "$url" "$head" "$mode" "$decision" "${joined:--}" >>"$log"
 
@@ -195,7 +321,7 @@ if [ "$decision" = human ]; then
       at_head "$pkg" && awk -F' [|] ' '/^K[0-9]+ [|] / { print "review\t" $4 }' "$pkg/verdict.md" 2>/dev/null
     done
     hits "$scratch/human" "$scratch/human_checked" | sed 's/^/human-path	/'
-    hits "$scratch/ui" "$scratch/paths" | sed 's/^/ui	/'
+    case ",$joined," in *,ui,*) ui_question ;; esac
   } >"$work/look.tsv"
 fi
 

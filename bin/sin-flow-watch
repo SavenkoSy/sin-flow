@@ -49,12 +49,12 @@ while [ "$(date +%s)" -lt "$deadline" ]; do
   [ -n "$red" ] && [ "$red" != "${red0:-}" ] && { echo "WAKE checks red: $red"; exit 0; }
   [ "$seen" -gt "$seen0" ] && { echo "WAKE activity: $(( seen - seen0 )) new review or comment"; exit 0; }
   [ "$review" = yes ] && [ "$head" != "$head0" ] && { echo "WAKE head: ${head0:0:8} -> ${head:0:8}"; exit 0; }
-  if [ -n "$default" ] && [ "$base" != "$default" ] && git rev-parse -q --verify "origin/$base" >/dev/null; then
-    [ "$(git rev-list --count "HEAD..origin/$base")" -gt 0 ] && { echo "WAKE base has new commits: origin/$base"; exit 0; }
-  fi
   if [ -n "$first_branch" ]; then
     merged=$(gh pr list -R "$first_repo" --head "$first_branch" --state merged --json url -q '.[0].url' 2>/dev/null)
     [ -n "$merged" ] && { echo "WAKE first PR merged: $merged"; exit 0; }
+  fi
+  if [ -n "$default" ] && [ "$base" != "$default" ] && git rev-parse -q --verify "origin/$base" >/dev/null; then
+    [ "$(git rev-list --count "HEAD..origin/$base")" -gt 0 ] && { echo "WAKE base has new commits: origin/$base"; exit 0; }
   fi
 done
 echo "TIMEOUT: ${HOURS} h with no wake"

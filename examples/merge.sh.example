@@ -3,17 +3,22 @@ set -euo pipefail
 pr=${1:?usage: merge.sh <PR number|url> [squash|merge|rebase]}
 method=${2:-squash}
 case "$method" in squash | merge | rebase) ;; *) echo "unknown merge method: $method"; exit 1 ;; esac
-if [ "$(gh pr view "$pr" --json mergeStateStatus -q .mergeStateStatus)" = DIRTY ]; then
-  echo "PR $pr conflicts with its base — rebase it, then run merge.sh again; nothing merged"
-  exit 3
-fi
-if ! checks=$(gh pr checks "$pr" --watch --fail-fast 2>&1); then
-  grep -q 'no checks reported' <<< "$checks" || { echo "$checks"; exit 1; }
+merged() { [ "$(gh pr view "$pr" --json state -q .state)" = MERGED ]; }
+if merged; then
+  echo "PR $pr is already merged — cleanup only"
+else
+  if [ "$(gh pr view "$pr" --json mergeStateStatus -q .mergeStateStatus)" = DIRTY ]; then
+    echo "PR $pr conflicts with its base — rebase it, then run merge.sh again; nothing merged"
+    exit 3
+  fi
+  if ! checks=$(gh pr checks "$pr" --watch --fail-fast 2>&1); then
+    grep -q 'no checks reported' <<< "$checks" || { echo "$checks"; exit 1; }
+  fi
 fi
 read -r branch base < <(gh pr view "$pr" --json headRefName,baseRefName -q '"\(.headRefName) \(.baseRefName)"')
 cd "$(git worktree list --porcelain | awk 'NR == 1 {print $2}')"
-gh pr merge "$pr" "--$method" || { echo "PR $pr NOT merged — nothing deleted"; exit 1; }
-[ "$(gh pr view "$pr" --json state -q .state)" = MERGED ] || { echo "PR $pr NOT merged — nothing deleted"; exit 1; }
+merged || gh pr merge "$pr" "--$method" || { echo "PR $pr NOT merged — nothing deleted"; exit 1; }
+merged || { echo "PR $pr NOT merged — nothing deleted"; exit 1; }
 git push origin --delete "$branch" 2> /dev/null || true
 if [ "$(git branch --show-current)" != "$base" ]; then
   git fetch origin "$base:$base" || echo "$base not updated: git fetch origin $base:$base failed"

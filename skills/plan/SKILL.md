@@ -1,6 +1,6 @@
 ---
 name: plan
-description: 'Plan stage of the flow (sync / ingest → plan → exec), for any repo that has a flow profile. Autonomous, runs on the strong tier in its own tab, decides each open point itself. Takes a seed or an epic intake from ~/.claude/sin-flow/work/<key>/<id>/, reads every ticket (latest comment first), fans out read-only source analysis, measures each claim through the profile''s measurement route, reconciles the two, and rewrites plan.md in place in English — one block per ticket or story with the measured evidence, the exact change, every copy and every writer, re-verify, tests, waves, builder/audit, gates from the profile, and a Finish line that is standing authorization for exec. Mirrors the plan to the GitHub issue when the profile says so (outside upstream mode), dispositions no-code tickets, then hands off to sin-flow:exec in a new tab. Use when invoked as "/sin-flow:plan [id|path]", or asked to verify/plan a batch, an epic or a ticket before coding.'
+description: 'Plan stage of the flow (sync / ingest → plan → exec), for any repo that has a flow profile. Takes a seed or an epic intake from ~/.claude/sin-flow/work/<key>/<id>/, reads every ticket, analyses the source, measures each claim, decides each open point itself, and writes plan.md with one block per ticket or story. Then hands off to sin-flow:exec in a new tab. Use when invoked as "/sin-flow:plan [id|path]", or asked to verify/plan a batch, an epic or a ticket before coding.'
 ---
 
 # sin-flow:plan — from seed to a plan a coder can follow literally
@@ -9,14 +9,9 @@ Stage 3 of the flow: **sync / ingest → *plan* → exec → review**. It ships 
 writes one file, `plan.md`, plus evidence beside it. Every line of the plan is backed by a
 measurement, a `file:line`, or is tagged `inferred`.
 
-```
-${CLAUDE_PLUGIN_ROOT}/skills/plan/
-  SKILL.md                         this file
-  reference/plan-template.md       the exact shape of the written plan (Step 6)
-  reference/probe-traps.md         measurement traps that bind on every repo, and the browser harness
-  reference/harness-template.mjs   browser probe harness; every repo value comes from env (Step 4)```
-
 Chat with the user in the `chat_language` option (`sin-flow-profile user chat_language`), or in the language the user writes in when it is absent. Headings and fixed phrases defined here are rendered in that language. Files, commits, PRs and issues are always English.
+
+**The user complains about the flow, repeats a word or orders a change of the flow** → in the same turn run `sin-flow-inbox owner plan <short name of the pain>`, with `--order` for an order. It takes the message itself. Say its `chat:` line, then repair.
 
 **Cloud session.** `CLAUDE_CODE_REMOTE` is `true` and the `handoff` option is `cloud` → read
 `${CLAUDE_PLUGIN_ROOT}/skills/exec/reference/cloud.md` first and follow it. In each other session, skip this line.
@@ -61,7 +56,7 @@ A UI row adds a visible element or control to a page, or changes the look of a c
 one page renders. The user's own decision covers it: a line in the seed's `## Decisions (locked with the
 user, <date>)`, or ticket text that names that element. Only the words of the user cover it, also
 when it is called locked: a Ruling, an `ingest-miss:`, a plan decision, a note that says the agent decided.
-Any other UI row goes to the user. It gets a drawing and waits for the user (Step 6, **UI rows**).
+Any other UI row gets a drawing and an entry (Step 6, **UI rows**). Exec asks the user, and only that unit waits.
 
 Models: source analysts are `sin-flow:read-only-analyst` on the grid role `analyst`. Use the level `hard`
 only for a unit that adds a table, a migration or an abstraction other units build on.
@@ -145,7 +140,7 @@ a teammate already carrying it → the ticket is dropped and the measurement goe
 ## Step 3 — Source analysis fan-out, one message
 
 One `sin-flow:read-only-analyst` per ticket or story (or tight pair), all in one message so they run
-concurrently. Give each the text you already fetched: each agent starts from it.
+concurrently. Send one only for code that you have not read: a unit whose files you read in full needs none.
 
 The brief of each analyst: read `${CLAUDE_PLUGIN_ROOT}/skills/plan/reference/rows.md` § Step 3 brief list and follow it.
 
@@ -246,8 +241,8 @@ A local tracker: the disposition is the unit's row in the plan (`no code — <wh
 re-attributed root cause and to what; every ticket that left and where; traps found (a fix that
 would have shipped a new bug); dispositions with links; each stale locked decision with the call
 you made; branch, PR title, and the `RULING_NEEDED` units if any. Calls you made are one
-line each ("GH-N: BE gate goes too — FE-only measured as a 409"), as a statement. The report asks nothing,
-except the `owner UI` entries: each one as a question with its options, your pick and its shot paths.
+line each ("GH-N: BE gate goes too — FE-only measured as a 409"), as a statement. The report asks nothing.
+Name each `owner UI` entry in one line: exec asks it.
 
 ## Step 10 — Hand off to sin-flow:exec and end the turn
 

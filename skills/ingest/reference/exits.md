@@ -135,8 +135,8 @@ the rest of this section, only when the unit is an issue. Nothing from `work/` i
 Every issue body, mirror and comment is self-contained: no local path (`~/`, `/Users/`, a scratchpad),
 code cited as a permalink at the base SHA, a local source or evidence file summarized in the text.
 
-- The plan goes to one comment on the issue; the issue body stays as it is. This also applies to an issue that the user
-  authored or that this skill created: the body is the ticket text. `sin-flow-mirror --comment plan.md > mirror.md`
+- The seed of `plan` and `epic` gets no comment: `sin-flow:plan` posts the plan. A `hotfix` plan goes to one comment.
+  The issue body stays the ticket text. `sin-flow-mirror --comment plan.md > mirror.md`
   writes the first line `<!-- sin-flow:plan <id> -->`. Create the comment once, then edit in place the comment with
   the same first line (`gh api -X PATCH repos/<slug>/issues/comments/<id> -F body=@mirror.md`).
 - Over 60 000 bytes: `sin-flow-mirror --comment plan.md <dir>` writes `<dir>/plan-mirror-<n>.md`. Part 1 is the

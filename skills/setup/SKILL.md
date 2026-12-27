@@ -40,8 +40,6 @@ Use the first row that holds:
 
 - An install in a repo with no key continues with onboard.
 - Cwd is not a repo → install/check of the flow and user layers only.
-- Onboard for another stage ends at its step 5: hand back to the stage that called setup, at the step it stopped on.
-- A check ends in exactly `all good`, or in a list where each row carries one fix.
 
 ## Options
 

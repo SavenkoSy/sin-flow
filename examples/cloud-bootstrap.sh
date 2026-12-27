@@ -108,7 +108,9 @@ fi
 venvs=""
 while IFS= read -r req; do
   dir=$(dirname "$req")
-  if python3 -m venv "$dir/.venv" >/dev/null 2>&1 && "$dir/.venv/bin/pip" install -q -r "$req" >/dev/null 2>&1; then
+  if [ -x "$dir/.venv/bin/python" ]; then
+    venvs="$venvs $(basename "$dir"):kept"
+  elif python3 -m venv "$dir/.venv" >/dev/null 2>&1 && "$dir/.venv/bin/pip" install -q -r "$req" >/dev/null 2>&1; then
     venvs="$venvs $(basename "$dir"):ok"
   else
     venvs="$venvs $(basename "$dir"):failed"
@@ -160,6 +162,7 @@ fi
   say "bootstrap: key $key, id $id, stage ${stage:-none}"
   say "remote: CLAUDE_CODE_REMOTE=${CLAUDE_CODE_REMOTE:-} session=${CLAUDE_CODE_REMOTE_SESSION_ID:-}"
   say "notes: $notes, branch ${notes_branch:-<current>}"
+  case "$notes/work/" in */sin-flow/work/) ;; *) say "Write each note through the path $config/sin-flow/work/, because the hooks know only that name" ;; esac
   say "product: ${product:-not found}"
   say "plugin: $plugin_from ${plugin_dir:-not found}"
   say "tools: $(command -v sin-flow-profile >/dev/null 2>&1 && echo "sin-flow-* on PATH" || echo "sin-flow-* not on PATH")"
@@ -176,6 +179,10 @@ if [ -n "$notes_branch" ]; then
   git -C "$notes" add -A -- "work/$key/$id/cloud/bootstrap.report" 2>/dev/null
   git -C "$notes" commit -q -m "cloud bootstrap $key $id" >/dev/null 2>&1
   git -C "$notes" push -q origin "HEAD:refs/heads/$notes_branch-boot" >/dev/null 2>&1 || say "notes: the boot mark was not pushed"
+  if git -C "$notes" ls-remote --exit-code origin "refs/heads/$notes_branch-off" >/dev/null 2>&1; then
+    say "STOP. This task went back to the local machine. Change nothing, push nothing and end the session now."
+    exit 4
+  fi
 fi
 
 say

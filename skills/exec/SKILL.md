@@ -12,6 +12,8 @@ Chat with the user in the `chat_language` option (`sin-flow-profile user chat_la
 writes in when it is absent. Headings and fixed phrases defined here are rendered in that language. Files, commits,
 PRs and issues are always English.
 
+**The user complains about the flow, repeats a word or orders a change of the flow** → in the same turn run `sin-flow-inbox owner exec <short name of the pain>`, with `--order` for an order. It takes the message itself. Say its `chat:` line, then repair.
+
 **Cloud session.** `CLAUDE_CODE_REMOTE` is `true` and the `handoff` option is `cloud` → read
 `${CLAUDE_PLUGIN_ROOT}/skills/exec/reference/cloud.md` first and follow it. In each other session, skip this line.
 

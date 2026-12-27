@@ -16,6 +16,8 @@ one batch in a single move.
 
 Chat with the user in the `chat_language` option (`sin-flow-profile user chat_language`), or in the language the user writes in when it is absent. Headings and fixed phrases defined here are rendered in that language. Files, commits, PRs and issues are always English.
 
+**The user complains about the flow, repeats a word or orders a change of the flow** → in the same turn run `sin-flow-inbox owner sync <short name of the pain>`, with `--order` for an order. It takes the message itself. Say its `chat:` line, then repair.
+
 ## Tracker and switches
 
 Profile keys that sync reads. The contract for a local adapter is

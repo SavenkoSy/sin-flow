@@ -14,7 +14,11 @@ bad git-roles shipper Bash "$(bash_in 'git push -f origin feat')"
 bad git-roles shipper Bash "$(bash_in 'git push --force origin feat')"
 bad git-roles shipper Bash "$(bash_in 'git push origin +feat')"
 bad git-roles shipper Bash "$(bash_in 'git push --force-if-includes origin feat')"
-bad git-roles shipper Bash "$(bash_in 'git commit --amend --no-edit')"
+mk_repo upstreamed feat
+git init -q --bare "$scratch/remote.git"
+git -C "$scratch/upstreamed" remote add origin "$scratch/remote.git"
+git -C "$scratch/upstreamed" push -q origin feat
+bad git-roles shipper Bash "$(bash_in 'git commit --amend --no-edit')" "$scratch/upstreamed"
 bad git-roles shipper Bash "$(bash_in 'git rebase main')"
 bad git-roles shipper Bash "$(bash_in 'git cherry-pick abc123')"
 bad git-roles shipper Bash "$(bash_in 'git reset --hard HEAD~1')"
@@ -25,7 +29,7 @@ bad git-roles shipper Bash "$(bash_in 'sin-flow-gh pr merge 5')"
 bad git-roles shipper Bash "$(bash_in 'git commit -F - ')"
 bad git-roles shipper Bash "$(bash_in 'git commit --file - ')"
 bad git-roles shipper Bash "$(bash_in 'git commit -m "$(cat)"')"
-bad git-roles shipper Bash "$(bash_in 'git commit -m x --amend')"
+bad git-roles shipper Bash "$(bash_in 'git commit -m x --amend')" "$scratch/upstreamed"
 bad git-roles shipper Bash "$(bash_in 'git commit -F-')"
 bad git-roles shipper Bash "$(bash_in 'git commit --file=-')"
 bad git-roles shipper Bash "$(bash_in 'git commit -aF -')"
@@ -163,6 +167,10 @@ good shipper-secret shipper Bash "$(bash_in "echo x; printf 'src/s.txt\\n' | git
 good shipper-secret shipper Bash "$(bash_in "git add --pathspec-from-file=$scratch/list-ok-nonl.txt && git commit -m x")" "$scratch/add"
 good shipper-secret shipper Bash "$(bash_in "git add --pathspec-file-nul --pathspec-from-file=$scratch/list-nul.txt && git commit -m x")" "$scratch/modsafe"
 good shipper-secret shipper Bash "$(bash_in "printf '%s\\n' a.txt | git add -A --pathspec-from-file=-")" "$scratch/add"
+
+git -C "$scratch/upstreamed" commit -q --allow-empty -m next
+good git-roles shipper Bash "$(bash_in 'git commit --amend --no-edit')" "$scratch/upstreamed"
+bad git-roles shipper Bash "$(bash_in 'git commit --amend --no-edit')" "$scratch/repo-main"
 
 bad shipper-closing shipper Bash "$(bash_in 'gh pr create --title t --body "Closes #12"')"
 bad shipper-closing shipper Bash "$(bash_in "sin-flow-gh pr create --title t --body-file $scratch/body-bad.md")"

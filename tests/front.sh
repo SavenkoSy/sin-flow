@@ -11,7 +11,7 @@ eq "case 1: no orca call" "$(wc -c < "$CALLS" | tr -d ' ')" 0
 run f status
 eq "case 1: status exits 0 with the option off" "$rc" 0
 eq "case 1: status with no fronts" "$out" "no fronts"
-for sub in start add open adopt set seen log inbox answer steer close successor codex take whois ask report want; do
+for sub in start add card wait next question merge word settle rights open adopt set seen log inbox answer steer close successor codex take whois ask report want; do
   run f "$sub" front-a
   eq "case 1: $sub exits 2 with the option off" "$rc" 2
   has "case 1: $sub message" "$out" "the option coordinator is off"
@@ -29,7 +29,7 @@ d="$FLOW_HOME/fronts/front-a"
 for file in front.md coordinator units.tsv mail.tsv log.tsv; do [ -f "$d/$file" ] || fail "case 2: $file is missing"; done
 eq "case 2: the Run id of the receipt" "$(cut -f1 "$d/coordinator")" run_fake1
 eq "case 2: the coordinator handle" "$(cut -f2 "$d/coordinator")" term_coord
-eq "case 2: the headings of front.md" "$(grep -c '^## ' "$d/front.md")" 5
+eq "case 2: the headings of front.md" "$(grep -c '^## ' "$d/front.md")" 6
 has "case 2: run-create call" "$(cat "$CALLS")" "orchestration run-create --environment local --objective front front-a --json"
 run env ORCA_TERMINAL_HANDLE=term_coord sin-flow-front start front-a
 eq "case 2: a second start exits 1" "$rc" 1
@@ -69,7 +69,7 @@ eq "case 4: open from another terminal exits 1" "$rc" 1
 has "case 4: the message" "$out" "only the coordinator of front-b does this"
 eq "case 4: no handoff" "$(count handoff)" 0
 printf 'spec\n' > "$scratch/spec4.txt"
-for sub in "adopt front-b u1 term_x" "answer front-b 1 ledger t" "seen front-b 1" "steer front-b u1 t" "close front-b u1" "successor front-b" "codex front-b u1 $scratch/spec4.txt" "take front-b u1"; do
+for sub in "adopt front-b u1 term_x" "answer front-b 1 ledger t" "seen front-b 1" "steer front-b u1 t" "wait front-b" "next front-b 1" "merge front-b" "question front-b u1 s t" "word front-b pr u1 yes" "settle front-b u1 gate ok" "card front-b a b c d e f" "close front-b u1" "successor front-b" "codex front-b u1 $scratch/spec4.txt" "take front-b u1"; do
   run env ORCA_TERMINAL_HANDLE=term_other sin-flow-front $sub
   eq "case 4: ${sub%% *} from another terminal exits 1" "$rc" 1
   has "case 4: ${sub%% *} message" "$out" "only the coordinator of front-b does this"
@@ -152,7 +152,20 @@ eq "case 9: a failed worker-start exits 4" "$rc" 4
 has "case 9: the message of the CLI" "$out" "no worker today"
 eq "case 9: tab-only" "$(cellof front-g u1 state)" tab-only
 eq "case 9: handle kept" "$(cellof front-g u1 handle)" term_new1
-eq "case 9: one worker-start call" "$(count 'orchestration worker-start')" 1
+eq "case 9: one more try, and no third" "$(count 'orchestration worker-start')" 2
+eq "case 9: the first tab is closed" "$(count 'terminal close --terminal term_new1 --tab')" 1
+
+reset
+runrun
+workerok
+printf '{"ok":false,"error":{"code":"worker_failed","message":"no agent"}}' > "$FAKE/worker-start.1.json"
+mk front-again
+addu front-again u1 -
+run co open front-again u1
+eq "case 9: the second try opens the unit" "$rc" 0
+eq "case 9: live after the second try" "$(cellof front-again u1 state)" live
+has "case 9: the line of the first try" "$out" "one more try: no agent"
+eq "case 9: two hand-offs" "$(count 'handoff ')" 2
 
 reset
 runrun
@@ -188,7 +201,7 @@ run co open front-nv2 u1
 eq "case 34: exits 4" "$rc" 4
 has "case 34: the message" "$out" "not running a recognized agent"
 eq "case 34: tab-only" "$(cellof front-nv2 u1 state)" tab-only
-eq "case 34: still one worker-start call" "$(count 'orchestration worker-start')" 2
+eq "case 34: two more worker-start calls" "$(count 'orchestration worker-start')" 3
 case_done
 
 reset
@@ -377,6 +390,8 @@ rm -f "$FAKE/ask.rc"
 worker front-j u1 ask "three" >/dev/null
 printf '{"ok":false,"error":{"code":"runtime_unavailable","message":"no runtime"}}' > "$FAKE/reply.json"
 echo 1 > "$FAKE/reply.rc"
+cp "$FAKE/reply.json" "$FAKE/send.json"
+echo 1 > "$FAKE/send.rc"
 run co answer front-j 3 ledger "later"
 eq "case 15: a failed delivery exits 0" "$rc" 0
 has "case 15: the line" "$out" "answered-unsent 3"
@@ -386,6 +401,16 @@ run co inbox front-j
 has "case 15: inbox prints the answered-unsent row" "$out" "three"
 has "case 15: inbox row state" "$out" "answered-unsent"
 lacks "case 15: inbox skips an answered row" "$out" "yes please"
+rm -f "$FAKE"/send.*
+co set front-j u1 dispatch ctx_next
+clear
+run co answer front-j 3 ledger "later"
+eq "case 15: a closed tab: the answer goes to the tab of the next stage" "$(count 'orchestration send --to dispatch:ctx_next --subject answer 3 --body later --json')" 1
+eq "case 15: answered at the second way" "$(mailcell front-j 3 state)" answered
+co set front-j u1 state closed
+sed -i.bak "s/\tanswered$/\tanswered-unsent/" "$(mail front-j)"
+run co inbox front-j
+eq "case 15: inbox hides an unsent answer of a closed unit" "$out" ""
 case_done
 
 reset
@@ -743,6 +768,121 @@ case_done
 
 reset
 eq "case 14: no consuming check in any call of the suite" "$(grep -c 'orchestration check' "$ALL" || true)" 0
+case_done
+
+reset
+runrun
+workerok
+mk front-cap
+options '{"coordinator":"on","front_max_live":1}'
+addu front-cap c1 - - cloud
+addu front-cap c2 - - cloud
+addu front-cap l1 -
+addu front-cap l2 -
+addu front-cap late - l2
+run co open front-cap
+eq "case 42: open with no unit exits 0" "$rc" 0
+eq "case 42: two cloud units and one local unit are live" "$(awk -F'\t' '$12 == "live" { printf "%s ", $1 }' "$(units front-cap)")" "c1 c2 l1 "
+has "case 42: the second local unit waits at the cap" "$out" "l2 waits: 1 units live, the cap is 1"
+has "case 42: the unit after it waits" "$out" "late waits: after l2: planned"
+options '{"coordinator":"on","front_max_live":0}'
+case_done
+
+reset
+runrun
+workerok
+mk front-back
+addu front-back u1 - - cloud
+printf 'case "$(cat "$FAKE/handoff.argc" | wc -l | tr -d " ")" in 1) echo 6 > "$FAKE/handoff.rc"; printf "RETURNED demo 12-3: no sign of life\\nexited 6\\n" > "$FAKE/handoff.out" ;; *) rm -f "$FAKE/handoff.rc" "$FAKE/handoff.out" ;; esac\n' > "$FAKE/handoff.hook"
+run co open front-back u1
+eq "case 43: a cloud start that comes back opens here: $out" "$rc" 0
+has "case 43: the line of the return" "$out" "RETURNED demo 12-3: no sign of life"
+eq "case 43: local and live" "$(cellof front-back u1 place) $(cellof front-back u1 state)" "local live"
+eq "case 43: the second hand-off is local" "$(count '--unit u1 --place local')" 1
+rm -f "$FAKE"/handoff.*
+addu front-back u2 - - cloud
+printf 'case "$(cat "$FAKE/handoff.argc" | wc -l | tr -d " ")" in 1) echo 2 > "$FAKE/handoff.rc"; echo "--place cloud: the cloud is not ready: no login" > "$FAKE/handoff.out" ;; *) rm -f "$FAKE/handoff.rc" "$FAKE/handoff.out" ;; esac\n' > "$FAKE/handoff.hook"
+run co open front-back u2
+eq "case 43: a cloud that is not ready opens here" "$rc $(cellof front-back u2 place) $(cellof front-back u2 state)" "0 local live"
+has "case 43: the reason" "$out" "the cloud is not ready: no login"
+case_done
+
+reset
+runrun
+printf '#!/usr/bin/env bash\nprintf "account %%s pin=%%s\\n" "$*" "${FLOW_CONFIG_DIR#"$HOME"/}" >> "$CALLS"\ncase "$1" in wait) cat "$FAKE/account.wait" ;; pick) printf "%%s\\tthe most room\\n" "$HOME/.claude-second" ;; esac\n' > "$scratch/stub/sin-flow-account"
+chmod +x "$scratch/stub/sin-flow-account"
+workerok
+options '{"coordinator":"on","front_max_live":0,"account_pick":"spend"}'
+mk front-room
+addu front-room u1 -
+printf '40\tsecond has room at 13:10\n' > "$FAKE/account.wait"
+run co open front-room u1
+eq "case 44: no room on any account waits" "$rc" 3
+has "case 44: the reason" "$out" "waits: each account is full, second has room at 13:10"
+eq "case 44: planned" "$(cellof front-room u1 state)" planned
+[ -s "$FLOW_HOME/fronts/front-room/.room" ] || fail "case 44: the time of the room is not kept"
+eq "case 44: the stage and the repo reach the account script" "$(count 'account wait --stage exec --key demo')" 1
+printf '0\tan account has room now\n' > "$FAKE/account.wait"
+run co open front-room u1
+eq "case 44: room opens" "$rc" 0
+[ ! -e "$FLOW_HOME/fronts/front-room/.room" ] || fail "case 44: the time of the room stays"
+options '{"coordinator":"on","front_max_live":0}'
+addu front-room u2 -
+printf '40\tfull\n' > "$FAKE/account.wait"
+run co open front-room u2
+eq "case 44: with the rule limit nothing waits" "$rc" 0
+mkdir -p "$HOME/.claude-other"
+co account front-room other >/dev/null
+clear
+addu front-room u3 -
+has "case 44: a named account wins" "$(cat "$CALLS")" "account pick --stage exec --key demo pin=.claude-other"
+rm "$scratch/stub/sin-flow-account"
+case_done
+
+reset
+runrun
+printf '#!/usr/bin/env bash\nprintf "cloud %%s\\n" "$*" >> "$CALLS"\n[ "$1" != place ] || cat "$FAKE/place" 2>/dev/null\n' > "$scratch/stub/sin-flow-cloud"
+mk front-place
+printf 'cloud\texec is a cloud stage of demo\n' > "$FAKE/place"
+run co add front-place u1 demo gh-1 sin-flow:exec /work/app auto - - /no/plan.md
+eq "case 45: add asks for the place" "$(count 'cloud place demo exec')" 1
+eq "case 45: the place" "$(cellof front-place u1 place)" cloud
+eq "case 45: the line" "$out" "u1: cloud, exec is a cloud stage of demo"
+rm "$FAKE/place"
+run co add front-place u2 demo gh-2 exec /work/app auto - -
+eq "case 45: no answer is local" "$(cellof front-place u2 place)" local
+run co add front-place u3 demo gh-3 exec /work/app moon - -
+eq "case 45: an unknown place exits 2" "$rc" 2
+case_done
+
+reset
+runrun
+mk front-steer
+addu front-steer u1 -
+sets front-steer u1 state live handle term_new1 dispatch ctx_u1
+printf '{"ok":true,"result":{"dispatchId":"ctx_2","taskId":"task_2"}}' > "$FAKE/send.json"
+run co steer front-steer u1 "use the other name"
+eq "case 46: a word to a local worker is one mail" "$(count 'orchestration send --to dispatch:ctx_u1 --subject from the coordinator --body use the other name --json')" 1
+eq "case 46: the new ids" "$(cellof front-steer u1 dispatch) $(cellof front-steer u1 task)" "ctx_2 task_2"
+sets front-steer u1 state pr handle term_gone
+run co steer front-steer u1 "a new comment"
+eq "case 46: with no tab the next tab gets it" "$(cellof front-steer u1 state) $(cellof front-steer u1 extra)" "planned continue: a new comment"
+echo 1 > "$FAKE/all.rc"
+sets front-steer u1 state pr handle term_new1 dispatch ctx_2
+run co steer front-steer u1 "again"
+eq "case 46: Orca down: not sent" "$rc $(cellof front-steer u1 state)" "4 pr"
+case_done
+
+reset
+for args in "open --help" "report --help" "--help" "card -h"; do
+  run f $args
+  eq "case 47: $args exits 0" "$rc" 0
+  has "case 47: $args prints the usage" "$out" "usage: sin-flow-front home"
+done
+options '{}'
+run f ask --help
+eq "case 47: also with the option off" "$rc" 0
+options '{"coordinator":"on","front_max_live":0}'
 case_done
 
 echo "front: $cases cases ok"

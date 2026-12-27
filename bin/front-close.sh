@@ -1,4 +1,10 @@
 why=""
+skip_qa=""
+own_unit=""
+. "$bin/front-sweep.sh"
+. "$bin/front-after.sh"
+
+tab_gone() { case "$(orca_field .error.code) $(orca_field .error.message)" in *not_found* | *stale*) return 0 ;; esac; return 1; }
 
 stop_agent() {
   local i rc
@@ -29,7 +35,7 @@ within() {
 }
 
 branch_prs() {
-  (cd "$1" && shift && "$bin/sin-flow-gh" pr "$@" --json url,state,headRefOid 2>"$errf" </dev/null)
+  (cd "$1" && shift && "$bin/sin-flow-gh" pr "$@" --json url,state,headRefOid,headRefName 2>"$errf" </dev/null)
 }
 
 local_note() {
@@ -46,15 +52,16 @@ merged_with() {
 }
 
 workspace_free() {
-  local top=$1 f u c state key url keys="" urls="" own="[]" list="[]" all one branch dirty ahead oid pushed rows
+  local top=$1 f u c state key url id keys="" urls="" own="[]" list="[]" all one branch dirty ahead oid pushed rows
+  branch=$(git -C "$top" branch --show-current 2>"$errf") || { why="git branch failed"; return 1; }
   for f in $(all_fronts); do
     [ -f "$fronts/$f/units.tsv" ] || continue
-    while IFS=$'\t' read -r u c state key url; do
-      within "$c" "$top" || continue
-      [ "$state" = closed ] || { why="the unit $u of the front $f uses it"; return 1; }
+    while IFS=$'\t' read -r u c state key url id; do
+      within "$c" "$top" || { [ "$state" != closed ] && [ -n "$branch" ] && [ "$(plan_branch "$key" "$id")" = "$branch" ]; } || continue
+      [ "$state" = closed ] || [ "$f $u" = "$own_unit" ] || { why="the unit $u of the front $f uses it"; return 1; }
       keys+="$key"$'\n'
       [ "$url" = - ] || urls+="$url"$'\n'
-    done < <(awk -F'\t' 'NR > 1 { print $1 "\t" $8 "\t" $12 "\t" $2 "\t" $18 }' "$fronts/$f/units.tsv")
+    done < <(awk -F'\t' 'NR > 1 { print $1 "\t" $8 "\t" $12 "\t" $2 "\t" $18 "\t" $3 }' "$fronts/$f/units.tsv")
   done
 
   dirty=$(git -C "$top" status --porcelain --untracked-files=normal --ignore-submodules=none 2>"$errf") || { why="git status failed"; return 1; }
@@ -62,7 +69,6 @@ workspace_free() {
   one=$(local_note "$top")
   [ -z "$one" ] || { why="a local note that the main checkout does not have: $one"; return 1; }
 
-  branch=$(git -C "$top" branch --show-current 2>"$errf") || { why="git branch failed"; return 1; }
   [ -n "$branch$urls" ] || { why="no branch and no PR in the row"; return 1; }
   if [ -n "$branch" ]; then
     list=$(branch_prs "$top" list --head "$branch" --state all) || { why="gh failed: $(head -1 "$errf")"; return 1; }
@@ -89,7 +95,7 @@ workspace_free() {
   fi
 
   urls=$(printf '%s%s\n' "$urls" "$(jq -r '.[].url // empty' <<<"$all")" | sed '/^$/d')
-  if [ -n "$urls" ]; then
+  if [ -n "$urls" ] && [ -z "$skip_qa" ]; then
     for key in $(sort -u <<<"$keys"); do
       rows=$(sin-flow-qa waiting "$key" 2>"$errf") || { why="sin-flow-qa failed: $(head -1 "$errf")"; return 1; }
       one=$(cut -f3 <<<"$rows" | grep -xF -- "$urls" | head -1) || true
@@ -99,26 +105,55 @@ workspace_free() {
 
   run_orca terminal list --limit 500 && jq -e '.result.truncated != true and (.result.terminals | type) == "array"' <<<"$raw" >/dev/null 2>&1 \
     || { why="no full tab list from Orca: $(orca_msg | head -1)"; return 1; }
-  while IFS= read -r c; do
+  while IFS=$'\t' read -r u c; do
+    [ -z "$dry" ] || ! grep -qxF -- "$u" "$work/closed" || continue
     [ "$c" != '?' ] && ! within "$c" "$top" || { why="an agent runs in it"; return 1; }
-  done < <(jq -r '.result.terminals[] | select(.agentIdentity != null or (.verdict // "live") != "live") | .worktreePath // "?"' <<<"$raw")
+  done < <(jq -r '.result.terminals[] | select(.agentIdentity != null or (.verdict // "live") != "live") | "\(.handle)\t\(.worktreePath // "?")"' <<<"$raw")
 }
 
 kept() { echo "kept: $unit · $1"; }
+
+unit_folder() {
+  local front=$1 unit=$2 cwd=$3 url branch
+  [ "$cwd" != - ] && [ -d "$cwd" ] || return 1
+  ! unit_worktree "$cwd" || return 0
+  ! folder_of_branch "$cwd" "$(plan_branch "$(uget "$front" "$unit" key)" "$(uget "$front" "$unit" id)")" || return 0
+  url=$(uget "$front" "$unit" pr)
+  [ "$url" != - ] && [ "${4:-}" != local ] || return 1
+  branch=$(branch_prs "$cwd" view "$url" | jq -r '.headRefName? // empty' 2>/dev/null) || return 1
+  folder_of_branch "$cwd" "$branch"
+}
 
 drop_workspace() {
   local front=$1 unit=$2 cwd top out
   cwd=$(uget "$front" "$unit" cwd)
   [ "$cwd" != - ] && [ -d "$cwd" ] || return 0
   [ "$(uget "$front" "$unit" place)" = local ] || { kept "a cloud unit"; return 0; }
-  top=$(unit_worktree "$cwd") || { kept "not a linked git worktree"; return 0; }
   [ -n "$errf" ] || errf=$(mktemp) || { kept "mktemp failed"; return 0; }
+  top=$(unit_folder "$front" "$unit" "$cwd") || { kept "not a linked git worktree"; return 0; }
   workspace_free "$top" || { kept "$why"; return 0; }
   if out=$("$bin/sin-flow-worktree" --remove "$top" 2>&1) || [ ! -d "$top" ]; then
     echo "removed: $unit · $top"
   else
     kept "the removal failed: ${out%%$'\n'*}"
   fi
+}
+
+qa_row() {
+  local front=$1 unit=$2 key id url cwd rows sha
+  key=$(uget "$front" "$unit" key)
+  url=$(uget "$front" "$unit" pr)
+  cwd=$(uget "$front" "$unit" cwd)
+  [[ $(uget "$front" "$unit" stage) =~ ^(sin-flow:)?exec$ ]] && [ "$url" != - ] || return 0
+  case "$("$prof" "$key" get qa.check 2>/dev/null || true)" in on | manual) ;; *) return 0 ;; esac
+  rows=$(sin-flow-qa waiting "$key" 2>/dev/null) || { echo "QA: sin-flow-qa failed, no row for $url"; return 0; }
+  ! grep -qF -- "$url"$'\t' <<<"$rows"$'\n'"$(cat "$FLOW_HOME/qa.tsv" 2>/dev/null)" || return 0
+  id=$(uget "$front" "$unit" target | sed -n 's#.*/work/[^/]*/\([^/]*\)/.*#\1#p')
+  [ -n "$id" ] || id=$(uget "$front" "$unit" id)
+  [ -d "$cwd" ] || cwd=$PWD
+  sha=$(cd "$cwd" && "$bin/sin-flow-gh" pr view "$url" --json mergeCommit 2>/dev/null </dev/null | jq -r '.mergeCommit.oid? // empty' 2>/dev/null) || sha=""
+  if [ -z "$sha" ] || ! rows=$(sin-flow-qa wait "$key" "$id" "$sha" "$url"); then echo "QA: no row for $url"; return 0; fi
+  echo "QA: ${rows:-$id waits}"
 }
 
 cmd_close() {
@@ -138,31 +173,24 @@ cmd_close() {
       run_orca orchestration worker-release --dispatch "$dispatch" || echo "release: $(orca_msg)" >&2
     fi
     if [ "$handle" != - ] && ! run_orca terminal close --terminal "$handle" --tab; then
-      case "$(orca_field .error.code) $(orca_field .error.message)" in *not_found*) ;; *) echo "close: $(orca_msg)"; exit 4 ;; esac
+      tab_gone || { echo "close: $(orca_msg)"; exit 4; }
     fi
   fi
   uset "$front" "$unit" state closed
   echo "closed: $unit"
+  [ "$state" != merged ] || qa_row "$front" "$unit"
   case "$stop:$state" in :merged | :done) drop_workspace "$front" "$unit" ;; esac
 }
 
 cmd_sweep() {
-  [ $# -eq 0 ] || usage
-  case "$(cmd_whoami)" in "coordinator "*) ;; *) die 1 "only a coordinator does this" ;; esac
-  local f unit cwd ts top cutoff rows fresh=$'\n' seen=$'\n'
-  cutoff=$(jq -rn 'now - 1800 | floor | todate')
-  rows=$(for f in $(all_fronts); do
-    [ ! -f "$fronts/$f/units.tsv" ] || awk -F'\t' -v f="$f" 'NR > 1 && $12 == "closed" { print f "\t" $1 "\t" $8 "\t" $20 }' "$fronts/$f/units.tsv"
-  done)
-  while IFS=$'\t' read -r f unit cwd ts; do
-    [[ ! $ts < $cutoff ]] || continue
-    top=$(unit_worktree "$cwd") || continue
-    fresh+="$top"$'\n'
-  done <<<"$rows"
-  while IFS=$'\t' read -r f unit cwd ts; do
-    top=$(unit_worktree "$cwd") || continue
-    case "$fresh$seen" in *$'\n'"$top"$'\n'*) continue ;; esac
-    seen+="$top"$'\n'
-    drop_workspace "$f" "$unit" </dev/null
-  done <<<"$rows"
+  local who
+  case "$*" in "" | --dry) ;; *) usage ;; esac
+  who=$(cmd_whoami)
+  case "$who" in
+    "coordinator "* | "worker "*) who=$(cut -d' ' -f2 <<<"$who") ;;
+    *)
+      [ -n "${1:-}" ] || [ "$(pref close_finished)" = on ] || die 1 "only a coordinator does this"
+      who=- ;;
+  esac
+  sweep "$who" "${1:+1}"
 }

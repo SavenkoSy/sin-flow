@@ -181,7 +181,8 @@ if [ "$tool" = Bash ]; then
         [[ $cmd =~ ^(sin-flow-)?gh\ pr\ merge(\ |$) ]] && deny git-roles "$cmd" "$reason"
         if [[ $cmd =~ $re_commit ]]; then
           commit_args "$cmd"
-          [ -z "$amend$msg_stdin" ] || deny git-roles "$cmd" "$reason"
+          [ -z "$msg_stdin" ] || deny git-roles "$cmd" "$reason"
+          [ -z "$amend" ] || unpushed_head "$(git_dir "$cmd")" || deny git-roles "$cmd" "$reason"
           [[ $cmd == *'$(cat)'* ]] && deny git-roles "$cmd" "$reason"
         fi
         ;;
@@ -195,6 +196,11 @@ if [ "$tool" = Bash ]; then
         ;;
     esac
     return 0
+  }
+
+  unpushed_head() {
+    ! is_base "$(git -C "$1" branch --show-current 2>/dev/null)" \
+      && [ -n "$(git -C "$1" rev-list -1 HEAD --not --remotes 2>/dev/null)" ]
   }
 
   nothing_to_lose() {

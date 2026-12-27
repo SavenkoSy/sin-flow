@@ -43,8 +43,7 @@ Each apply script does these steps:
 
 1. The ledger quotes the user line verbatim with its HH:MM. An apply script runs only after that line exists in the
    transcript.
-2. Make a partial approval, or a scope change in the user's line, in the copies under `D/*/proposed/` first. Then
-   run `make-apply.sh D` again.
+2. Give the approved entries, with each change in the user's line, to the builders. Then run `make-apply.sh D`.
 3. Author mode with an approved `plugin` target, before the apply scripts:
    Make the worktree: `sin-flow-worktree --repo "${CLAUDE_PLUGIN_ROOT}" --name learning-<date> --branch <branch> --base <base>`.
    `<branch>` follows the branch convention of `sin-flow:shipper`. Run `make-apply.sh D <path>` with the path that it prints.

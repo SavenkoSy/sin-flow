@@ -20,20 +20,22 @@ folder. It is tab-separated, with this header:
   a decision of `decisions.md`.
 - `quote`: 3 words or more, copied word for word from that criterion, map row or ruling, with no quotation marks.
   The quote is the sentence that states the `expected` result. A script compares the text.
-- The diff tells where to look.
 - No row for a test, doc, CI or script file, or for behaviour the diff does not change.
 - Score each row with `qa-risk.md`. The commit counts and the known bugs are in `scope.md`. Write the facts behind `L` and `I` in the `statement` cell.
 - `rpn` = `L` × `I`. `tier`: `P0` for 15 or more, `P1` for 8 to 14, `P2` for 7 or less.
 - Set `run` as the tier table of `qa-risk.md` says. Design each row with `run` `yes` in full.
-- When no sentence states the expected result, the condition is not a row. Leave it out.
-- When the diff changes no behaviour of the product, because each file is a test, a doc, CI or a package manifest,
-  write the header with no row. Then write that reason in one line to `no-conditions.txt` in the QA folder. Write
-  this file in no other case.
+- No sentence states the expected result → no row.
+- The diff changes no behaviour of the product (tests, docs, CI, a package manifest) → write the header with no row and
+  the reason in one line in `no-conditions.txt`. A set (`pr/<n>/files.txt`) needs a row for each PR, or the line
+  `#<n>: <reason>` in that file.
 
-`mode: gap`: add `G<nn>` rows with `round` `gap` for behaviour near the change that the first rows do not cover.
+`mode: gap`: write `conditions.gap.tsv` with `G<nn>` rows, `round` `gap`, for behaviour near the change that the first
+rows do not cover.
 
-`mode: siblings B<n>`: read `bugs/B<n>.md` of the round. Add 3 to 8 `S<nn>` rows with `round` `sib-B<n>`. Each has the
-shape of the bug on another input, role or path.
+`mode: siblings B<n>`: read `bugs/B<n>.md` of the round. Write `conditions.sib-B<n>.tsv` with 3 to 8 `S<n><nn>` rows,
+`round` `sib-B<n>`. Each has the shape of the bug on another input, role or path.
+
+Both files have the header and only the new rows. A script adds them.
 
 When the dispatch carries `CONDITIONS` lines of the script, fix each one and write the file again.
 

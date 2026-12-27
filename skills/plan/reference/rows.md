@@ -26,6 +26,7 @@ before and after, at 390 and at 1280 wide, into `work/<key>/<id>/drawings/`. Rea
 each row under `## Open UI questions`: what the user of the page sees, two or three options, your pick and
 why, and the shot paths. The header carries `RULING_NEEDED: owner UI — <units>`. The Finish line does not
 cover such a unit until the user's answer is a line in `## Decisions (locked with the user, <date>)`.
+Send no question and hand off: exec shows the entries first, and builds the other units.
 No server or no data for that page → the entry says so, and the unit still waits. A folder that the app needs has no
 `node_modules` → run its CI install step there first, as exec Setup 4 names it.
 

@@ -136,7 +136,7 @@ segment_rules() {
     deny cloud-worktree "$s" 'A cloud session uses the product clone as its checkout and opens no worktree. Run the step in this clone, on the branch of the plan header, and let `sin-flow-handoff` continue in this session.'
   fi
 
-  if m "$s" '^((bash|sh) +)?([^ ]*/)?(sin-flow-automerge|merge\.sh)( |$)' && remote && in_stage exec; then
+  if m "$s" '^((bash|sh) +)?([^ ]*/)?(sin-flow-automerge|merge\.sh)( |$)' && ! m "$s" 'sin-flow-automerge +look( |$)' && remote && in_stage exec; then
     deny cloud-merge "$s" 'A cloud session leaves the merge to the local machine. Write the final message, run `sin-flow-gh pr checks <PR> --watch --fail-fast`, and end the run so that the local watcher decides the merge.'
   fi
 
@@ -145,11 +145,11 @@ segment_rules() {
   fi
 
   if m "$s" '^orca +terminal +send( |$)' && in_stage coordinator; then
-    deny coordinator-type "$s" 'A worker tab takes input as Orca mail. Send the word with `orca orchestration send --to dispatch:<dispatch>`, or answer the question with `sin-flow-front answer <front> <n> ledger "<text>"`. Then go on with the loop.'
+    deny coordinator-type "$s" 'A worker tab takes input as Orca mail. Send the word with `sin-flow-front steer <front> <unit> "<text>"`, or answer the question with `sin-flow-front answer <front> <n> ledger "<text>"`. Then go on with the loop.'
   fi
 
   if [ -z "$agent_id" ] && { m "$s" "^$GIT +(commit|push|reset|rebase)( |\$)" || { m "$s" "^$GIT +tag +[^ ]" && ! m "$s" ' (-l|--list)( |$)'; } || m "$s" "^$GH +pr +create( |\$)"; } && in_stage exec; then
-    deny exec-main-git "$s" 'The exec session runs no commit, tag, push, reset, rebase or PR create itself. Dispatch the `sin-flow:shipper` agent in mode `local`, `commit` or `ship` with this step. Then read its return block and go on.'
+    deny exec-main-git "$s" 'The exec session runs no commit, tag, push, reset, rebase or PR create itself. Dispatch the `sin-flow:shipper` agent in mode `local`, `commit` or `ship` with this step. A rebase, a reset or a push with lease goes to `sin-flow:implementer` (grid role `rebase`). Then read the return block and go on.'
   fi
 
   if m "$s" "^$GIT +push( |\$)" && push_names_base "$s" && need_stage; then

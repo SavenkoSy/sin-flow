@@ -44,7 +44,16 @@ run_case() {
 }
 
 bot_approved=$(review "cursor[bot]" Bot APPROVED)
+draft_case() {
+  jq -n '{author: {login: "me"}, state: "OPEN", isDraft: true, reviewDecision: "REVIEW_REQUIRED"}' > "$CASE/pr.json"
+  PATH="$scratch/bin:$PATH" "$root/bin/sin-flow-rerequest" https://github.com/o/r/pull/7
+}
 lead_commented=$(review lead User COMMENTED)
+
+new_case
+out=$(draft_case)
+[ "$out" = "rerequest: none · draft" ] || fail "a draft asks nobody: got $out"
+[ -e "$CASE/posted" ] && fail "a draft: a POST"
 
 new_case
 out=$(run_case APPROVED "$bot_approved" "$lead_commented")

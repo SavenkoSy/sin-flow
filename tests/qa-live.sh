@@ -78,6 +78,14 @@ expect_eq "diff with no source rc" 2 "$rc"
 printf '#!/usr/bin/env bash\ncase "$*" in *--name-only*) echo gh.rb ;; *) echo patch ;; esac\n' > "$scratch/bin/sin-flow-gh"
 run diff "$qa/d3" "$one" https://github.com/o/r/pull/7 "$repo"
 expect_eq "diff from GitHub" "DIFF gh: 1 files" "$out"
+printf 'two\n' > "$repo/two.rb"
+git -C "$repo" add two.rb
+git -C "$repo" commit -q -m "two (#7)"
+two=$(git -C "$repo" rev-parse HEAD)
+run diff "$qa/d5" "$two" https://github.com/o/r/pull/7 "$repo"
+expect_eq "a squash commit is the first source" "DIFF git: 1 files of $two" "$out"
+run diff "$qa/d6" "$two" https://github.com/o/r/pull/77 "$repo"
+expect_eq "a commit of another PR is no source" "DIFF gh: 1 files" "$out"
 rm -f "$scratch/bin/sin-flow-gh"
 
 cat > "$scratch/bin/gh" <<'EOF'
