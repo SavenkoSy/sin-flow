@@ -9,9 +9,10 @@ $cwd ||= '/';
 my $home = $ENV{FLOW_HOME} || ($ENV{HOME} || '') . '/.claude/sin-flow';
 my $turn = "$home/gate.turn";
 my $slots = number('FLOW_TURN_SLOTS', 2);
-my $longest = number('FLOW_TURN_WAIT', 1800);
+my $longest = number('FLOW_TURN_WAIT', $ENV{CLAUDE_CODE_DISABLE_BACKGROUND_TASKS} ? 60 : 900);
 my $idle = number('FLOW_TURN_IDLE', 120);
-my $related;
+my ($related, $head_seen);
+my $head = 0;
 exit 0 unless $slots;
 $ENV{PATH} = ($ENV{PATH} || '/usr/bin:/bin') . ':/usr/sbin:/sbin';
 
@@ -82,23 +83,50 @@ sub pressed {
   return $level =~ /^(\d+)/ && $1 >= 2;
 }
 
+sub others_ahead {
+  my ($join, $dropped) = (@_, 0);
+  open(my $line, '+>>', "$turn.queue") or return 0;
+  seek($line, 0, 0);
+  my @before = <$line>;
+  my @now = grep { /^(\d+)\t(\d+)$/ && $1 ne $dropped && ($1 == $$ || kill(0, $1) || $!{EPERM}) } @before;
+  my ($ahead) = grep { $now[$_] =~ /^$$\t/ } 0 .. $#now;
+  $ahead = scalar @now unless defined $ahead;
+  push @now, "$$\t" . time . "\n" if $join && $ahead == @now;
+  if ("@now" ne "@before") { truncate($line, 0); syswrite($line, join('', @now)) }
+  $head = $ahead ? (split /\t/, $now[0])[0] : 0;
+  return $ahead;
+}
+
+sub head_is_stuck {
+  my $now = time;
+  $head_seen = { pid => $head, since => $now, last => $now } if !$head_seen || $head_seen->{pid} != $head || $now - $head_seen->{last} > 3;
+  $head_seen->{last} = $now;
+  return $now - $head_seen->{since} >= 5;
+}
+
 sub take {
   my (@free, @busy);
   open(my $door, '>>', "$turn.door") or return;
-  return { busy => [] } unless flock($door, LOCK_EX | LOCK_NB);
+  return { door => 1 } unless flock($door, LOCK_EX | LOCK_NB);
   for my $slot (1 .. $slots) {
     open(my $lock, '+>>', $slot == 1 ? $turn : "$turn.$slot") or return;
     if (flock($lock, LOCK_EX | LOCK_NB)) { push @free, [$slot, $lock]; next }
     seek($lock, 0, 0);
-    my ($holder, $what) = split /\t/, <$lock> || '';
-    push @busy, { pid => $holder || 0, what => $what || 'heavy command' };
+    my ($holder, $what, $since) = split /\t/, <$lock> || '';
+    push @busy, { pid => $holder || 0, what => $what || 'heavy command', since => $since || 0 };
   }
   return { shared => 1 } if @busy && !$related && shares(@busy);
   $related = 1;
-  return { busy => \@busy } if !@free || (@busy && @busy >= (pressed() ? 1 : $slots));
+  my $ahead = others_ahead(0);
+  my $allowed = @busy + $ahead ? (pressed() ? 1 : $slots) : $slots;
+  if (!@free || @busy + $ahead >= $allowed) {
+    if (@free && $ahead && @busy < $allowed) { others_ahead(1, head_is_stuck() ? $head : 0) }
+    else { ($head_seen) = (); others_ahead(1) }
+    return { busy => \@busy };
+  }
   my ($slot, $lock) = @{ $free[0] };
   truncate($lock, 0);
-  syswrite($lock, "$pid\t$kind of " . repo_of($cwd) . "\t");
+  syswrite($lock, "$pid\t$kind of " . repo_of($cwd) . "\t" . time);
   return { slot => $slot, lock => $lock };
 }
 
@@ -120,13 +148,14 @@ while (1) {
   $held = take() or exit 0;
   exit 0 if $held->{shared};
   last if $held->{slot};
-  if (!$told && @{ $held->{busy} } && time - $asked >= 1) {
-    my ($first) = @{ $held->{busy} };
-    print STDERR "sin-flow: this $kind waits for its turn, a $first->{what} runs" . ($first->{pid} ? " (pid $first->{pid})" : '') . ". It starts after $longest s at the latest.\n";
+  if (!$told && !$held->{door} && time - $asked >= 1) {
+    my ($first) = (@{ $held->{busy} }, { what => 'an older one is before it' });
+    my $what = $first->{what} . ($first->{since} ? sprintf(' since %02d:%02d', (localtime $first->{since})[2, 1]) : '') . ($first->{pid} ? ", pid $first->{pid}" : '');
+    print STDERR "sin-flow: this $kind waits for a slot ($what). In a Bash call, use run_in_background. It starts after $longest s at the latest.\n";
     $told = 1;
   }
   last if time - $asked >= $longest;
-  select(undef, undef, undef, @{ $held->{busy} } ? 0.5 : 0.05);
+  select(undef, undef, undef, $held->{door} ? 0.05 : 0.5);
   exit 0 unless alive();
 }
 my $waited = time - $asked;

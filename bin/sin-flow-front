@@ -27,6 +27,7 @@ wait_pid=""
 . "$bin/front-view.sh"
 . "$bin/front-wait.sh"
 . "$bin/front-prs.sh"
+. "$bin/front-base.sh"
 . "$bin/front-merge.sh"
 
 usage_text() {
@@ -42,8 +43,8 @@ usage: sin-flow-front home <front>
        sin-flow-front question <front> <unit|-> [<n>] <short name> <text>
        sin-flow-front answer <front> <n|q1> ledger|owner <text>
        sin-flow-front steer <front> <unit> <text>
-       sin-flow-front merge <front> [--dry]
-       sin-flow-front word <front> repo <key> <branch|none> <his words> [human-path]
+       sin-flow-front merge <front> [--dry | --repair <unit>]   (--repair: the one PR that repairs a red base)
+       sin-flow-front word <front> repo <key> <branch|none|profile> <his words> [human-path]
        sin-flow-front word <front> pr <unit> <his words>
        sin-flow-front settle <front> <unit> gate|review <what you checked>
        sin-flow-front rights <front> [<key>...]
@@ -112,7 +113,7 @@ cleanup() {
   [ -z "$wait_pid" ] || rm -f "$wait_pid"
   if [ -n "$merge_dir" ]; then
     rm -rf "$merge_dir"
-    [ "$(cat "$fronts/$merge_front/.merge.pid" 2>/dev/null)" != "$$" ] || rm -f "$fronts/$merge_front/.merge.pid"
+    [ "$(cut -f1 "$fronts/$merge_front/.merge.pid" 2>/dev/null)" != "$$" ] || rm -f "$fronts/$merge_front/.merge.pid"
   fi
   [ -z "$touched" ] || write_line "$touched" 2>/dev/null || true
 }

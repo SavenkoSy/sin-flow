@@ -69,13 +69,16 @@ fi
 repo=$(dirname "$(cd "$repo" && git rev-parse --path-format=absolute --git-common-dir)")
 
 copy_local_files() {
-  local key files one
+  local key files one record
+  record="$(git -C "$1" rev-parse --absolute-git-dir)/local-files"
+  [ -n "${2:-}" ] || : > "$record"
   key=$("$(dirname "${BASH_SOURCE[0]}")/sin-flow-profile" key "$repo" 2>/dev/null) || return 0
   files=$("$(dirname "${BASH_SOURCE[0]}")/sin-flow-profile" "$key" get repo.local_files 2>/dev/null | jq -r '.[]?' 2>/dev/null) || return 0
   while IFS= read -r one; do
     [ -n "$one" ] && [ -f "$repo/$one" ] && [ ! -e "$1/$one" ] && [ ! -L "$1/$one" ] || continue
     mkdir -p "$(dirname "$1/$one")"
     cp -p "$repo/$one" "$1/$one"
+    [ ! -f "$record" ] || printf '%s\t%s\n' "$(git hash-object --no-filters "$1/$one")" "$one" >> "$record"
     echo "copied: $one"
   done <<< "$files"
 }
@@ -91,7 +94,7 @@ hide_plain_worktrees() {
 existing=$(git -C "$repo" worktree list --porcelain | awk -v ref="refs/heads/$branch" '/^worktree /{p=substr($0,10)} $0=="branch " ref {print p; exit}')
 if [ -n "$existing" ]; then
   [ "$mode" != orca ] || hide_plain_worktrees
-  copy_local_files "$existing"
+  copy_local_files "$existing" resume
   printf 'mode: %s\npath: %s\nstate: resume\n' "$mode" "$existing"
   exit 0
 fi

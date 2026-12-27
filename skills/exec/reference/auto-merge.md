@@ -24,7 +24,8 @@ Read by `skills/exec/SKILL.md` at `reference/after-pr.md` § Solo step 3, after 
    in the chat language, under `shadow` and under `on`.
    - Decision `human` → write why a person must look, one phrase for each reason of the script line. Then list the
      rows of `<workspace>/look.tsv`, ten at most, and give the number of files that the PR changes. A `ui` row holds the
-     page, what changes, and the paths of the old and the new picture: show these, and no source path. When `gate` and
+     page, what changes, and the paths of the old and the new picture: show these. The only source
+     path in it is a changed screen file that no page shows. When `gate` and
      `review` are not in the reasons, say that the gate is green and the review is clean for the other files.
    - Decision `merge` under `shadow` → write one line: each check passed, and the flow merges such a PR with no wait
      when `merge.auto` is `on`.
@@ -44,7 +45,7 @@ The script gives `ui` by the changed lines of the screen files, and `ui-files.ts
 file. A test file (`merge.test_paths`, else the usual names) and a changed import path do not count. A line with
 markup, a class, a style or a text always gives `ui`. Only logic changed → `ui`, unless the option `same_view_first`
 holds a number and `same-view.tsv` (`reference/visual-check.md` § Every changed surface) shows each pair equal for this
-commit. The first cases of that number still give `ui`, and `same-view.tsv` in the flow home lists each case.
+commit, and a page for each of these files. Pixels that move on the old page are left out, and the row counts them. The first cases of that number still give `ui`, and `same-view.tsv` in the flow home lists each case.
 
 The script reads the review from the packages `<workspace>/final-review*`: `manifest.env` names the commit and
 `verdict.md` holds the result. It does not read the reviews folder.

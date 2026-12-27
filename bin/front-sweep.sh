@@ -6,9 +6,11 @@ mine=""
 acted=""
 tabs_read=""
 qa_ids=""
+opened=0
 
 did() { acted=1; printf '%s\n' "$1"; [ -n "$dry" ] || printf '%s\t%s\n' "$(now)" "$1" >> "$sweeps/log"; }
-keeps() { printf 'kept: %s · %s\n' "$1" "$2" >> "$work/kept"; }
+keeps() { grep -qxF -- "kept: $1 · $2" "$work/kept" 2>/dev/null || printf 'kept: %s · %s\n' "$1" "$2" >> "$work/kept"; }
+notes() { [ -z "$dry" ] || grep -qF -- "kept: $1 · " "$work/kept" || keeps "$1" "$2"; }
 
 no_front() {
   local handle marker="$sweeps/gone-$1"
@@ -25,7 +27,7 @@ no_front() {
 
 in_scope() { [ "$1" = "$mine" ] || no_front "$1"; }
 
-registry() {
+registry_rows() {
   local f
   {
     for f in $(all_fronts); do
@@ -34,9 +36,9 @@ registry() {
     done
     [ ! -f "$FLOW_HOME/tabs.tsv" ] || awk -F'\t' -v OFS='\t' '$1 ~ /^[0-9]/ && NF >= 8 {
       print 3, $2, $3, $4, $5, "-", "-", $6, "-", "-", $8, $1 }' "$FLOW_HOME/tabs.tsv"
-  } | sort -s -n -k1,1 \
-    | awk -F'\t' -v OFS='\t' '!seen[$2]++ { for (i = 2; i <= NF; i++) if ($i == "") $i = "-"; sub(/^sin-flow:/, "", $4); print }' | cut -f2-
+  } | awk -F'\t' -v OFS='\t' '{ for (i = 2; i <= NF; i++) if ($i == "") $i = "-"; sub(/^sin-flow:/, "", $4); print }'
 }
+registry() { registry_rows | sort -s -n -k1,1 | awk -F'\t' '!seen[$2]++' | cut -f2-; }
 
 read_tabs() {
   local list
@@ -47,7 +49,7 @@ read_tabs() {
     (.[1].result.worktrees | map(.agents[]? | select(.address != null) | {key: .address, value: .}) | from_entries) as $agents
     | .[0].result.terminals[] | $agents[.handle] as $a
     | [.handle, .worktreePath // "-", .agentIdentity // "-",
-       (if .lastOutputAt then $now - (.lastOutputAt / 1000 | floor) else 999999 end),
+       (if .lastOutputAt then $now - (.lastOutputAt / 1000 | floor) else "-" end),
        (if (.verdict // "live") != "live" then "unknown"
         elif .agentIdentity == null then "shell"
         elif $a == null then "unknown"
@@ -57,7 +59,7 @@ read_tabs() {
         else "works" end),
        (($a.mainAgent.stateStartedAt // $a.stateStartedAt // 0) / 1000 | floor),
        (.preview // "" | split("\n") | map(select(startswith("❯")) | ltrimstr("❯") | gsub("[\\s\u00a0]"; "")) | last // "" | if . == "" then "-" else "text" end)]
-    | @tsv' > "$work/tabs" 2>/dev/null
+    | @tsv' > "$work/tabs.new" 2>/dev/null && mv "$work/tabs.new" "$work/tabs"
 }
 
 tab_col() { awk -F'\t' -v h="$1" -v c="$2" '$1 == h { print $c; exit }' "$work/tabs"; }
@@ -69,6 +71,58 @@ folder_of_branch() {
   [ -n "$2" ] || return 1
   path=$(git -C "$1" worktree list --porcelain 2>/dev/null | awk -v b="branch refs/heads/$2" '/^worktree / { p = substr($0, 10) } $0 == b { print p; exit }') || return 1
   unit_worktree "${path:--}"
+}
+
+uses_folder() {
+  local key=$2
+  ! within "$1" "$4" || return 0
+  [ -n "$5" ] && [ "$3" != - ] || return 1
+  [ "$key" != - ] || key=$("$prof" key "$1" 2>/dev/null) || return 1
+  [ "$(plan_branch "$key" "$3")" = "$5" ]
+}
+
+read_procs() {
+  local list="$work/procs"
+  (cd / && PATH="$PATH:/usr/sbin" lsof -a -d cwd -u "$(id -u)" -Fpn > "$list.cwd"; ps -axo pid=,command= > "$list.ps") 2>/dev/null || true
+  awk '
+    FILENAME == ARGV[1] { if (/^p/) pid = substr($0, 2); else if (/^n/) at[pid] = substr($0, 2); next }
+    { pid = $1; sub(/^ *[0-9]+ +/, ""); if (pid in at) print at[pid] "\t" $0 " " }' "$list.cwd" "$list.ps" > "$list"
+  [ -s "$list" ]
+}
+
+proc_in() {
+  awk -F'\t' -v top="$1" -v agents="$2" -v name="${3:-}" -v dry="$dry" '
+    FILENAME == ARGV[1] { shut[$0]; next }
+    $1 != top && index($1, top "/") != 1 { next }
+    { split($2, w, " "); cmd = w[1]; sub(/.*\//, "", cmd); sub(/^-/, "", cmd)
+      own = match($2, / -n [^ ]+/) ? substr($2, RSTART + 4, RLENGTH - 4) : "" }
+    (dry && own in shut) || (name != "" && own != name) { next }
+    agents ? cmd ~ /^(claude|codex)$/ : cmd !~ /^(sh|bash|zsh|fish|dash)$/ { print cmd; exit }' "$work/shut_names" "$work/procs"
+}
+
+somebody_in() {
+  local top=$1 branch=$2 shells=$3 skip_closed=$4 handle cwd stage id key rest quiet state proc
+  read_procs || { why="no list of the running processes"; return 0; }
+  registry_rows | cut -f2- | awk -F'\t' 'NR == FNR { live[$1]; next } $1 in live' "$work/tabs" - > "$work/known"
+  : > "$work/in"
+  while IFS=$'\t' read -r handle cwd stage id key rest; do
+    ! uses_folder "$cwd" "$key" "$id" "$top" "$branch" </dev/null || printf '%s\n' "$handle" >> "$work/in"
+  done < "$work/known"
+  while IFS=$'\t' read -r handle cwd _ quiet state rest; do
+    [ -z "$skip_closed" ] || ! grep -qxF -- "$handle" "$work/closed" || continue
+    [ "$state" != shell ] || [ -n "$shells" ] || continue
+    [ "$cwd" = - ] || grep -qxF -- "$handle" "$work/in" || within "$cwd" "$top" || continue
+    [ "$state" = shell ] || { why="an agent runs in it"; return 0; }
+    if [ "$quiet" = - ]; then
+      proc=$(proc_in "$top" "")
+      [ -z "$proc" ] || { why="a shell in it runs $proc"; return 0; }
+    elif [ "$quiet" -lt 1800 ]; then
+      why="a shell in it was in use $((quiet / 60)) min ago"
+      return 0
+    fi
+  done < "$work/tabs"
+  [ -n "$(proc_in "$top" 1)" ] || return 1
+  why="an agent runs in it"
 }
 
 pr_json() {
@@ -118,7 +172,7 @@ pr_news() {
 }
 
 owner_typed() {
-  local slug dir file seen="" found=2
+  local slug dir file typed seen="" found=2
   slug=$(printf '%s' "$1" | sed 's/[^A-Za-z0-9]/-/g')
   for dir in "$HOME"/.claude*/projects "$2"/projects; do
     [ -d "$dir/$slug" ] || continue
@@ -127,10 +181,11 @@ owner_typed() {
     seen+="|$dir|"
     found=1
     while IFS= read -r file; do
-      [ -z "$(grep -F '"human"' "$file" | jq -r --argjson from "$(($(date +%s) - 1800))" '
-        select(.type == "user" and .origin.kind? == "human" and ((.timestamp | sub("\\.[0-9]+"; "") | fromdateiso8601) >= $from))
-        | .message.content | (if type == "array" then map(.text? // "") | join(" ") else . end) | gsub("^\\s+"; "")
-        | select(test("^(You have [0-9]+ orchestration message|You are working inside Orca|Please carry out this task from my Orca)") | not) | "typed"' 2>/dev/null | head -1)" ] || return 0
+      typed=$(grep -F '"human"' "$file" | jq -rR --argjson from "$(($(date +%s) - 1800))" '
+        fromjson? | select(.type == "user" and .origin.kind? == "human" and (((.timestamp | sub("\\.[0-9]+"; "") | fromdateiso8601)? // $from) >= $from))
+        | .message.content | (if type == "array" then map(.text? // "") | join(" ") else tostring end) | gsub("^\\s+"; "")
+        | select(test("^(You have [0-9]+ orchestration message|You are working inside Orca|Please carry out this task from my Orca)") | not) | "typed"' 2>/dev/null) || [ -z "$(grep -F '"human"' "$file")" ] || return 2
+      [ -z "$typed" ] || return 0
     done < <(find "$dir" -maxdepth 1 -name '*.jsonl' -mmin -31 2>/dev/null)
   done
   return "$found"
@@ -209,6 +264,7 @@ pr_lets_go() {
   fi
   [ -z "$folder" ] || [ -z "$(git -C "$folder" status --porcelain 2>/dev/null)" ] || { why="an uncommitted change"; return 1; }
   [ "$pr_state" = OPEN ] || return 0
+  [ "$(tab_col "$handle" 6)" != 0 ] || { why="Orca gives no time of its last turn"; return 1; }
   left=$(cd "$dir" && "$bin/sin-flow-unanswered" "$link" 2>/dev/null </dev/null) || { why="GitHub did not answer"; return 1; }
   ! pr_news "$json" "$(tab_col "$handle" 6)" "$dir" "$key" || news=1
   if [ -n "$news" ] && [ "$agent" = one-shell ]; then why="a new comment, its own watcher wakes it"; return 1; fi
@@ -223,6 +279,7 @@ may_close() {
   case "$state" in - | pr | merged | done | closed) ;; *) why="the unit is $state"; return 1 ;; esac
   [ "$stage" != qa ] || [ "$front" != - ] || need=1800
   case "$agent" in idle | one-shell) ;; works) why="it works"; return 1 ;; *) why="Orca gives no state for it"; return 1 ;; esac
+  [ "$quiet" != - ] || { why="Orca gives no time of its last output"; return 1; }
   [ "$quiet" -ge "$need" ] || { why="quiet for $((quiet / 60)) min only"; return 1; }
   [ "$(tab_col "$handle" 7)" = - ] || { why="text waits in its input line"; return 1; }
   locate || { why="its folder is no git checkout"; return 1; }
@@ -233,12 +290,13 @@ may_close() {
 
 close_tab() {
   if [ -z "$dry" ]; then
-    run_orca terminal show --terminal "$handle" && [ "$(jq -r 'now - (.result.terminal.lastOutputAt // 0) / 1000 >= 300' <<<"$raw" 2>/dev/null)" = true ] ||
+    run_orca terminal show --terminal "$handle" && [ "$(jq -r '.result.terminal.lastOutputAt | . != null and now - . / 1000 >= 300' <<<"$raw" 2>/dev/null)" = true ] ||
       { keeps "$name" "it works again"; return 1; }
     stop_agent "$handle"
     run_orca terminal close --terminal "$handle" --tab || tab_gone || { keeps "$name" "the close failed: $(orca_msg | head -1)"; return 1; }
   fi
   printf '%s\n' "$handle" >> "$work/closed"
+  printf '%s\n' "$name" >> "$work/shut_names"
   did "${dry:+would be }closed: $name · $because"
 }
 
@@ -269,7 +327,7 @@ forget_rows() {
 
 sweep_body() {
   local coord_folder f open=""
-  for f in closed seen kept tops tried tabs scope; do : > "$work/$f"; done
+  for f in closed shut_names seen kept tops tried tabs scope; do : > "$work/$f"; done
   coord_folder=$(pref coordinator_home)
   [ -z "$coord_folder" ] || coord_folder=$(cd "${coord_folder/#\~\//$HOME/}" 2>/dev/null && pwd -P) || coord_folder=""
   [ -z "$dry" ] && [ "$(pref close_finished)" != on ] || open=1

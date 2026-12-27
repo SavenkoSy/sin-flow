@@ -4,6 +4,8 @@ pr=${1:?usage: merge.sh <PR number|url> [squash|merge|rebase]}
 method=${2:-squash}
 case "$method" in squash | merge | rebase) ;; *) echo "unknown merge method: $method"; exit 1 ;; esac
 merged() { [ "$(gh pr view "$pr" --json state -q .state)" = MERGED ]; }
+IFS=$'\t' read -r head branch base fork < <(gh pr view "$pr" --json headRefOid,headRefName,baseRefName,isCrossRepository -q '[.headRefOid, .headRefName, .baseRefName, .isCrossRepository] | @tsv') || true
+[ -n "$fork" ] || { echo "gh gave no head of PR $pr; nothing merged"; exit 1; }
 if merged; then
   echo "PR $pr is already merged — cleanup only"
 else
@@ -15,11 +17,9 @@ else
     grep -q 'no checks reported' <<< "$checks" || { echo "$checks"; exit 1; }
   fi
 fi
-read -r branch base < <(gh pr view "$pr" --json headRefName,baseRefName -q '"\(.headRefName) \(.baseRefName)"')
-cd "$(git worktree list --porcelain | awk 'NR == 1 {print $2}')"
-merged || gh pr merge "$pr" "--$method" || { echo "PR $pr NOT merged — nothing deleted"; exit 1; }
+cd "$(git worktree list --porcelain | awk 'NR == 1 {print substr($0, 10)}')"
+merged || gh pr merge "$pr" "--$method" --match-head-commit "$head" || { echo "PR $pr NOT merged — nothing deleted"; exit 1; }
 merged || { echo "PR $pr NOT merged — nothing deleted"; exit 1; }
-git push origin --delete "$branch" 2> /dev/null || true
 if [ "$(git branch --show-current)" != "$base" ]; then
   git fetch origin "$base:$base" || echo "$base not updated: git fetch origin $base:$base failed"
 elif [ -n "$(git status --porcelain --untracked-files=no)" ]; then
@@ -27,7 +27,23 @@ elif [ -n "$(git status --porcelain --untracked-files=no)" ]; then
 else
   git pull --ff-only origin "$base" || echo "$base not updated: git pull --ff-only origin $base failed"
 fi
-tree=$(git worktree list --porcelain | awk -v b="branch refs/heads/$branch" '/^worktree / {w = $2} $0 == b {print w}')
-[ -z "$tree" ] || git worktree remove "$tree" || echo "worktree kept, not clean: $tree"
-git branch -D "$branch" || echo "local branch kept: $branch"
+used=$(gh pr list --base "$branch" --state all --limit 1 --json number -q length) || used=unknown
+if [ "$fork" != false ]; then
+  echo "branch kept: $branch is in a fork"
+elif [ "$used" != 0 ]; then
+  echo "branch kept: $branch is the base of another PR"
+else
+  if git ls-remote --exit-code origin "refs/heads/$branch" > /dev/null 2>&1; then
+    git push --force-with-lease="$branch:$head" origin ":refs/heads/$branch" 2> /dev/null || echo "remote branch kept: $branch has a commit that PR $pr does not have"
+  fi
+  if ! git show-ref --verify --quiet "refs/heads/$branch"; then
+    :
+  elif ! git merge-base --is-ancestor "refs/heads/$branch" "$head" 2> /dev/null; then
+    echo "local branch kept: $branch has a commit that PR $pr does not have"
+  else
+    tree=$(git worktree list --porcelain | awk -v b="branch refs/heads/$branch" '/^worktree / {w = substr($0, 10)} $0 == b {print w}')
+    [ -z "$tree" ] || git worktree remove "$tree" || echo "worktree kept, not clean: $tree"
+    git branch -D "$branch" || echo "local branch kept: $branch"
+  fi
+fi
 gh pr view "$pr" --json mergeCommit -q .mergeCommit.oid | cut -c1-7

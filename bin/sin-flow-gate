@@ -70,15 +70,16 @@ take_turn() {
   RUNNING=""
 }
 
+gate_alive() { [ -n "$1" ] && [[ $(ps -ww -o command= -p "$1" 2>/dev/null) == *sin-flow-gate*" run "* ]]; }
+
 born() { LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null; }
 
 run_command() {
   local status
   set -m
-  { FLOW_GATE_TURN=gate bash -c "$1" </dev/null >>"$2" 2>&1 & } 2>/dev/null
+  { FLOW_GATE_TURN=gate bash -c 'printf "%s\t%s\n" $$ "$(LC_ALL=C ps -o lstart= -p $$)" >"$1"; exec bash -c "$0"' "$1" "$CHILD_FILE" </dev/null >>"$2" 2>&1 & } 2>/dev/null
   RUNNING=$!
   set +m
-  printf '%s\t%s\n' "$RUNNING" "$(born "$RUNNING")" >"$CHILD_FILE"
   wait "$RUNNING"
   status=$?
   RUNNING=""
@@ -142,7 +143,7 @@ cmd_run() {
     return 2
   fi
   GATE_LOCK="$(dirname "$log")/gate.pid"
-  if [ -f "$GATE_LOCK" ] && kill -0 "$(cat "$GATE_LOCK")" 2>/dev/null; then
+  if gate_alive "$(cat "$GATE_LOCK" 2>/dev/null)"; then
     echo "running: pid $(cat "$GATE_LOCK") holds $GATE_LOCK; wait for its tail"
     return 4
   fi
@@ -211,7 +212,7 @@ cmd_stop() {
   local folder=$1 pid found=0
   [ -d "$folder" ] || folder=$(dirname "$1")
   pid=$(cat "$folder/gate.pid" 2>/dev/null)
-  if [ -n "$pid" ] && [[ $(ps -o command= -p "$pid" 2>/dev/null) == *sin-flow-gate* ]]; then
+  if gate_alive "$pid"; then
     kill_tree "$pid" 50
     found=1
   fi
@@ -317,8 +318,16 @@ cmd_verdict() {
 }
 
 cmd_wait() {
-  local log=$1 waited=0
-  while [ ! -f "$log.tail" ] && [ "$waited" -lt 540 ]; do sleep 10; waited=$((waited + 10)); done
+  local log=$1 waited=0 pid
+  while [ ! -f "$log.tail" ] && [ "$waited" -lt 540 ]; do
+    pid=$(cat "$(dirname "$log")/gate.pid" 2>/dev/null)
+    if [ "$waited" -gt 0 ] && [ -n "$pid" ] && ! gate_alive "$pid" && [ ! -f "$log.tail" ]; then
+      echo "red: the gate died before its end, run it again"
+      return 1
+    fi
+    sleep 10
+    waited=$((waited + 10))
+  done
   [ -f "$log.tail" ] || { echo "running"; return 4; }
   tail -1 "$log" | grep -aqE '^=== exit 0 · tests (none|[1-9][0-9]*) ===$' && { echo "green"; return 0; }
   echo "red: $(grep -a '^=== exit [1-9]' "$log" | tail -1 || true)$(head -1 "$log.tail")"

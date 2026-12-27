@@ -685,7 +685,27 @@ RUN_MINUTES=120
 
 run_file() { echo "$FLOW_HOME/work/$1/qa-running"; }
 
-run_is_on() { [ -n "$(find "$(run_file "$1")" -mmin "-$RUN_MINUTES" 2>/dev/null)" ]; }
+run_is_fresh() { [ -n "$(find "$(run_file "$1")" -mmin "-$RUN_MINUTES" 2>/dev/null)" ]; }
+
+process_mark() { [ -z "$1" ] || LC_ALL=C TZ=UTC ps -o lstart= -p "$1" 2>/dev/null | awk -v pid="$1" 'NF { $1 = $1; print "session " pid " " $0 }'; }
+
+run_mark() { head -1 "$(run_file "$1")" 2>/dev/null; }
+
+my_mark() {
+  local mark
+  mark=$(process_mark "${CLAUDE_PID:-}")
+  echo "${mark:-session unknown}"
+}
+
+run_is_mine() { run_is_fresh "$1" && [ "$(run_mark "$1")" = "$(my_mark)" ]; }
+
+run_is_on() {
+  local mark pid
+  run_is_fresh "$1" || return 1
+  mark=$(run_mark "$1")
+  pid=$(awk '$1 == "session" && $2 ~ /^[0-9]+$/ { print $2 }' <<<"$mark")
+  [ -n "$pid" ] && [ "$(process_mark "$pid")" = "$mark" ]
+}
 
 set_file() { echo "$FLOW_HOME/work/$1/$2/qa/set.tsv"; }
 
@@ -745,7 +765,7 @@ cmd_set() {
   shift 2
   file=$(waiting_file "$key")
   run=$(run_file "$key")
-  run_is_on "$key" && taken=$(cat "$run")
+  if run_is_mine "$key" || run_is_on "$key"; then taken=$(tail -n +2 "$run"); fi
   rm -f "$run"
   named=" $* "
   for id in "$@"; do
@@ -760,13 +780,14 @@ cmd_set() {
     END { for (i = m; i >= 1 && i > m - 8; i--) print row[i] }' "$file" 2>&1)
   grep '^HELD ' <<<"$rows" || true
   rows=$(grep -v '^HELD ' <<<"$rows" | grep .) || { echo "SET none"; return 0; }
-  { [ -z "$taken" ] || printf '%s\n' "$taken"; awk -F'\t' '{ print $1 " " $2 }' <<<"$rows"; } >"$run"
+  { my_mark; [ -z "$taken" ] || printf '%s\n' "$taken"; awk -F'\t' '{ print $1 " " $2 }' <<<"$rows"; } >"$run"
   checked=$(live_rows "$key" "$checkout" "$rows")
   if ! grep -q "$(printf '\t')LIVE " <<<"$checked"; then
     cmd_live "$key" "$(head -1 <<<"$rows" | cut -f2)" "$checkout" >/dev/null && checked=$(live_rows "$key" "$checkout" "$rows")
   fi
   dir="$FLOW_HOME/work/$key"
   name="qa-set-$(date +%m%d-%H%M%S)"
+  while [ -e "$dir/$name" ]; do sleep 1; name="qa-set-$(date +%m%d-%H%M%S)"; done
   qa="$dir/$name/qa"
   while IFS=$'\t' read -r id sha pr live; do
     case "$live" in LIVE*) ;; *) echo "NOT LIVE $id $pr: ${live#NOT DEPLOYED: }"; continue ;; esac
@@ -817,8 +838,8 @@ cmd_hold() {
 mode=$1
 shift
 case "$mode" in
-  live|ready|size|done|hold) if run_is_on "${2:-}"; then touch "$(run_file "$2")"; fi; if run_is_on "${1:-}"; then touch "$(run_file "$1")"; fi ;;
-  verdict) if run_is_on "${3:-}"; then touch "$(run_file "$3")"; fi ;;
+  live|ready|size|done|hold) if run_is_mine "${2:-}"; then touch "$(run_file "$2")"; fi; if run_is_mine "${1:-}"; then touch "$(run_file "$1")"; fi ;;
+  verdict) if run_is_mine "${3:-}"; then touch "$(run_file "$3")"; fi ;;
 esac
 case "$mode" in
   live) [ $# -eq 2 ] || [ $# -eq 3 ] || usage; cmd_live "$@" ;;

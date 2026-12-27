@@ -121,17 +121,22 @@ typed 12:10:00 'windows do not close'
 [ "$(state O-1)" = "tried $(date -u +%F), returned 1" ] || fail "case 28: the count stays: $(state O-1)"
 sed -i.bak -E "s/tried $(date -u +%F) [0-9:]{8}/tried 2026-01-21 10:00:00/; s/tried $(date -u +%F)/tried 2026-01-21/" "$own"
 "$root/bin/sin-flow-inbox" same O-4 O-1 >/dev/null
-[ "$(state O-1)" = "returned 2" ] && [ -z "$(state O-4)" ] || fail "case 29: the same pain under another name is a return: $(state O-1)"
+[ "$(state O-1)" = "returned 2" ] && [ "$(state O-4)" = "joined O-1" ] || fail "case 29: the same pain under another name is a return: $(state O-1)"
 grep -q '^| O-1 .*windows do not close' "$own" || fail "case 29: its words move"
 
+[ "$(grep -c 'windows do not close' "$own")" = 1 ] || fail "case 29: its words are in one row"
+rc=0; "$root/bin/sin-flow-inbox" same O-1 O-4 >/dev/null 2>&1 || rc=$?
+[ "$rc" = 1 ] || fail "case 34: a joined row and its target are one row"
+typed 12:15:00 'a window is still there'
+"$root/bin/sin-flow-inbox" owner qa windows-stay | tail -1 | grep -q 'written down as O-1' || fail "case 35: the joined name leads to its row"
 "$root/bin/sin-flow-inbox" owner exec by-hand --from aaaaaaaa '02-01 10:01' >/dev/null
-grep -q '^| O-4 .*one more change.*choose the account yourself' "$own" || fail "case 30: a message is found by its minute"
+grep -q '^| O-5 .*one more change.*choose the account yourself' "$own" || fail "case 30: a message is found by its minute"
 rc=0; "$root/bin/sin-flow-inbox" owner exec by-hand --from aaaaaaaa '02-01 03:00' >/dev/null 2>&1 || rc=$?
 [ "$rc" = 1 ] || fail "case 31: no message at that minute"
 typed 12:20:00 'drop it, I do not need it'
-"$root/bin/sin-flow-inbox" decline O-4 >/dev/null
-[ "$(state O-4)" = "closed $(date -u +%F), declined" ] && grep -q 'O-4 .*declined .*"drop it, I do not need it"' "$own" || fail "case 32: his own words decline a row"
+"$root/bin/sin-flow-inbox" decline O-5 >/dev/null
+[ "$(state O-5)" = "closed $(date -u +%F), declined" ] && grep -q 'O-5 .*declined .*"drop it, I do not need it"' "$own" || fail "case 32: his own words decline a row"
 rc=0; "$root/bin/sin-flow-inbox" tried O-99 x >/dev/null 2>&1 || rc=$?
 [ "$rc" = 1 ] || fail "case 33: a row that does not exist"
 
-echo "ok: 33 cases"
+echo "ok: 35 cases"

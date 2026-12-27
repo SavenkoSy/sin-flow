@@ -88,20 +88,23 @@ For each `next` row, run `sin-flow-front next <front> <n>`. It takes the report 
 
 `report` of a worker sets the state and the PR of the unit. Mark a handled report with `sin-flow-front seen <front> <n>`. A word to a worker, a new review comment too, is `sin-flow-front steer <front> <unit> "<text>"`.
 
-This session is the only one that merges for the front. A standing word of the owner is a line of `## Decisions` that this command writes: `sin-flow-front word <front> repo <key> <branch> "<his words>"`, with `human-path` at the end when he named the CI files. It holds until he takes it back.
+This session is the only one that merges for the front. A standing word of the owner is a line of `## Decisions` that this command writes: `sin-flow-front word <front> repo <key> <branch> "<his words>"`, with `human-path` at the end when he named the CI files. He takes it back → the same command with `none` as the branch, at once. It ends each earlier word for that repo, a yes to one PR too, in each front and in the profile. `profile` as the branch starts the word of the profile again.
 
-News says that a PR is `ready` → run `sin-flow-front merge <front>` in the background, and hold no ready PR back to fill a set. `--dry` shows the order only. It merges in sets, waits for the checks of the base, and adds one QA unit for the repo. Then do what its lines say:
+News says that a PR is `ready` → run `sin-flow-front merge <front>` in the background, and hold no ready PR back to fill a set. `--dry` shows the order only. It looks at the base first, merges in sets, reads each PR again before its merge, waits for the checks of the base, and adds one QA unit for the repo. Then do what its lines say:
 
 - `you: settle: gate` → run the gate again in the folder of the unit. `you: settle: review` → read each row of `look.tsv` or of the verdict. A low or settled row needs no word of the owner. Then run `sin-flow-front settle <front> <unit> <reason> "<what you checked>"`. Each other row goes to the worker with `steer`.
 - `you: run sin-flow-automerge` → run it in the folder of the unit.
-- `the owner: …` → a visible change, a CI file, a production branch, or the PR of another person. Ask one question that names the PR, its title and its base, and for `ui` the rows of `look.tsv`: the page, what a user sees change, the old and the new picture, and no source path. For a production base, say that the merge releases to production. On his yes, run `sin-flow-front word <front> pr <unit> "<his words>"`, then `merge`. His word holds for that PR at that head.
+- `you: a comment has no answer` or `you: the reviewer asks for changes` → `steer` it to the worker.
+- `the owner: …` → a visible change, a CI file, a production branch, a draft that a person made, or the PR of another person. Ask one question that names the PR, its title and its base, and for `ui` the rows of `look.tsv`: the page, what a user sees change, the old and the new picture, and no source path. For a production base, say that the merge releases to production. On his yes, run `sin-flow-front word <front> pr <unit> "<his words>"`, then `merge`. His word holds for that PR at that head and that base.
 - `the bad PR` → open a PR that reverts it. `find it with` → do that search, then the same.
+- `Only the PR that repairs it` → the base is red. Add the PR that repairs it as a unit, and when it is ready, run `sin-flow-front merge <front> --repair <unit>`. Then run `merge` for the others.
+- `no result` → read the checks of the base, and run `merge` again when they end.
 
 For a merged unit, write one line to the owner: the unit, the PR and what changed.
 
 ## 8. Close
 
-A unit in the state `merged` or `done` with no later stage → run `sin-flow-front close <front> <unit>`. It also removes the workspace. A `kept:` line about an uncommitted change, a commit that is not pushed or a local note → tell the owner in one line, one time.
+A unit in the state `merged` or `done` with no later stage → run `sin-flow-front close <front> <unit>`. It also removes the workspace. A `kept:` line about an uncommitted change, a commit that is not pushed or a local note → tell the owner in one line, one time. Exit 3 → an agent or a person still works there: leave it, and try again at a later wake.
 
 A unit in the state `tab-only` → run `sin-flow-front close <front> <unit>`, set the state `planned` with `sin-flow-front set <front> <unit> state planned`, then open it.
 

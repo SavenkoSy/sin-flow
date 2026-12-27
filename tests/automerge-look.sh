@@ -162,10 +162,10 @@ logic_case() {
 
 compared() {
   local w
-  printf 'result\tpair\tpage\tbefore\tafter\twhy\tbase\thead\n' > "$CASE/work/same-view.tsv"
+  printf 'result\tpair\tpage\tbefore\tafter\twhy\tbase\thead\tshows\tpixels_left_out\thtml_left_out\n' > "$CASE/work/same-view.tsv"
   for w in 390 1280; do
-    printf 'equal\tchromium-list-%s\t/list\t/s/list-%s-before.png\t/s/list-%s.png\t-\t%s\t%s\n' \
-      "$w" "$w" "$w" "${1:-$(git rev-parse main)}" "${2:-$head}" >> "$CASE/work/same-view.tsv"
+    printf 'equal\tchromium-list-%s\t/list\t/s/list-%s-before.png\t/s/list-%s.png\t-\t%s\t%s\t%s\t0\t0\n' \
+      "$w" "$w" "$w" "${1:-$(git rev-parse main)}" "${2:-$head}" "${3:-src/app/page.tsx}" >> "$CASE/work/same-view.tsv"
   done
 }
 
@@ -243,6 +243,72 @@ one_reason "a test file and a visible change in the ledger" ui
 new_case on lib/a.rb
 echo 'visible: the card shows a new number' > "$CASE/work/progress.md"
 no_ui "a visible line with no screen file, as before"
+
+two_screens() {
+  new_case on
+  git checkout -q main
+  write_file src/app/page.tsx 'const a = read(1);'
+  write_file "src/app/(list)/row.tsx" 'const b = read(1);'
+  git add -A
+  git commit -qm old
+  git checkout -q -B feat/x
+  write_file src/app/page.tsx 'const a = await read(1);'
+  write_file "src/app/(list)/row.tsx" 'const b = await read(1);'
+  git add -A
+  git commit -qm new
+  at_new_head
+  echo 0 > "$CASE/first"
+}
+
+two_screens
+compared
+one_reason "a changed screen file that no page shows" ui
+grep -qF 'no page shows src/app/(list)/row.tsx' "$CASE/work/look.tsv" || fail "the question does not name the file: $(cat "$CASE/work/look.tsv")"
+[ "$(tail -1 "$FLOW_HOME/same-view.tsv" | cut -f5)" = missing ] || fail "a screen file with no page is a case with the result equal"
+
+two_screens
+compared "" "" "src/app/page.tsx;src/app/(list)/row.tsx"
+no_ui "one page shows both screen files"
+
+logic_case 0
+compared "" "" -
+one_reason "a page that names no screen file" ui
+
+logic_case 0
+compared "" "" src/app/page.tsx.old
+one_reason "a page that names another file" ui
+
+left_out() {
+  awk -F'\t' -v OFS='\t' 'NR > 1 { $10 = 12; $11 = 1 } 1' "$CASE/work/same-view.tsv" > "$CASE/tmp"
+  mv "$CASE/tmp" "$CASE/work/same-view.tsv"
+}
+
+logic_case 1
+compared
+left_out
+one_reason "equal pages with parts that move" ui
+grep -q '24 pixels and 2 HTML parts that move on the old page are left out' "$CASE/work/look.tsv" || fail "the question does not say what was left out: $(cat "$CASE/work/look.tsv")"
+grep -q 'equal to the pixel' "$CASE/work/look.tsv" && fail "the question says equal to the pixel, and pixels were left out"
+
+logic_case 0
+compared
+left_out
+no_ui "parts that move do not count"
+grep -q '24 pixels and 2 HTML parts' "$FLOW_HOME/same-view.tsv" || fail "the list of the cases does not say what was left out"
+
+new_case on
+git checkout -q main
+mkdir -p src/components
+printf '\211PNG\0old' > src/components/logo.png
+git add -A
+git commit -qm old
+git checkout -q -B feat/x
+printf '\211PNG\0new' > src/components/logo.png
+git add -A
+git commit -qm new
+at_new_head
+one_reason "a changed picture in a components folder" ui
+grep -q '^visible	src/components/logo.png	' "$CASE/work/ui-files.tsv" || fail "a binary file is not visible: $(cat "$CASE/work/ui-files.tsv")"
 
 screen_case src/app/page.tsx '<b>Old</b>' '<b>New</b>'
 echo 0 > "$CASE/first"

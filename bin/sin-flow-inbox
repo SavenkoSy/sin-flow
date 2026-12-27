@@ -45,6 +45,11 @@ glue() { [ -z "$1" ] || [ "$1" = - ] && printf '%s' "$2" || printf '%s<br>%s' "$
 append() { put "$1" "$2" "$(glue "$(get "$1" "$2")" "$3")"; }
 ids() { [ ! -f "$owner" ] || grep -oE '^\| O-[0-9]+ \|' "$owner" | tr -d '| '; }
 need() { ids | grep -qx -- "$1" || die 1 "no row $1 in $owner"; }
+target() {
+  local row="$1" state
+  while state=$(get "$row" $status); [[ "$state" == "joined O-"* ]]; do row=${state#joined }; done
+  printf '%s\n' "$row"
+}
 returns() { grep -oE 'returned [0-9]+' <<<"$1" | tr -dc '0-9'; }
 suffix() { local n; n=$(returns "$1"); [ -z "$n" ] || printf ', returned %s' "$n"; }
 
@@ -145,7 +150,9 @@ case "${1:-}" in
     [ -f "$owner" ] || printf '# The words of the user about the flow\n\nOne row for each pain. `sin-flow-inbox` writes this file. Times are UTC.\n\n| # | pain | kind | date | stage | words | context | done | status |\n|---|---|---|---|---|---|---|---|---|\n' > "$owner"
     row=$(for i in $(ids); do [ "$(get "$i" $pain)" != "$tag" ] || { echo "$i"; break; }; done)
     new=""
-    if [ -z "$row" ]; then
+    if [ -n "$row" ]; then
+      row=$(target "$row")
+    else
       new=1
       row="O-$(( $(ids | tr -dc '0-9\n' | sort -n | tail -1) + 1 ))"
       last=$(awk '/^\| O-[0-9]+ \|/ || /^\|---/ { n = NR } END { print n + 0 }' "$owner")
@@ -164,7 +171,7 @@ case "${1:-}" in
     [ -z "$newest" ] || reopen "$row" "$newest"
     show "$row"
     if [ -n "$new" ] && [ "$(ids | wc -l)" -gt 1 ]; then
-      echo "other pains: $(for i in $(ids); do [ "$i" = "$row" ] || printf '%s %s, ' "$i" "$(get "$i" $pain)"; done | sed 's/, $//')"
+      echo "other pains: $(for i in $(ids); do [ "$i" = "$row" ] || [ "$(target "$i")" != "$i" ] || printf '%s %s, ' "$i" "$(get "$i" $pain)"; done | sed 's/, $//')"
       echo "one of them is this pain: sin-flow-inbox same $row <O-n>"
     fi
     n=$(returns "$(get "$row" $status)")
@@ -180,19 +187,23 @@ case "${1:-}" in
     [ $# -eq 3 ] && [ "$2" != "$3" ] || usage
     lock
     need "$2"; need "$3"
-    newest=$(get "$2" $words | grep -oE '\[[0-9a-f]{8} [0-9-]{10} [0-9:]{8}\]' | cut -c11-29 | sort | tail -1)
+    from=$(target "$2") to=$(target "$3")
+    [ "$from" != "$to" ] || die 1 "$2 and $3 are one row already"
+    newest=$(get "$from" $words | grep -oE '\[[0-9a-f]{8} [0-9-]{10} [0-9:]{8}\]' | cut -c11-29 | sort | tail -1)
     for c in $words $context $done; do
-      v=$(get "$2" "$c")
-      [ "$v" = - ] || append "$3" "$c" "$v"
+      v=$(get "$from" "$c")
+      [ "$v" = - ] || append "$to" "$c" "$v"
+      put "$from" "$c" -
     done
-    grep -v "^| $2 |" "$owner" > "$owner.tmp" && mv "$owner.tmp" "$owner"
-    [ -z "$newest" ] || reopen "$3" "$newest"
-    show "$3"
+    put "$from" $status "joined $to"
+    [ -z "$newest" ] || reopen "$to" "$newest"
+    show "$to"
     ;;
   tried)
     [ $# -eq 3 ] && [ -n "$3" ] || usage
     lock
     need "$2"
+    set -- "$1" "$(target "$2")" "$3"
     append "$2" $done "tried $(date -u '+%F %T'): $(cell "$3")"
     put "$2" $status "tried $(date -u +%F)$(suffix "$(get "$2" $status)")"
     echo "$2 $(get "$2" $status)"
@@ -202,6 +213,7 @@ case "${1:-}" in
     said "${CLAUDE_CODE_SESSION_ID:-}" ""
     lock
     need "$2"
+    set -- "$1" "$(target "$2")"
     message=$(tail -1 <<<"$found")
     append "$2" $done "declined $(date -u '+%F %T'): $(entry "$message")"
     put "$2" $status "closed $(date -u +%F), declined$(suffix "$(get "$2" $status)")"

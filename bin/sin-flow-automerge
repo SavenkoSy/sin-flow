@@ -107,31 +107,45 @@ first_cases() {
   [[ $n =~ ^[0-9]+$ ]] && echo "$n"
 }
 
+unseen_screens() {
+  awk -F'\t' '
+    FILENAME == ARGV[1] { n = split($9, file, ";"); for (i = 1; i <= n; i++) seen[file[i]] = 1; next }
+    $1 == "logic" && !($2 in seen) { print $2 }' "$work/same-view.tsv" "$work/ui-files.tsv" | paste -sd, - | sed 's/,/, /g'
+}
+
 view_result() {
-  local result pair why from to rest rows=0
+  local result pair why from to shows pixels html rest unseen rows=0 all_pixels=0 all_html=0
   [ -f "$work/same-view.tsv" ] || { echo "missing	-	no compare of the old and the new page"; return; }
-  while IFS=$'\t' read -r result pair rest rest rest why from to; do
+  while IFS=$'\t' read -r result pair rest rest rest why from to shows pixels html; do
     rows=$((rows + 1))
     [ "$result" = equal ] || { printf '%s\t%s\t%s\n' "$result" "$pair" "$why"; return; }
     if [ "$(tree_of "$from")" != "$(tree_of "$fork")" ] || [ "$(tree_of "$to")" != "$head_tree" ]; then
       printf 'stale\t%s\tthe pictures are not of this commit and its base\n' "$pair"
       return
     fi
+    all_pixels=$((all_pixels + ${pixels:-0}))
+    all_html=$((all_html + ${html:-0}))
   done < <(tail -n +2 "$work/same-view.tsv")
-  if [ "$rows" -gt 0 ]; then echo "equal	-	$rows pairs"; else echo "missing	-	no pair of pictures"; fi
+  [ "$rows" -gt 0 ] || { echo "missing	-	no pair of pictures"; return; }
+  unseen=$(unseen_screens)
+  [ -z "$unseen" ] || { printf 'missing\t-\tno page shows %s\n' "$unseen"; return; }
+  why="equal to the pixel"
+  [ $((all_pixels + all_html)) -eq 0 ] || why="equal, and $all_pixels pixels and $all_html HTML parts that move on the old page are left out"
+  printf 'equal\t-\t%s pairs %s\n' "$rows" "$why"
 }
 
 proved_same() {
   local first result pair why place row
   first=$(first_cases) || return 1
   IFS=$'\t' read -r result pair why < <(view_result)
-  note="$pair: $why"
+  note=$why
+  [ "$pair" = - ] || note="$pair: $why"
   row="$key	${url%%[?#]*}	$head	$result	$pair	$why"
   [ -f "$CASES" ] || printf 'date\tkey\tpr\thead\tresult\tpair\twhy\n' >"$CASES"
   cut -f2- "$CASES" | grep -qxF -- "$row" || printf '%s\t%s\n' "$(date +%F)" "$row" >>"$CASES"
   [ "$result" = equal ] || return 1
   place=$(awk -F'\t' -v pr="${url%%[?#]*}" 'NR > 1 && $5 == "equal" && !($3 in seen) { seen[$3] = 1; n++; if ($3 == pr) { print n; exit } }' "$CASES")
-  note="nothing: the old and the new page are equal to the pixel. Case $place of the first $first that you see"
+  note="nothing: $why. Case $place of the first $first that you see"
   [ "$place" -gt "$first" ]
 }
 

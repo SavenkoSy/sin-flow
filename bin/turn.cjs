@@ -23,11 +23,12 @@ function testsIn(top) {
   let read = 0;
   while (folders.length) {
     const folder = folders.pop();
-    for (const name of fs.readdirSync(folder)) {
+    for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+      const name = entry.name;
       if (++read > 3000) return Infinity;
       if (name === 'node_modules' || name[0] === '.') continue;
       if (/[._-](test|spec)\.[cm]?[jt]sx?$/.test(name)) found++;
-      else if (!/\.\w+$/.test(name) && fs.statSync(folder + '/' + name).isDirectory()) folders.push(folder + '/' + name);
+      else if (entry.isDirectory()) folders.push(folder + '/' + name);
       if (found > MANY) return Infinity;
     }
   }
@@ -42,12 +43,17 @@ function sizeOf(filter) {
   return 1;
 }
 
+function sizeOfPattern(pattern) {
+  return /\.(test|spec)\b/.test(pattern) || require('fs').existsSync(pattern) ? sizeOf(pattern) : Infinity;
+}
+
 function manyTests(args) {
   let named = false;
   let count = 0;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (/^--testPathPatterns?=/.test(arg)) { named = true; count++; }
+    if (/^--testPathPatterns?$/.test(arg)) { named = true; count += sizeOfPattern(args[++i] || ''); }
+    else if (/^--testPathPatterns?=/.test(arg)) { named = true; count += sizeOfPattern(arg.slice(arg.indexOf('=') + 1)); }
     else if (arg[0] === '-') { if (VALUED.indexOf(arg) >= 0) i++; }
     else { named = true; count += sizeOf(arg); }
   }
@@ -64,7 +70,7 @@ function heavyKind() {
   if (!script) return '';
   const tool = script.slice(Math.max(script.lastIndexOf('/'), script.lastIndexOf('\\')) + 1).replace(/\.[cm]?js$/, '');
   if (!Object.prototype.hasOwnProperty.call(TOOLS, tool)) return '';
-  if (tool === 'cli' && !/[\\/]playwright[^\\/]*[\\/](test[\\/])?cli\.js$/.test(script)) return '';
+  if (tool === 'cli' && !/[\\/]@?playwright[^\\/]*[\\/](test[\\/])?cli\.js$/.test(script)) return '';
 
   const args = process.argv.slice(2);
   if (args.some((arg) => LIGHT.indexOf(arg.toLowerCase()) >= 0 && !(tool === 'jest' && arg === '-w'))) return '';

@@ -105,13 +105,29 @@ if [ "$(setting FLOW_CLOUD_GH_SHIM)" != off ] && [ -n "$plugin_dir" ] && [ -w "$
   fi
 fi
 
+checksum() { cksum < "$1"; }
+fits() {
+  local python="$1/.venv/bin/python" sum="$1/.venv/requirements.sum"
+  [ -x "$python" ] || return 1
+  if [ -f "$sum" ]; then [ "$(cat "$sum")" = "$(checksum "$2")" ]; return; fi
+  "$python" -c '
+import re, sys
+from importlib.metadata import version
+for line in open(sys.argv[1]):
+    found = re.match(r"([A-Za-z0-9._-]+)(?:==([^ ;]+))?", line.strip())
+    if found and version(found[1]) != (found[2] or version(found[1])):
+        sys.exit(1)
+' "$2" >/dev/null 2>&1 && checksum "$2" > "$sum"
+}
+
 venvs=""
 while IFS= read -r req; do
   dir=$(dirname "$req")
-  if [ -x "$dir/.venv/bin/python" ]; then
+  if fits "$dir" "$req"; then
     venvs="$venvs $(basename "$dir"):kept"
-  elif python3 -m venv "$dir/.venv" >/dev/null 2>&1 && "$dir/.venv/bin/pip" install -q -r "$req" >/dev/null 2>&1; then
+  elif python3 -m venv --clear "$dir/.venv" >/dev/null 2>&1 && "$dir/.venv/bin/pip" install -q -r "$req" >/dev/null 2>&1; then
     venvs="$venvs $(basename "$dir"):ok"
+    checksum "$req" > "$dir/.venv/requirements.sum"
   else
     venvs="$venvs $(basename "$dir"):failed"
   fi
@@ -180,6 +196,7 @@ if [ -n "$notes_branch" ]; then
   git -C "$notes" commit -q -m "cloud bootstrap $key $id" >/dev/null 2>&1
   git -C "$notes" push -q origin "HEAD:refs/heads/$notes_branch-boot" >/dev/null 2>&1 || say "notes: the boot mark was not pushed"
   if git -C "$notes" ls-remote --exit-code origin "refs/heads/$notes_branch-off" >/dev/null 2>&1; then
+    git -C "$notes" push -q origin --delete "refs/heads/$notes_branch-boot" >/dev/null 2>&1
     say "STOP. This task went back to the local machine. Change nothing, push nothing and end the session now."
     exit 4
   fi

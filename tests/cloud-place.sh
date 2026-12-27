@@ -17,7 +17,7 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER
 export HOME="$scratch/home" SIN_FLOW_CLOUD_NO_WATCH=1 SIN_FLOW_CLOUD_LOCK_TRIES=2
 export CLAUDE_CONFIG_DIR="$HOME/.claude" FLOW_HOME="$HOME/.claude/sin-flow" SEEN="$scratch/seen"
 second="$HOME/.claude-second"
-third="$HOME/.claude-third"
+third="$HOME/.claude-spare"
 mkdir -p "$scratch/stub" "$scratch/old" "$SEEN" "$second" "$third" "$HOME/.claude/rules" "$FLOW_HOME/profiles/demo" "$FLOW_HOME/profiles/family" "$FLOW_HOME/work/demo/12-3"
 
 plug="$scratch/plugin"
@@ -30,7 +30,7 @@ cat > "$scratch/stub/sin-flow-account" <<'STUB'
 echo "$*" >> "$SEEN/account"
 case "$1" in
   pick) printf '%s\tthe week has the most room\n' "$HOME/.claude-second" ;;
-  list) printf 'main\t%s\t10\t1\t70\t1\t0\t1\nsecond\t%s\t95\t1\t5\t1\t0\t1\nthird\t%s\t20\t1\t40\t1\t0\t1\n' "$HOME/.claude" "$HOME/.claude-second" "$HOME/.claude-third" ;;
+  list) printf 'main\t%s\t10\t1\t70\t1\t0\t1\nsecond\t%s\t95\t1\t5\t1\t0\t1\nthird\t%s\t20\t1\t40\t1\t0\t1\n' "$HOME/.claude" "$HOME/.claude-second" "$HOME/.claude-spare" ;;
 esac
 STUB
 cat > "$scratch/stub/claude" <<'STUB'
@@ -130,7 +130,7 @@ eq "start: the default account is a dash in the table" - "$(last 7)"
 start env FLOW_CONFIG_DIR= CLAUDE_CONFIG_DIR="$HOME/.claude/" >/dev/null
 has "start: an empty FLOW_CONFIG_DIR is the default account" "$(grep '^config=' "$SEEN/claude" | tail -1)" "config=unset"
 settle
-options "{\"handoff\":\"cloud\",\"cloud_accounts\":\"~/.claude ~/.claude-third\"}"
+options "{\"handoff\":\"cloud\",\"cloud_accounts\":\"~/.claude ~/.claude-spare\"}"
 out=$(start env)
 has "start: an account with no cloud environment gives way to the one with the most room" "$out" "account: $third (.claude-second is not in cloud_accounts)"
 has "start: that account runs" "$(grep '^config=' "$SEEN/claude" | tail -1)" "config=$third"

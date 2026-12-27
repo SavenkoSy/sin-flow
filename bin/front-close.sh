@@ -38,6 +38,27 @@ branch_prs() {
   (cd "$1" && shift && "$bin/sin-flow-gh" pr "$@" --json url,state,headRefOid,headRefName 2>"$errf" </dev/null)
 }
 
+local_file() {
+  local key list one record hash
+  record="$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null)/local-files"
+  key=$("$prof" key "$1" 2>/dev/null) || return 0
+  list=$("$prof" "$key" get repo.local_files 2>/dev/null) || return 0
+  [ -n "$list" ] || return 0
+  list=$(jq -r '.[]' <<<"$list" 2>/dev/null) || { echo "repo.local_files is no list"; return 0; }
+  while IFS= read -r one; do
+    [ -n "$one" ] && [ -e "$1/$one" ] || continue
+    ! diff -rq "$1/$one" "$2/$one" >/dev/null 2>&1 || continue
+    if [ -f "$record" ]; then
+      hash=$(git hash-object --no-filters "$1/$one" 2>/dev/null) || hash=none
+      ! grep -qxF -- "$hash"$'\t'"$one" "$record" || continue
+    elif [ -z "$(find "$1/$one" -newer "$1/.git" 2>&1 | head -1)" ]; then
+      continue
+    fi
+    echo "$one"
+    return 0
+  done <<<"$list"
+}
+
 local_note() {
   local main file
   main=$(git -C "$1" worktree list --porcelain 2>"$errf" | awk 'NR == 1 { print substr($0, 10) }')
@@ -68,6 +89,8 @@ workspace_free() {
   [ -z "$dirty" ] || { why="an uncommitted change"; return 1; }
   one=$(local_note "$top")
   [ -z "$one" ] || { why="a local note that the main checkout does not have: $one"; return 1; }
+  one=$(local_file "$top" "$(git -C "$top" worktree list --porcelain 2>"$errf" | awk 'NR == 1 { print substr($0, 10) }')")
+  [ -z "$one" ] || { why="a local file that changed in it: $one"; return 1; }
 
   [ -n "$branch$urls" ] || { why="no branch and no PR in the row"; return 1; }
   if [ -n "$branch" ]; then
@@ -103,12 +126,29 @@ workspace_free() {
     done
   fi
 
-  run_orca terminal list --limit 500 && jq -e '.result.truncated != true and (.result.terminals | type) == "array"' <<<"$raw" >/dev/null 2>&1 \
-    || { why="no full tab list from Orca: $(orca_msg | head -1)"; return 1; }
-  while IFS=$'\t' read -r u c; do
-    [ -z "$dry" ] || ! grep -qxF -- "$u" "$work/closed" || continue
-    [ "$c" != '?' ] && ! within "$c" "$top" || { why="an agent runs in it"; return 1; }
-  done < <(jq -r '.result.terminals[] | select(.agentIdentity != null or (.verdict // "live") != "live") | "\(.handle)\t\(.worktreePath // "?")"' <<<"$raw")
+  read_tabs || { why=$(no_list); return 1; }
+  ! somebody_in "$top" "$branch" shells "$dry"
+}
+
+no_list() {
+  local cause
+  cause=$(orca_field .error.message)
+  echo "no full tab list from Orca${cause:+: ${cause%%$'\n'*}}"
+}
+
+tab_free() {
+  local work rc=0 state name=$2 url=$3
+  work=$(mktemp -d) || { why="mktemp failed"; return 1; }
+  read_tabs || rc=1
+  state=$([ "$rc" = 1 ] || tab_col "$1" 5)
+  rm -rf "$work"
+  [ "$rc" = 0 ] || { why=$(no_list); return 1; }
+  case "$state" in
+    "" | idle | shell) return 0 ;;
+    one-shell) only_watches "$name" "$url" || { why="its background task runs"; return 1; } ;;
+    works) why="its agent works"; return 1 ;;
+    *) why="Orca gives no state for its agent"; return 1 ;;
+  esac
 }
 
 kept() { echo "kept: $unit · $1"; }
@@ -125,13 +165,18 @@ unit_folder() {
 }
 
 drop_workspace() {
-  local front=$1 unit=$2 cwd top out
+  local front=$1 unit=$2 handle=$3 cwd top out rc=0 work
   cwd=$(uget "$front" "$unit" cwd)
   [ "$cwd" != - ] && [ -d "$cwd" ] || return 0
   [ "$(uget "$front" "$unit" place)" = local ] || { kept "a cloud unit"; return 0; }
   [ -n "$errf" ] || errf=$(mktemp) || { kept "mktemp failed"; return 0; }
   top=$(unit_folder "$front" "$unit" "$cwd") || { kept "not a linked git worktree"; return 0; }
-  workspace_free "$top" || { kept "$why"; return 0; }
+  work=$(mktemp -d) || { kept "mktemp failed"; return 0; }
+  printf '%s\n' "$handle" > "$work/closed"
+  : > "$work/shut_names"
+  workspace_free "$top" || rc=1
+  rm -rf "$work"
+  [ "$rc" = 0 ] || { kept "$why"; return 0; }
   if out=$("$bin/sin-flow-worktree" --remove "$top" 2>&1) || [ ! -d "$top" ]; then
     echo "removed: $unit · $top"
   else
@@ -158,7 +203,7 @@ qa_row() {
 
 cmd_close() {
   [ $# -ge 2 ] || usage
-  local front=$1 unit=$2 stop=${3:-} state place dispatch handle
+  local front=$1 unit=$2 stop=${3:-} state place dispatch handle=-
   need_front "$front"
   only_coord "$front"
   need_unit "$front" "$unit"
@@ -168,6 +213,12 @@ cmd_close() {
   if [ "$place" = local ]; then
     dispatch=$(uget "$front" "$unit" dispatch)
     handle=$(uget "$front" "$unit" handle)
+    [ -n "$errf" ] || errf=$(mktemp)
+    case "$stop:$state" in
+      :pr | :merged | :done)
+        [ "$handle" = - ] || tab_free "$handle" "$(uget "$front" "$unit" title)" "$(uget "$front" "$unit" pr)" ||
+          { kept "$why, close it later or with --stop"; exit 3; } ;;
+    esac
     [ "$handle" = - ] || stop_agent "$handle"
     if [ "$dispatch" != - ]; then
       run_orca orchestration worker-release --dispatch "$dispatch" || echo "release: $(orca_msg)" >&2
@@ -179,7 +230,7 @@ cmd_close() {
   uset "$front" "$unit" state closed
   echo "closed: $unit"
   [ "$state" != merged ] || qa_row "$front" "$unit"
-  case "$stop:$state" in :merged | :done) drop_workspace "$front" "$unit" ;; esac
+  case "$stop:$state" in :merged | :done) drop_workspace "$front" "$unit" "$handle" ;; esac
 }
 
 cmd_sweep() {

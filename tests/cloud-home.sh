@@ -96,6 +96,27 @@ jq '.attribution = {commit: "", pr: ""}' "$scratch/settings.keep" > "$conf/setti
 expect "a copy that differs is written with --fresh" "the cloud copy of the rules, the hooks and the options is new" "$(sin-flow-cloud home --key demo --fresh; echo x >> "$conf/rules/a.md"; sin-flow-cloud home --key demo --fresh)"
 expect "attribution that is off for commits is off for the session link" false "$(jq -r .attribution.sessionUrl "$gen/settings.json")"
 [ -z "$(sin-flow-cloud home --key demo --fresh)" ] && [ ! -e "$FLOW_HOME/.autosave.lock" ] && ok || fail "an equal copy prints nothing and leaves no lock"
+before=$(cd "$gen" && find . -type f -exec cksum {} + | sort)
+unchanged() { expect "$1: the good copy stays" "$before" "$(cd "$gen" && find . -type f -exec cksum {} + | sort)"; [ -z "$(find "$FLOW_HOME/cloud" -maxdepth 1 -name '.swap*')" ] && [ ! -e "$FLOW_HOME/.autosave.lock" ] && ok || fail "$1: a rest stays behind"; }
+echo '{"hooks": ' > "$conf/settings.json"
+if sin-flow-cloud home --key demo --fresh >/dev/null 2>&1; then fail "a broken settings.json must fail"; fi
+unchanged "a broken settings.json"
+cp "$scratch/settings.keep" "$conf/settings.json"
+echo "# Rule C" > "$conf/rules/c.md"
+mkdir -p "$scratch/badcp"
+real_cp=$(command -v cp)
+for bad in '*/rules/c.md*' '*/.swap*/new*'; do
+  printf '#!/bin/sh\ncase "$*" in %s) exit 1 ;; esac\nexec %s "$@"\n' "$bad" "$real_cp" > "$scratch/badcp/cp"
+  chmod +x "$scratch/badcp/cp"
+  if PATH="$scratch/badcp:$PATH" sin-flow-cloud home --key demo --fresh >/dev/null 2>&1; then fail "a failed copy of $bad must fail"; fi
+  unchanged "a failed copy of $bad"
+done
+printf '#!/bin/sh\ncase "$1" in */.swap*/new) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v mv)" > "$scratch/badcp/mv"
+chmod +x "$scratch/badcp/mv"
+rm "$scratch/badcp/cp"
+if PATH="$scratch/badcp:$PATH" sin-flow-cloud home --key demo --fresh >/dev/null 2>&1; then fail "a failed move must fail"; fi
+unchanged "a failed move"
+rm "$conf/rules/c.md"
 cp "$scratch/settings.keep" "$conf/settings.json"
 echo "# Rule A: tag each claim" > "$conf/rules/a.md"
 echo "# Rule B" > "$conf/rules/b.md"
@@ -177,5 +198,24 @@ echo spacy > "$vm/dep/requirements.cloud.txt"
 printf '#!/bin/sh\n' > "$vm/dep/.venv/bin/python"
 chmod +x "$vm/dep/.venv/bin/python"
 has "bootstrap: an environment that the setup script made is kept" "$(boot)" "venv: dep:kept"
+cat > "$scratch/realbin/python3" <<'STUB'
+#!/bin/sh
+[ "$1 $2 $3" = "-m venv --clear" ] || exit 1
+echo "$4" >> "$(dirname "$0")/../venv.calls"
+mkdir -p "$4/bin"
+printf '#!/bin/sh\n' > "$4/bin/python"
+cp "$4/bin/python" "$4/bin/pip"
+chmod +x "$4/bin/python" "$4/bin/pip"
+STUB
+chmod +x "$scratch/realbin/python3"
+has "bootstrap: the same requirements keep the environment" "$(boot)" "venv: dep:kept"
+[ ! -f "$scratch/venv.calls" ] && ok || fail "bootstrap: the same requirements made the environment again"
+echo spacy-2 > "$vm/dep/requirements.cloud.txt"
+has "bootstrap: changed requirements make the environment again" "$(boot)" "venv: dep:ok"
+expect "bootstrap: the environment is made one time" "$vm/dep/.venv" "$(cat "$scratch/venv.calls")"
+has "bootstrap: the new environment is kept" "$(boot)" "venv: dep:kept"
+rm "$vm/dep/.venv/requirements.sum"
+printf '#!/bin/sh\nexit 1\n' > "$vm/dep/.venv/bin/python"
+has "bootstrap: an environment of the setup script that does not fit is made again" "$(boot)" "venv: dep:ok"
 
 echo "cloud-home: $cases cases ok"

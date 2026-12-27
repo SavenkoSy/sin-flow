@@ -7,6 +7,7 @@ plugin="$(dirname "$bin")"
 prof="$bin/sin-flow-profile"
 table="$FLOW_HOME/cloud-sessions.tsv"
 columns='ts\tkey\tid\tstage\tsession\turl\taccount\troute\tbranch\tnotes_branch\tcwd\tprompt\tstate'
+live_re='^(open|queued|starting|unknown)$'
 session_re='(session|cse)_[A-Za-z0-9_-]+'
 mac_only='(^|[;&|(`[:space:]])(osascript|caffeinate|pbcopy|pbpaste|memory_pressure|afplay|launchctl|pmset)[[:space:]]|(^|[;&|(`[:space:]])open -[A-Za-z]|^[[:space:]]*say[[:space:]]'
 email_re='[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}'
@@ -23,6 +24,7 @@ usage: sin-flow-cloud home [--from DIR] [--out DIR] [--key KEY] [--check]
        sin-flow-cloud list
        sin-flow-cloud tab <session id> [--cwd DIR] [--account DIR] [--branch BRANCH]
        sin-flow-cloud steer <session id> <text>
+       sin-flow-cloud drop <key> <id>            (call a cloud session off, so that the task can start again)
        sin-flow-cloud stop [hook|done]           (in a cloud session)
        sin-flow-cloud check [DIR]
 EOF
@@ -129,21 +131,59 @@ epoch_of() {
 rows() { [ ! -f "$table" ] || awk -F'\t' -v OFS='\t' -v s="$1" 'NR > 1 && $13 ~ s { for (i = 1; i <= NF; i++) if ($i == "") $i = "-"; print }' "$table"; }
 
 set_row() {
-  local ts=$1 col=$2 value=$3 tmp
-  take_lock "$table.lock" || fail 3 "the session table is busy: $table.lock"
-  tmp=$(mktemp)
-  awk -F'\t' -v OFS='\t' -v ts="$ts" -v c="$col" -v v="$value" 'NR > 1 && $1 == ts { $c = v } { print }' "$table" > "$tmp" && mv "$tmp" "$table"
+  local ts=$1 id=$2 tmp done=0
+  shift 2
+  take_lock "$table.lock" || { echo "sin-flow-cloud: the session table is busy: $table.lock" >&2; return 1; }
+  tmp=$(mktemp) && printf '%s\t%s\n' "$@" | awk -F'\t' -v OFS='\t' -v ts="$ts" -v id="$id" '
+    NR == FNR { cell[$1] = $2; next }
+    FNR > 1 && $1 == ts && $3 == id { for (c in cell) $c = cell[c] }
+    { print }' - "$table" > "$tmp" && mv "$tmp" "$table" || done=1
   rmdir "$table.lock" 2>/dev/null || true
+  return "$done"
 }
+
+live_row() { [ ! -f "$table" ] || awk -F'\t' -v OFS='\t' -v k="$1" -v i="$2" -v s="$live_re" 'NR > 1 && $2 == k && $3 == i && $13 ~ s { r = $13 OFS $1 OFS $5 OFS $6 } END { if (r != "") print r }' "$table"; }
 
 add_row() {
   mkdir -p "$FLOW_HOME"
-  take_lock "$table.lock" || fail 3 "the session table is busy: $table.lock"
+  take_lock "$table.lock" || { echo "sin-flow-cloud: the session table is busy: $table.lock" >&2; return 3; }
   [ -f "$table" ] || printf "$columns\n" > "$table"
-  local IFS=$'\t' cell row=""
+  if [ -n "$(live_row "$2" "$3")" ]; then rmdir "$table.lock" 2>/dev/null || true; return 4; fi
+  local IFS=$'\t' cell row="" done=0
   for cell in "$@"; do row+="${row:+$IFS}${cell:--}"; done
-  printf '%s\n' "$row" >> "$table"
+  printf '%s\n' "$row" >> "$table" || done=3
   rmdir "$table.lock" 2>/dev/null || true
+  return "$done"
+}
+
+already() {
+  local state ts sid url
+  IFS=$'\t' read -r state ts sid url < <(live_row "$1" "$2") || return 1
+  case "$state" in
+    open) echo "already: a cloud session works on $1 $2 since $ts: $url" ;;
+    queued) echo "already: $1 $2 waits in the queue since $ts and starts by itself" ;;
+    *) echo "already: a cloud start of $1 $2 was sent at $ts, and its answer is not known. The watcher looks for its sign of life and decides where the task runs" ;;
+  esac
+  echo "Nothing to do here. To call it off: sin-flow-cloud drop $1 $2"
+}
+
+on_remote() {
+  local rc=0
+  git -C "$FLOW_HOME" ls-remote --exit-code origin "refs/heads/$1" "refs/heads/$1-boot" >/dev/null 2>&1 || rc=$?
+  return "$rc"
+}
+
+push_off() { git -C "$FLOW_HOME" push -q origin "+HEAD:refs/heads/$1-off" >/dev/null 2>&1; }
+
+call_off() {
+  local rc=0
+  push_off "$1" || return 2
+  on_remote "$1" || rc=$?
+  case "$rc" in
+    2) return 0 ;;
+    0) git -C "$FLOW_HOME" push -q origin --delete "refs/heads/$1-off" >/dev/null 2>&1 || true; return 1 ;;
+    *) return 2 ;;
+  esac
 }
 
 run_tty() {
@@ -193,7 +233,7 @@ sys.exit(code)
 }
 
 launch() {
-  local route=$1 key=$2 cwd=$3 account=$4 name=$5 prompt=$6 model=${7:-} envf out rc=0 body
+  local route=$1 key=$2 cwd=$3 account=$4 name=$5 prompt=$6 model=${7:-} envf out rc=0 body limit=${SIN_FLOW_CLOUD_START_TIMEOUT:-120}
   session="" url=""
   case "$route" in
     trigger)
@@ -205,20 +245,29 @@ launch() {
         . "$envf"
         set +a
         [ -n "${FLOW_FIRE_URL:-}" ] && [ -n "${FLOW_FIRE_TOKEN:-}" ] || { echo '{"error":{"message":"FLOW_FIRE_URL or FLOW_FIRE_TOKEN is not set in the trigger file"}}'; exit 3; }
-        printf 'header = "Authorization: Bearer %s"\n' "$FLOW_FIRE_TOKEN" | curl -sS -X POST "$FLOW_FIRE_URL" -K - \
+        printf 'header = "Authorization: Bearer %s"\n' "$FLOW_FIRE_TOKEN" | curl -sS --connect-timeout 20 --max-time "$limit" -X POST "$FLOW_FIRE_URL" -K - \
           -H "anthropic-beta: experimental-cc-routine-2026-04-01" -H "anthropic-version: 2023-06-01" \
           -H "Content-Type: application/json" -d "$body" 2>&1
       ) || rc=$?
       session=$(jq -r '.claude_code_session_id // empty' <<<"$out" 2>/dev/null || true)
       url=$(jq -r '.claude_code_session_url // empty' <<<"$out" 2>/dev/null || true)
-      if [ "$rc" -ne 0 ] || [ -z "$session" ]; then
+      if [ -z "$session" ]; then
+        case "$rc" in
+          0) jq -e 'type == "object" and .error != null' <<<"$out" >/dev/null 2>&1 || rc=7 ;;
+          3 | 5 | 6 | 7 | 35 | 60) rc=5 ;;
+          *) rc=7 ;;
+        esac
+        if [ "$rc" -eq 7 ]; then
+          echo "sin-flow-cloud: the trigger gave no answer that names a session: $(tail -1 <<<"$out" | cut -c1-200)" >&2
+          return 7
+        fi
         echo "sin-flow-cloud: the trigger did not start a session: $(jq -r '.error.message // .message // "no session id in the answer"' <<<"$out" 2>/dev/null || echo "curl exit $rc")" >&2
         return 5
       fi
       ;;
     cli)
       claude_bin || { echo "sin-flow-cloud: no claude on PATH has the flag --cloud. Run: claude update" >&2; return 5; }
-      local cli=(env -u CLAUDE_CONFIG_DIR) limit=${SIN_FLOW_CLOUD_START_TIMEOUT:-120}
+      local cli=(env -u CLAUDE_CONFIG_DIR)
       [ -z "$account" ] || cli=(env CLAUDE_CONFIG_DIR="$account")
       cli+=("$claude_path" -n "$name" --permission-mode auto)
       [ "$(pref cloud_model)" != flag ] || [ -z "$model" ] || cli+=(--model "$model")
@@ -231,11 +280,11 @@ launch() {
         echo "sin-flow-cloud: the repository is too large to upload and GitHub is not connected to this account. Connect it at https://claude.ai/connect-github, then hand off again" >&2
         return 5
       fi
-      if [ "$rc" -eq 124 ] && [ -z "$session" ]; then
+      if [ -z "$session" ] && [ "$rc" -ge 124 ]; then
         echo "sin-flow-cloud: claude --cloud did not finish in $limit s. Probable causes: GitHub is not connected for the organization of this repository (connect it at https://claude.ai/code and install the Claude GitHub App on it), or the dialog \"Trust this folder?\" (start claude one time in $cwd and accept it). Then hand off again" >&2
-        return 5
+        return 7
       fi
-      if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ]; then
+      if [ -z "$session" ] && [ "$rc" -ne 0 ]; then
         echo "sin-flow-cloud: claude --cloud exited $rc: $(printf '%s' "$out" | tail -3 | tr '\n' ' ')" >&2
         return 5
       fi
@@ -269,9 +318,53 @@ open_tab() {
   fi
 }
 
+watcher_alive() {
+  local pid
+  pid=$(cat "$FLOW_HOME/cloud-watch.lock/pid" 2>/dev/null || true)
+  if [ -z "$pid" ]; then [ -n "$(find "$FLOW_HOME/cloud-watch.lock" -maxdepth 0 -mmin -1 2>/dev/null)" ]; return; fi
+  case "$(ps -p "$pid" -o command= 2>/dev/null || true)" in *sin-flow-cloud*watch*) return 0 ;; esac
+  return 1
+}
+
 ensure_watch() {
-  [ -z "${SIN_FLOW_CLOUD_NO_WATCH:-}" ] || return 0
-  (cd "$HOME" && "$bin/sin-flow-cloud" watch </dev/null >>"$FLOW_HOME/cloud-watch.log" 2>&1 &)
+  [ -z "${SIN_FLOW_CLOUD_NO_WATCH:-}" ] && [ -n "$(rows "$live_re")" ] && ! watcher_alive || return 0
+  local own=()
+  ! command -v perl >/dev/null 2>&1 || own=(perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' --)
+  (cd "$HOME" && exec ${own[@]+"${own[@]}"} "$bin/sin-flow-cloud" watch) </dev/null >>"$FLOW_HOME/cloud-watch.log" 2>&1 &
+}
+
+tell_user() {
+  local key=$1 id=$2 cwd=$3 text=$4 terminal
+  [ -z "$("$bin/sin-flow-front" whois "$key" "$id" 2>/dev/null || true)" ] || return 0
+  terminal=$(tab_terminal)
+  [ "$(pref cloud_tab)" != off ] && [ -n "$terminal" ] && [ -x "$bin/handoff/$terminal.sh" ] || return 0
+  FLOW_PROMPT="printf '%s\\n' $(printf %q "$text")" FLOW_CWD=$cwd FLOW_NAME="blocked-$id" "$bin/handoff/$terminal.sh" >/dev/null 2>&1 || true
+}
+
+give_up() {
+  local ts=$1 key=$2 id=$3 cwd=$4 url=$5 why=$6 work="$FLOW_HOME/work/$2/$3" line
+  set_row "$ts" "$id" 13 blocked || return 0
+  line="blocked: it runs neither here nor surely in the cloud: $why. Look at ${url#-}"
+  [ "${url:--}" != - ] || line="blocked: it runs neither here nor surely in the cloud: $why. Look at https://claude.ai/code"
+  line="$line, then start it again"
+  mkdir -p "$work/cloud"
+  : > "$work/cloud/undecided-$ts"
+  echo "Plan $id: $line" >> "$work/progress.md"
+  echo "BLOCKED $key $id: $line"
+  tell_user "$key" "$id" "$cwd" "$key $id $line"
+}
+
+settle_undecided() {
+  local key=$1 id=$2 ts notes_branch rc=0 work="$FLOW_HOME/work/$1/$2"
+  [ -f "$table" ] || return 0
+  IFS=$'\t' read -r ts notes_branch < <(awk -F'\t' -v OFS='\t' -v k="$key" -v i="$id" 'NR > 1 && $2 == k && $3 == i { r = $1 OFS $10 } END { if (r != "") print r }' "$table") || return 0
+  [ -f "$work/cloud/undecided-$ts" ] || return 0
+  call_off "$notes_branch" || rc=$?
+  case "$rc" in
+    0) rm -f "$work/cloud/undecided-$ts" ;;
+    1) set_row "$ts" "$id" 13 open || exit 2; rm -f "$work/cloud/undecided-$ts" ;;
+    *) fail 2 "the earlier cloud start of $key $id is not called off, because the notes repository refuses the mark. Look at https://claude.ai/code. When no session runs there, remove $work/cloud/undecided-$ts and start again" ;;
+  esac
 }
 
 skill_line() {
@@ -310,8 +403,8 @@ refresh_home() {
   local key=$1 from="$HOME/.claude" out rc=0
   [ -f "$FLOW_HOME/cloud/home/cloud.env" ] || return 0
   [ -f "$from/settings.json" ] || from=${CLAUDE_CONFIG_DIR:-$from}
-  out=$( (cmd_home --from "$from" --key "$key" --fresh) 2>&1) || rc=$?
-  [ "$rc" -eq 0 ] || out="the cloud copy of the rules is the old one: $(tail -1 <<<"$out")"
+  out=$("$bin/sin-flow-cloud" home --from "$from" --key "$key" --fresh 2>&1) || rc=$?
+  [ "$rc" -eq 0 ] || out="the cloud copy of the rules is the old one, because the refresh failed: $(tail -1 <<<"$out")"
   [ -z "$out" ] || printf '%s\n' "$out"
 }
 
@@ -377,6 +470,18 @@ come_back() {
   echo "RETURNED $key $id: $why. $([ -n "$hit" ] && echo "The coordinator opens it on this machine." || echo "It runs on this machine now.")"
 }
 
+finish_launch() {
+  local ts=$1 id=$2 notes_branch=$3 rc=$4 off=0
+  if [ "$rc" -ne 0 ] && [ "$rc" -ne 5 ] && [ "$rc" -ne 7 ]; then set_row "$ts" "$id" 13 failed || return 7; return "$rc"; fi
+  if [ "$rc" -ne 0 ]; then
+    call_off "$notes_branch" || off=$?
+    if [ "$off" -eq 1 ]; then session=unknown url=""
+    elif [ "$rc" -eq 7 ] && [ "$off" -eq 2 ]; then set_row "$ts" "$id" 13 unknown || true; return 7
+    else set_row "$ts" "$id" 13 failed || return 7; return 5; fi
+  fi
+  set_row "$ts" "$id" 5 "$session" 6 "${url:--}" 13 open || echo "sin-flow-cloud: the session started, and its row is not complete. The watcher completes it" >&2
+}
+
 start_or_come_back() {
   local key=$1 id=$2 cwd=$3 dir rc=0 why unit
   dir=$(mktemp -d)
@@ -418,6 +523,8 @@ cmd_start() {
   prompt="cloud/prompts/$key-$id-${stage#sin-flow:}${stage:+-}$ts.txt"
   [ -n "$stage" ] && task="/$stage $target$extra"
   [ -n "$task" ] || fail 2 "no stage and no prompt"
+  [ -n "$probe" ] || settle_undecided "$key" "$id"
+  if [ -z "$probe" ] && already "$key" "$id"; then ensure_watch; exit 0; fi
   if [ -z "$probe" ] && [ -z "${FLOW_CLOUD_CHILD:-}" ] && [ "$(number_pref cloud_return_minutes)" -gt 0 ]; then
     start_or_come_back "$key" "$id" "$cwd"
     return
@@ -466,24 +573,59 @@ cmd_start() {
 
   max=$(pref cloud_max_live)
   max=${max%%.*}
-  live=$(rows '^open$' | awk -F'\t' -v a="${account:--}" '$7 == a' | wc -l | tr -d ' ')
+  live=$(rows '^(open|starting|unknown)$' | awk -F'\t' -v a="${account:--}" '$7 == a' | wc -l | tr -d ' ')
   if [ "${max:-0}" -gt 0 ] 2>/dev/null && [ "$live" -ge "$max" ]; then
-    add_row "$ts" "$key" "$id" "${stage#sin-flow:}" - - "${account:--}" "$route" "$branch" "$notes_branch" "$cwd" "$prompt" queued
+    claim queued
     echo "queued: $live cloud sessions are live, the cap is $max. \"$tab\" starts when one ends. Nothing to do here."
     ensure_watch
     exit 0
   fi
+  now > "$work/cloud/sent-$ts"
+  claim starting
+  ensure_watch
   launch "$route" "$key" "$cwd" "$account" "$tab" "$prompt" "${FLOW_MODEL:-}" || rc=$?
-  if [ "$rc" -ne 0 ]; then
-    [ -z "${FLOW_CLOUD_CHILD:-}" ] || add_row "$ts" "$key" "$id" "${stage#sin-flow:}" - - "${account:--}" "$route" "$branch" "$notes_branch" "$cwd" "$prompt" failed
-    exit "$rc"
+  tmp=$rc
+  rc=0
+  finish_launch "$ts" "$id" "$notes_branch" "$tmp" || rc=$?
+  if [ "$rc" -eq 7 ]; then
+    echo "unknown: the cloud gave no answer for \"$tab\" ($key $id). The watcher looks for its sign of life and decides where it runs. Do not start it again."
+    ensure_watch
+    exit 0
   fi
+  [ "$rc" -eq 0 ] || exit "$rc"
   now > "$work/cloud/started-$ts"
-  add_row "$ts" "$key" "$id" "${stage#sin-flow:}" "$session" "${url:--}" "${account:--}" "$route" "$branch" "$notes_branch" "$cwd" "$prompt" open
   echo "started: cloud session $session ${url:-} for \"$tab\" ($key $id). The local watcher reads its result."
   echo "account: ${account:-$HOME/.claude}${account_why:+ ($account_why)}"
   open_tab "$session" "$cwd" "$account" "$tab"
   ensure_watch
+}
+
+claim() {
+  local rc=0
+  add_row "$ts" "$key" "$id" "${stage#sin-flow:}" - - "${account:--}" "$route" "$branch" "$notes_branch" "$cwd" "$prompt" "$1" || rc=$?
+  case "$rc" in
+    0) ;;
+    4) already "$key" "$id" || true; ensure_watch; exit 0 ;;
+    *) exit 3 ;;
+  esac
+}
+
+tell_off() {
+  case "$1" in - | unknown) return 0 ;; esac
+  (cmd_steer "$1" "This task was called off here. Change nothing, push nothing and end now." </dev/null >/dev/null 2>&1) || true
+}
+
+cmd_drop() {
+  [ $# -eq 2 ] || usage
+  local key=$1 id=$2 state ts sid url notes_branch
+  IFS=$'\t' read -r state ts sid url < <(live_row "$key" "$id") || fail 1 "no live cloud session for $key $id"
+  notes_branch=$(awk -F'\t' -v t="$ts" -v i="$id" 'NR > 1 && $1 == t && $3 == i { print $10 }' "$table")
+  if [ "$state" != queued ]; then
+    push_off "$notes_branch" || fail 3 "the off mark was not pushed. Nothing is changed"
+    tell_off "$sid"
+  fi
+  set_row "$ts" "$id" 13 closed || exit 3
+  echo "dropped: $key $id ${url#-}"
 }
 
 cmd_task() {
@@ -599,8 +741,8 @@ after_ship() {
   fi
   "$bin/sin-flow-worktree" --board "$cwd" >/dev/null 2>&1 || true
   if hit=$(attribution_hit "$slug" "$pr"); then
+    set_row "$ts" "$id" 13 review || return 0
     echo "SHIPPED $key $id: $url · ATTRIBUTION \"$hit\" in a commit or in the PR body. No merge decision. The user looks"
-    set_row "$ts" 13 review
     return 0
   fi
   pending=$(cd "$cwd" && gh pr checks "$url" --json bucket -q 'map(select(.bucket == "pending")) | length' 2>/dev/null || echo 0)
@@ -608,16 +750,15 @@ after_ship() {
   main=$(git -C "$cwd" worktree list --porcelain 2>/dev/null | awk 'NR == 1 {print substr($0, 10)}')
   line=$(cd "$cwd" && "$bin/sin-flow-automerge" "$url" "$work" 2>&1) || rc=$?
   printf '%s\n' "$line" | grep '^AUTOMERGE' >> "$work/progress.md" || true
+  set_row "$ts" "$id" 13 review || return 0
   if [ "$rc" -ne 0 ]; then
     echo "SHIPPED $key $id: $url · $(printf '%s' "$line" | tail -1) · the user decides the merge$(after_merge_note "$work")"
-    set_row "$ts" 13 review
     return 0
   fi
   hit=$("$bin/sin-flow-front" whois "$key" "$id" 2>/dev/null || true)
   if [ -n "$hit" ]; then
     "$bin/sin-flow-front" set "${hit%% *}" "${hit##* }" pr "$url" >/dev/null 2>&1 || true
     "$bin/sin-flow-front" set "${hit%% *}" "${hit##* }" state pr >/dev/null 2>&1 || true
-    set_row "$ts" 13 review
     echo "SHIPPED $key $id: $url · the coordinator of ${hit%% *} merges$(after_merge_note "$work")"
     return 0
   fi
@@ -628,14 +769,13 @@ after_ship() {
   out=$(cd "$cwd" && bash "$script" "$url" "${method:-squash}" 2>&1) || rc=$?
   if [ "$rc" -ne 0 ]; then
     echo "MERGE failed $key $id: $url · merge.sh exit $rc: $(printf '%s' "$out" | tail -1)"
-    set_row "$ts" 13 review
     return 0
   fi
   sha=$(printf '%s' "$out" | tail -1)
   echo "Plan $id: merged $sha" >> "$work/progress.md"
   "$bin/sin-flow-worktree" --board "$cwd" >/dev/null 2>&1 || true
   echo "MERGED $key $id: $url · $sha"
-  set_row "$ts" 13 merged
+  set_row "$ts" "$id" 13 merged || true
   qa=$(field "$key" qa.check)
   [ "$qa" = on ] || [ "$qa" = manual ] || [ -n "$(field "$key" ui.after_merge)" ] || [ "$(field "$key" ci.after_merge)" = on ] || return 0
   [ -f "$work/plan.md" ] && [ -d "$main" ] || return 0
@@ -651,18 +791,18 @@ drop_boot_mark() {
 }
 
 watch_pass() {
-  local ts key id stage sid url account route branch notes_branch cwd prompt state work line next nstage ntarget nextra nlevel max live hours age fetched start boot mark pushed tab back quiet
+  local ts key id stage sid url account route branch notes_branch cwd prompt state work line next nstage ntarget nextra nlevel max live hours age fetched start boot mark pushed tab back quiet pending wait_s rc refused
   back=$(number_pref cloud_return_minutes)
   silent=""
   max=$(pref cloud_max_live)
   max=${max%%.*}
   hours=${SIN_FLOW_CLOUD_HOURS:-24}
-  boot=${SIN_FLOW_CLOUD_BOOT_MINUTES:-20}
+  boot=${SIN_FLOW_CLOUD_BOOT_MINUTES:-10}
   while IFS=$'\t' read -r ts key id stage sid url account route branch notes_branch cwd prompt state; do
     [ -n "$ts" ] || continue
     work="$FLOW_HOME/work/$key/$id"
     if [ "$state" = queued ]; then
-      live=$(rows '^open$' | awk -F'\t' -v a="$account" '$7 == a' | wc -l | tr -d ' ')
+      live=$(rows '^(open|starting|unknown)$' | awk -F'\t' -v a="$account" '$7 == a' | wc -l | tr -d ' ')
       [ "${max:-0}" -gt 0 ] 2>/dev/null && [ "$live" -ge "$max" ] && continue
       [ "$account" != - ] || account=""
       pushed=""
@@ -671,14 +811,24 @@ watch_pass() {
       bootstrap_on_remote && pushed=1
       (push_notes "cloud refresh bootstrap $key $id" cloud) && pushed=1
       tab=${stage#-}
-      if launch "$route" "$key" "$cwd" "$account" "${tab:+$tab-}$id" "$prompt"; then
-        set_row "$ts" 5 "$session"; set_row "$ts" 6 "${url:--}"; set_row "$ts" 13 open
-        [ -z "$pushed" ] || { mkdir -p "$work/cloud" && now > "$work/cloud/started-$ts"; }
+      mkdir -p "$work/cloud"
+      now > "$work/cloud/sent-$ts"
+      [ -n "$pushed" ] || : > "$work/cloud/unpushed-$ts"
+      set_row "$ts" "$id" 13 starting || continue
+      rc=0
+      launch "$route" "$key" "$cwd" "$account" "${tab:+$tab-}$id" "$prompt" || rc=$?
+      pending=$rc
+      rc=0
+      if [ "$pending" -eq 7 ] && [ -z "$pushed" ]; then rc=7; set_row "$ts" "$id" 13 unknown || true
+      else finish_launch "$ts" "$id" "$notes_branch" "$pending" || rc=$?; fi
+      silent=1
+      if [ "$rc" -eq 0 ]; then
+        [ -z "$pushed" ] || now > "$work/cloud/started-$ts"
         echo "STARTED $key $id: $session ${url:-}"
         open_tab "$session" "$cwd" "$account" "${tab:+$tab-}$id"
-        silent=1
+      elif [ "$rc" -eq 7 ]; then
+        echo "UNKNOWN $key $id: the cloud gave no answer"
       else
-        set_row "$ts" 13 failed
         echo "START failed $key $id"
         [ "$back" -eq 0 ] || [ ! -f "$work/cloud/call-$ts.json" ] || come_back "$key" "$id" "$cwd" "$work/cloud/call-$ts.json" "the cloud did not start it" || true
       fi
@@ -688,8 +838,8 @@ watch_pass() {
     ! pull_row "$key" "$id" "$notes_branch" "$cwd" "$account" || fetched=1
     if [ -n "$fetched" ] && [ -f "$work/cloud/next" ]; then
       IFS=$'\t' read -r nstage ntarget nextra nlevel < "$work/cloud/next" || true
+      set_row "$ts" "$id" 13 closed || continue
       mv "$work/cloud/next" "$work/cloud/next.started"
-      set_row "$ts" 13 closed
       drop_boot_mark "$notes_branch"
       echo "NEXT $key $id: $nstage"
       hit=$("$bin/sin-flow-front" whois "$key" "$id" 2>/dev/null || true)
@@ -706,49 +856,78 @@ watch_pass() {
     line=""
     [ -z "$fetched" ] || line=$(grep -E '^Plan [^ ]+: blocked' "$work/progress.md" 2>/dev/null | tail -1 || true)
     if [ -n "$line" ]; then
+      set_row "$ts" "$id" 13 blocked || continue
       echo "BLOCKED $key $id: $line · ${url}"
-      set_row "$ts" 13 blocked
       drop_boot_mark "$notes_branch"
       continue
     fi
     if [ -n "$fetched" ] && [ -f "$work/cloud/done" ]; then
+      set_row "$ts" "$id" 13 closed || continue
       echo "DONE $key $id ($stage): notes in $work"
-      set_row "$ts" 13 closed
       drop_boot_mark "$notes_branch"
       continue
     fi
-    start=$(cat "$work/cloud/started-$ts" 2>/dev/null || true)
+    pending=""
+    case "$state" in starting | unknown) pending=1 ;; esac
+    start=$(cat "$work/cloud/started-$ts" 2>/dev/null || { [ -z "$pending" ] && [ ! -f "$work/cloud/unpushed-$ts" ] || cat "$work/cloud/sent-$ts" 2>/dev/null; } || true)
+    wait_s=$(( boot * 60 ))
+    [ "$back" -eq 0 ] || [ ! -f "$work/cloud/call-$ts.json" ] || wait_s=$(( back * 60 ))
+    [ -z "$pending" ] || [ "$wait_s" -gt $(( ${SIN_FLOW_CLOUD_START_TIMEOUT:-120} + 60 )) ] || wait_s=$(( ${SIN_FLOW_CLOUD_START_TIMEOUT:-120} + 60 ))
+    [ ! -f "$work/cloud/unpushed-$ts" ] || wait_s=900
+    refused="$work/cloud/refused-$ts"
     mark=0
     quiet=0
     [ -z "$start" ] || quiet=$(( $(date -u +%s) - $(epoch_of "$start") ))
-    if [ -z "$fetched" ] && [ -n "$start" ] && [ ! -f "$work/cloud/alive-$ts" ] && { [ "$back" -gt 0 ] || [ "$quiet" -ge $(( boot * 60 )) ]; }; then
-      git -C "$FLOW_HOME" ls-remote --exit-code origin "refs/heads/$notes_branch" "refs/heads/$notes_branch-boot" >/dev/null 2>&1 || mark=$?
-      [ "$mark" -ne 0 ] || : > "$work/cloud/alive-$ts"
+    if [ -z "$fetched" ] && [ -n "$start" ] && [ ! -f "$work/cloud/alive-$ts" ] && { [ -n "$pending" ] || [ "$back" -gt 0 ] || [ "$quiet" -ge "$wait_s" ]; }; then
+      on_remote "$notes_branch" || mark=$?
+      if [ "$mark" -eq 0 ]; then
+        [ -z "$pending" ] || set_row "$ts" "$id" 5 unknown 13 open || continue
+        : > "$work/cloud/alive-$ts"
+      fi
     fi
-    if [ "$mark" -eq 2 ] && [ "$back" -gt 0 ] && [ -f "$work/cloud/call-$ts.json" ]; then
-      if [ "$quiet" -lt $(( back * 60 )) ]; then silent=1; continue; fi
-      git -C "$FLOW_HOME" push -q origin "HEAD:refs/heads/$notes_branch-off" >/dev/null 2>&1 || continue
-      line="the cloud session gave no sign of life in $back min ($url)"
-      set_row "$ts" 13 returned
-      echo "NOTE: cloud: $line" >> "$work/progress.md"
-      (cmd_steer "$sid" "This task went back to the local machine. Change nothing, push nothing and end now." </dev/null >/dev/null 2>&1 || true)
-      come_back "$key" "$id" "$cwd" "$work/cloud/call-$ts.json" "$line" || echo "RETURN failed $key $id: $line. Start it by hand"
+    if [ "$mark" -gt 2 ] && [ -n "$pending" ]; then
+      silent=1
+      echo unreachable >> "$refused"
+      [ "$quiet" -ge 900 ] && [ "$(grep -c . "$refused")" -ge 3 ] || continue
+      give_up "$ts" "$key" "$id" "$cwd" "$url" "the start gave no answer, and the notes repository is not reachable"
       continue
     fi
-    [ "$mark" -ne 2 ] || [ "$quiet" -ge $(( boot * 60 )) ] || mark=0
     if [ "$mark" -eq 2 ]; then
+      silent=1
+      [ "$quiet" -ge "$wait_s" ] || continue
+      if [ -f "$work/cloud/unpushed-$ts" ]; then
+        push_off "$notes_branch" || true
+        give_up "$ts" "$key" "$id" "$cwd" "$url" "the notes were not pushed before the start, and the session gave no sign of life in 15 min"
+        continue
+      fi
+      rc=0
+      call_off "$notes_branch" || rc=$?
+      if [ "$rc" -eq 2 ]; then
+        echo refused >> "$refused"
+        [ "$(grep -c . "$refused")" -lt 3 ] ||
+          give_up "$ts" "$key" "$id" "$cwd" "$url" "the session gave no sign of life, and the notes repository refuses the mark that calls it off"
+      fi
+      [ "$rc" -eq 0 ] || continue
+      if [ "$back" -gt 0 ] && [ -f "$work/cloud/call-$ts.json" ]; then
+        line="the cloud session gave no sign of life in $back min ($url)"
+        set_row "$ts" "$id" 13 returned || continue
+        echo "NOTE: cloud: $line" >> "$work/progress.md"
+        tell_off "$sid"
+        come_back "$key" "$id" "$cwd" "$work/cloud/call-$ts.json" "$line" || echo "RETURN failed $key $id: $line. Start it by hand"
+        continue
+      fi
+      set_row "$ts" "$id" 13 blocked || continue
       printf 'Plan %s: blocked: the cloud session ran no bootstrap in %s min. Probable causes: FLOW_NOTES_URL is not set in the cloud environment, a dialog waits in %s, or GitHub is not connected for the organization of the repository\n' "$id" "$boot" "$url" >> "$work/progress.md"
       echo "BLOCKED $key $id: no bootstrap in $boot min · ${url}"
-      set_row "$ts" 13 blocked
       continue
     fi
     age=$(( ( $(date -u +%s) - $(epoch_of "$ts") ) / 3600 ))
     if [ "$age" -ge "$hours" ]; then
+      set_row "$ts" "$id" 13 stale || continue
       echo "STALE $key $id: no result in $hours h · ${url}"
-      set_row "$ts" 13 stale
       drop_boot_mark "$notes_branch"
     fi
-  done < <(rows '^(open|queued)$')
+  done < <(rows "$live_re")
 }
 
 cmd_watch() {
@@ -758,23 +937,23 @@ cmd_watch() {
   [ "${1:-}" != --once ] || once=1
   if [ -n "$once" ]; then watch_pass; return 0; fi
   if ! mkdir "$lock" 2>/dev/null; then
-    kill -0 "$(cat "$lock/pid" 2>/dev/null || echo 0)" 2>/dev/null && exit 0
+    ! watcher_alive || exit 0
   fi
   echo $$ > "$lock/pid"
   trap '[ "$(cat "$lock/pid" 2>/dev/null)" != $$ ] || rm -rf "$lock"' EXIT
   while :; do
-    while [ -n "$(rows '^(open|queued)$')" ]; do
+    while [ -n "$(rows "$live_re")" ]; do
       watch_pass
-      [ -n "$(rows '^(open|queued)$')" ] || break
+      [ -n "$(rows "$live_re")" ] || break
       if [ -n "$silent" ] && [ "$interval" -gt 30 ]; then sleep 30; else sleep "$interval"; fi
     done
     rm -rf "$lock"
-    [ -n "$(rows '^(open|queued)$')" ] && mkdir "$lock" 2>/dev/null || break
+    [ -n "$(rows "$live_re")" ] && mkdir "$lock" 2>/dev/null || break
     echo $$ > "$lock/pid"
   done
 }
 
-cmd_list() { [ ! -f "$table" ] || awk -F'\t' -v OFS='\t' 'NR == 1 || $13 ~ /^(open|queued|review|blocked)$/ { print $1, $2, $3, $4, $13, $6 }' "$table"; }
+cmd_list() { ensure_watch; [ ! -f "$table" ] || awk -F'\t' -v OFS='\t' 'NR == 1 || $13 ~ /^(open|queued|starting|unknown|review|blocked)$/ { print $1, $2, $3, $4, $13, $6 }' "$table"; }
 
 cmd_tab() {
   local session="" cwd="" account="" branch="" session_url row key slug base interval state line rc t0 eof="" end_pr="" started=""
@@ -1116,18 +1295,25 @@ cmd_home() {
 
   same() { diff -rq "$build/home" "$out/home" >/dev/null 2>&1 && cmp -s "$build/bootstrap.sh" "$out/bootstrap.sh" && { [ ! -f "$build/models.tsv" ] || cmp -s "$build/models.tsv" "$out/models.tsv"; }; }
   if [ -n "$check" ]; then same; return; fi
-  if [ -n "$fresh" ]; then
-    ! same || return 0
-    lock_notes || fail 3 "the notes folder is busy: $FLOW_HOME/.autosave.lock"
-    trap "rm -rf '$build'; unlock_notes" EXIT
-  fi
+  [ -z "$fresh" ] || ! same || return 0
+  jq -e '.hooks and .pluginConfigs' "$build/home/settings.json" >/dev/null || fail 1 "the new settings.json is not complete"
   mkdir -p "$out"
-  if [ -d "$out/home" ]; then
-    [ -f "$out/home/cloud.env" ] || fail 1 "$out/home exists and this script did not make it. Move it away first"
-    rm -rf "$out/home"
-  fi
-  cp -R "$build/home" "$out/home"
-  cp "$build/bootstrap.sh" "$out/bootstrap.sh"
+  [ ! -d "$out/home" ] || [ -f "$out/home/cloud.env" ] || fail 1 "$out/home exists and this script did not make it. Move it away first"
+  if [ -n "$fresh" ]; then lock_notes || fail 3 "the notes folder is busy: $FLOW_HOME/.autosave.lock"; fi
+  swap="" swap_home="$out/home" swap_build=$build swap_locked=$fresh
+  put_back() {
+    [ -z "$swap" ] || [ ! -d "$swap/old" ] || [ -d "$swap_home" ] || mv "$swap/old" "$swap_home"
+    rm -rf "$swap_build" "$swap"
+    [ -z "$swap_locked" ] || unlock_notes
+  }
+  trap put_back EXIT
+  swap=$(mktemp -d "$out/.swap.XXXXXX")
+  cp -R "$build/home" "$swap/new"
+  diff -rq "$build/home" "$swap/new" >/dev/null
+  cp "$build/bootstrap.sh" "$swap/bootstrap.sh"
+  [ ! -d "$out/home" ] || mv "$out/home" "$swap/old"
+  mv "$swap/new" "$out/home"
+  mv "$swap/bootstrap.sh" "$out/bootstrap.sh"
   [ ! -f "$build/models.tsv" ] || cp "$build/models.tsv" "$out/models.tsv"
   cp "$build/report" "$out/home.report"
   if [ "$out" = "$FLOW_HOME/cloud" ] && [ -f "$FLOW_HOME/.gitignore" ] && grep -qxF '/*' "$FLOW_HOME/.gitignore" && ! grep -qxF '!/cloud/' "$FLOW_HOME/.gitignore"; then
@@ -1149,7 +1335,7 @@ off_reason() {
 
 last_start_failed() {
   local ts state
-  [ -f "$table" ] || return 1
+  [ -f "$table" ] && [ "$(number_pref cloud_return_minutes)" -gt 0 ] || return 1
   IFS=$'\t' read -r ts state < <(awk -F'\t' -v OFS='\t' -v k="$1" 'NR > 1 && $2 == k && $13 != "queued" { t = $1; s = $13 } END { print t, s }' "$table") || return 1
   case "$state" in returned | failed) ;; *) return 1 ;; esac
   [ $(( $(date -u +%s) - $(epoch_of "$ts") )) -lt $(( ${SIN_FLOW_CLOUD_RETRY_MINUTES:-60} * 60 )) ]
@@ -1158,6 +1344,7 @@ last_start_failed() {
 cmd_check() {
   local dir=${1:-$PWD} key off
   key=$("$prof" key "$dir" 2>/dev/null || true)
+  ensure_watch
   off=$(off_reason "$key")
   if [ -n "$off" ]; then printf '✓\tuser\tcloud\toff: %s\t\n' "$off"; return 0; fi
   check_rows "$key" "$dir"
@@ -1242,6 +1429,7 @@ key_steps() {
 cmd_place() {
   [ $# -ge 2 ] || usage
   local key=$1 stage=${2#sin-flow:} stages bad kinds dir
+  ensure_watch
   answer() { printf '%s\t%s\n' "$1" "$2"; exit 0; }
   [ -n "$(field "$key" repo.slug)" ] || answer local "no profile $key with a repo.slug"
   [ "${FLOW_CLOUD:-}" != off ] || answer local "FLOW_CLOUD is off"
@@ -1266,6 +1454,7 @@ case "$command" in
   start) cmd_start "$@" ;;
   task) cmd_task "$@" ;;
   place) cmd_place "$@" ;;
+  drop) cmd_drop "$@" ;;
   probe) cmd_probe "$@" ;;
   watch) cmd_watch "$@" ;;
   list) cmd_list ;;

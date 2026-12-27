@@ -45,7 +45,9 @@ Whatever the depth, each changed surface gets all of these:
   `UI surface: yes`. When its line ends with `three passes`, only logic changed, and pictures can prove that the page is
   the same. Run `check.js` three times with `FLOW_UI_REPO=<checkout>`: two times at the base commit, with
   `FLOW_UI_PASS=before` and then `FLOW_UI_PASS=again`, and on the branch with `FLOW_UI_PASS=after`. Each shot name ends
-  with its width, `-390` or `-1280`. The harness adds the other endings. Then run
+  with its width, `-390` or `-1280`. The harness adds the other endings. Each `logic` file of `ui-files.tsv` needs a page
+  that renders it: `t.shot(page, 'list-390', { shows: ['<path in the repo>'] })`. Name a file only when the imports of
+  that page lead to it. A file with no page gives `ui`. Then run
   `node <this file's folder>/playwright/harness.js same <id>` in the workspace with the same environment. It writes
   `same-view.tsv` for the merge script. A later commit makes that file old, and the PR then waits for the user.
 - **The longest real text.** Each card or row surface that the diff touches shows the record with the longest real

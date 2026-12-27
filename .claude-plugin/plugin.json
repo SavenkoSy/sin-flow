@@ -108,7 +108,7 @@
     "heavy_slots": {
       "type": "number",
       "title": "Heavy commands at a time",
-      "description": "How many type checks, production builds, full test runs and gates run at the same time on this computer, in all sessions together. Another one waits for its turn, 30 minutes at the most. When the computer is short of memory, only one runs. 0: nothing waits.",
+      "description": "How many type checks, production builds, full test runs and gates run at the same time on this computer, in all sessions together. Another one waits for its turn, 15 minutes at the most. When the computer is short of memory, only one runs. 0: nothing waits.",
       "default": 2,
       "min": 0,
       "max": 20

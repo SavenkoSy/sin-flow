@@ -46,6 +46,9 @@ reading "$b" 5 "$(in_h 2)" 10 "$(in_d 1)"
 want "default rule keeps the caller" .claude "$(picked --stage exec)"
 reading "$a" 95 "$(in_h 2)" 50 "$(in_d 3)"
 want "default rule leaves a full caller" .claude-b "$(picked --stage exec)"
+reading "$a" 10 "$(in_h 3)" 99 "$(in_d 3)"
+reading "$b" 5 "$(in_h 2)" 10 "$(in_d 1)"
+want "default rule leaves a caller with a full week" .claude-b "$(picked --stage exec)"
 want "a named account wins" "/x/y	named by the caller" "$(FLOW_CONFIG_DIR=/x/y sin-flow-account pick)"
 
 export CLAUDE_PLUGIN_OPTION_ACCOUNT_PICK=spend

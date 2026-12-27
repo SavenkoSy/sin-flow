@@ -5,6 +5,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 export FLOW_HOME="$scratch/flow"
+export CLAUDE_PID=$$
 cases=0
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -154,5 +155,45 @@ expect_eq "done of a set keeps a row that came later" "id1	$d	$(url 4)	$(date +%
 touch -t 202001010000 "$FLOW_HOME/work/demo/qa-running"
 run wait demo id2 "$b" "$(url 2)"
 expect_eq "a run that died is not joined" "" "$out"
+
+rm -f "$FLOW_HOME/work/demo/qa-waiting.tsv" "$FLOW_HOME/work/demo/qa-running"
+sleep 60 & session=$!
+trap 'kill "$session" 2>/dev/null; rm -rf "$scratch"' EXIT
+run wait demo id1 "$a" "$(url 1)"
+CLAUDE_PID=$session run set demo "$repo"
+run wait demo id2 "$b" "$(url 2)"
+expect_eq "a session that lives is joined" "JOINED: a QA session of demo runs and takes this row next" "$out"
+mark="$FLOW_HOME/work/demo/qa-running"
+touch -t "$(date -v-60M +%Y%m%d%H%M 2>/dev/null || date -d '60 minutes ago' +%Y%m%d%H%M)" "$mark"
+run ready demo "$repo"
+expect_eq "another session does not renew the mark" "" "$(find "$mark" -mmin -30)"
+CLAUDE_PID=$session run ready demo "$repo"
+expect_eq "the session renews its mark" "$mark" "$(find "$mark" -mmin -30)"
+sed "1s/20[0-9][0-9]\$/1999/" "$mark" > "$scratch/mark" && cp "$scratch/mark" "$mark"
+run wait demo id2 "$b" "$(url 2)"
+expect_eq "another process with the same number is not joined" "" "$out"
+rm -f "$mark"
+CLAUDE_PID=$session run set demo "$repo"
+kill "$session"; wait "$session" 2>/dev/null
+run wait demo id2 "$b" "$(url 2)"
+expect_eq "a session that died is not joined" "" "$out"
+run set demo "$repo"
+expect_eq "the rows of a session that died are taken again" 1 "$(grep -cw id1 <<<"$out")"
+
+rm -f "$FLOW_HOME/work/demo/qa-waiting.tsv" "$mark"
+CLAUDE_PID="" run wait demo id1 "$a" "$(url 1)"
+CLAUDE_PID="" run set demo "$repo"
+CLAUDE_PID="" run set demo "$repo"
+expect_eq "with no process id a kept row is still not taken twice" "SET none" "$out"
+CLAUDE_PID="" run wait demo id2 "$b" "$(url 2)"
+expect_eq "with no process id nothing is joined" "" "$out"
+
+rm -f "$FLOW_HOME/work/demo/qa-waiting.tsv" "$mark"
+for n in 1 2 3 4 5 6 7 8 9; do last=$(pull "1$n" "app/n$n.rb"); run wait demo "n$n" "$last" "$(url "1$n")"; done
+echo "$last" > "$LIVE_FILE"
+run set demo "$repo"
+expect_eq "a set takes 8 rows, the newest first" "n9 n8 n7 n6 n5 n4 n3 n2 " "$(sed -n 's/^  PR [^ ]* //p' <<<"$out" | tr '\n' ' ')"
+run set demo "$repo"
+expect_eq "the oldest row stays for the next run" "ITEM n1 $(cut -f1,2 "$FLOW_HOME/work/demo/qa-waiting.tsv" | awk '$1 == "n1" { print $2 }') $(url 11)" "$out"
 
 echo "qa-waiting: $cases cases passed"

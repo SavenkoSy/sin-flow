@@ -35,12 +35,14 @@ function pageHtml() {
   return copy.outerHTML;
 }
 
-async function proofShot(page, { dir, engine, name, machine, commit }) {
+async function proofShot(page, { dir, engine, name, machine, commit, shows }) {
+  const absent = PASS === 'after' ? shows.find((file) => !fs.existsSync(path.join(process.env.FLOW_UI_REPO, file))) : null;
+  if (absent) throw new Error(`${absent} is not a file of the checkout`);
   const base = path.join(dir, `${engine}-${name.replace(/-(before|again)$/, '')}${PASS_END[PASS]}`);
   await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {});
   const image = await page.screenshot({ path: `${base}.png`, fullPage: true, animations: 'disabled' });
   const html = await page.evaluate(pageHtml);
-  const view = { page: new URL(page.url()).pathname, width: page.viewportSize().width, machine, commit, image: digest(image), html };
+  const view = { page: new URL(page.url()).pathname, width: page.viewportSize().width, machine, commit, shows, image: digest(image), html };
   fs.writeFileSync(`${base}.view.json`, JSON.stringify(view));
 }
 
@@ -105,7 +107,7 @@ function compareCells(before, again, after) {
 
 function comparePair(dir, pair) {
   const files = Object.fromEntries(Object.entries(PASS_END).map(([pass, end]) => [pass, path.join(dir, `${pair}${end}`)]));
-  const row = { pair, page: '-', before: `${files.before}.png`, after: `${files.after}.png`, base: '-', head: '-' };
+  const row = { pair, page: '-', before: `${files.before}.png`, after: `${files.after}.png`, base: '-', head: '-', shows: '-', pixels_left_out: 0, html_left_out: 0 };
   const views = {};
   for (const [pass, file] of Object.entries(files)) {
     if (!fs.existsSync(`${file}.view.json`) || !fs.existsSync(`${file}.png`)) return { ...row, result: 'missing', why: `no shot of the pass ${pass}` };
@@ -114,7 +116,7 @@ function comparePair(dir, pair) {
     if (digest(image) !== views[pass].image) return { ...row, result: 'missing', why: `the shot of the pass ${pass} is not the one of its record` };
   }
   const { before, again, after } = views;
-  Object.assign(row, { page: after.page, base: before.commit, head: after.commit, width: after.width });
+  Object.assign(row, { page: after.page, base: before.commit, head: after.commit, width: after.width, shows: (after.shows || []).join(';') || '-' });
   const all = [before, again, after];
   if (all.some((view) => view.machine !== before.machine)) return { ...row, result: 'missing', why: 'the shots come from two machines' };
   if (all.some((view) => view.width !== before.width)) return { ...row, result: 'missing', why: 'the shots have two widths' };
@@ -129,7 +131,9 @@ function comparePair(dir, pair) {
   const text = compareCells(first, second, last);
   if (text.changed) return { ...row, result: 'differs', why: 'the HTML differs' };
   if (text.moved > first.length * MOVING_LIMIT) return { ...row, result: 'moving', why: 'too much HTML moves on the old page' };
-  return { ...row, result: 'equal', why: sight.moved ? `${sight.moved} pixels move on the old page too` : '-' };
+  const left = sight.moved + text.moved;
+  const why = left ? `${sight.moved} pixels and ${text.moved} HTML parts move on the old page and are left out` : '-';
+  return { ...row, result: 'equal', why, pixels_left_out: sight.moved, html_left_out: text.moved };
 }
 
 function same(dir, out = process.cwd()) {
@@ -140,10 +144,10 @@ function same(dir, out = process.cwd()) {
     const shot = rows.filter((row) => surface(row.pair) === name);
     if (shot.some((row) => row.result === 'missing')) continue;
     for (const width of WIDTHS.filter((wanted) => !shot.some((row) => row.width === wanted))) {
-      rows.push({ result: 'missing', pair: `${name}-${width}`, page: shot[0].page, before: '-', after: '-', why: `no shot at ${width}`, base: '-', head: '-' });
+      rows.push({ result: 'missing', pair: `${name}-${width}`, page: shot[0].page, before: '-', after: '-', why: `no shot at ${width}`, base: '-', head: '-', shows: '-', pixels_left_out: 0, html_left_out: 0 });
     }
   }
-  const columns = ['result', 'pair', 'page', 'before', 'after', 'why', 'base', 'head'];
+  const columns = ['result', 'pair', 'page', 'before', 'after', 'why', 'base', 'head', 'shows', 'pixels_left_out', 'html_left_out'];
   const file = path.join(out, 'same-view.tsv');
   fs.writeFileSync(file, [columns, ...rows.map((row) => columns.map((column) => row[column]))].map((cells) => `${cells.join('\t')}\n`).join(''));
   const odd = rows.filter((row) => row.result !== 'equal');

@@ -103,6 +103,7 @@ has "the tab has the name of the local tab" "$tmux_call" "tmux new-window -c $pr
 has "the tab runs the tab loop of the session" "$tmux_call" "sin-flow-cloud tab session_01AbC --cwd $product"
 
 options '{"handoff":"cloud","cloud_max_live":0,"cloud_local":"tmux","cloud_tab":"off"}'
+awk -F'\t' -v OFS='\t' 'NR > 1 { $13 = "closed" } { print }' "$FLOW_HOME/cloud-sessions.tsv" > "$scratch/t" && mv "$scratch/t" "$FLOW_HOME/cloud-sessions.tsv"
 : > "$CALLS"
 out=$(sin-flow-handoff --cwd "$product" --name exec-12-3 exec "$plan" 2>&1)
 has "tab off: the start still runs" "$out" "started: cloud session session_01AbC"

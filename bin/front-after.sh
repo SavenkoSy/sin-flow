@@ -30,7 +30,11 @@ start_exec() {
     [ -z "$(awk -F'\t' -v u="$unit" '$3 == u && $4 == "next" && $9 == "open"' "$fronts/$front/mail.tsv")" ] || return 0
     (mail_add "$front" "$unit" next "$(printf 'sin-flow:exec\t%s\t%s\t-\t%s\texec-%s' "$plan" "$extra" "$at" "$id")") || return 1
     did "asked the coordinator: $unit · $reason: $link"
+  elif [ "$opened" -ge 2 ]; then
+    keeps "$name" "$reason, the next sweep opens a tab"
+    return 1
   elif FLOW_CLOUD=off hand_off "$at" --name "exec-$id" sin-flow:exec "$plan" "$extra"; then
+    opened=$((opened + 1))
     did "opened: exec-$id · $reason: $link"
   else
     keeps "$name" "$reason, and no tab opened: $why"
@@ -77,7 +81,7 @@ update_base() {
 }
 
 finish_plan() {
-  local json=$1 main=$2 ledger plan sha link check base head used out
+  local json=$1 main=$2 ledger plan sha link check base head oid used out
   ledger="$FLOW_HOME/work/$key/$id/progress.md"
   plan="$FLOW_HOME/work/$key/$id/plan.md"
   sha=$(jq -r '.mergeCommit.oid // empty' <<<"$json")
@@ -103,9 +107,10 @@ finish_plan() {
   fi
   base=$(jq -r .baseRefName <<<"$json")
   head=$(jq -r .headRefName <<<"$json")
-  used=$(cd "$main" && "$bin/sin-flow-gh" pr list --base "$head" --state open --json number 2>/dev/null </dev/null | jq length 2>/dev/null) || used=""
-  if [ "$used" = 0 ] && [ "$head" = "$branch" ] && [ "$head" != "$base" ]; then
-    git -C "$main" push -q origin --delete "$head" >/dev/null 2>&1 </dev/null || true
+  oid=$(jq -r '.headRefOid // empty' <<<"$json")
+  used=$(cd "$main" && "$bin/sin-flow-gh" pr list --base "$head" --state all --limit 1 --json number 2>/dev/null </dev/null | jq length 2>/dev/null) || used=""
+  if [ "$used" = 0 ] && [ -n "$oid" ] && [ "$head" = "$branch" ] && [ "$head" != "$base" ]; then
+    git -C "$main" push -q --force-with-lease="$head:$oid" origin ":refs/heads/$head" >/dev/null 2>&1 </dev/null || true
   fi
   update_base "$main" "$base"
   did "noted: $id merged · $link"
@@ -120,9 +125,7 @@ start_qa() {
 }
 
 drop_folder() {
-  local label=$1 top=$2 used out
-  used=$(awk -F'\t' -v top="$top" '$5 == "shell" && ($2 == top || index($2, top "/") == 1) && $4 < 1800 { print int($4 / 60); exit }' "$work/tabs")
-  [ -z "$used" ] || { keeps "$label" "a shell in it was in use $used min ago"; return 0; }
+  local label=$1 top=$2 out
   workspace_free "$top" || { keeps "$label" "$why"; return 0; }
   if [ -n "$dry" ]; then
     did "would be removed: $label · $top"
@@ -134,24 +137,28 @@ drop_folder() {
 }
 
 sweep_folders() {
-  local handle cwd stage id key url front unit state name ts folder dir branch json main busy
+  local handle cwd stage id key url front unit state name ts folder dir branch json main
   while IFS=$'\t' read -r handle cwd stage id key url front unit state name ts; do
-    case "$state" in - | pr | merged | done) ;; *) continue ;; esac
+    [ "$state" != closed ] || continue
     case "$stage" in ingest | plan | exec | qa | -) ;; *) continue ;; esac
-    ! never_swept && locate && [ -n "$branch" ] || continue
+    ! never_swept && locate || continue
+    case "$state" in - | pr | merged | done) ;; *) [ -z "$folder" ] || notes "$name" "the unit is $state"; continue ;; esac
+    [ -n "$branch" ] || { [ -z "$folder" ] || keeps "$name" "no branch in its folder"; continue; }
     ! grep -qxF -- "$dir $branch" "$work/seen" || continue
     printf '%s\n' "$dir $branch" >> "$work/seen"
-    if [ -n "$folder" ]; then
-      busy=$(awk -F'\t' -v top="$folder" 'FILENAME == ARGV[1] { shut[$1]; next } $5 != "shell" && !($1 in shut) && ($2 == top || index($2, top "/") == 1) { print $1; exit }' "$work/closed" "$work/tabs")
-    else
+    if [ -z "$folder" ]; then
       git -C "$dir" rev-parse -q --verify "refs/heads/$branch" >/dev/null || continue
-      busy=$(tab_col "$handle" 1)
-      ! grep -qxF -- "$handle" "$work/closed" || busy=""
+      [ -z "$(tab_col "$handle" 1)" ] || grep -qxF -- "$handle" "$work/closed" || continue
+      read_procs && [ -z "$(proc_in "$dir" 1 "$name")" ] || continue
     fi
-    [ -z "$busy" ] || continue
-    json=$(pr_json "$dir" "$branch" "$url") && [ -n "$json" ] || continue
+    ! somebody_in "${folder:-$work}" "$branch" "" 1 || { [ -z "$folder" ] || grep -qF -- "kept: $name · " "$work/kept" || keeps "$name" "$why"; continue; }
+    json=$(pr_json "$dir" "$branch" "$url") || { keeps "$name" "GitHub did not answer"; continue; }
+    [ -n "$json" ] || { [ -z "$folder" ] || notes "$name" "no PR yet"; continue; }
     case "$(jq -r .state <<<"$json")" in
-      OPEN) [ "$stage" != exec ] || follow_open "$json" </dev/null ;;
+      OPEN)
+        [ -z "$folder" ] || notes "$name" "its folder waits for the merge of $(jq -r .url <<<"$json")"
+        [ "$stage" != exec ] || follow_open "$json" </dev/null ;;
+      CLOSED) [ -z "$folder" ] || notes "$name" "the PR is closed with no merge" ;;
       MERGED)
         main=$(git -C "$dir" worktree list --porcelain | awk 'NR == 1 { print substr($0, 10) }')
         finish_plan "$json" "$main" </dev/null || { keeps "$name" "the steps after the merge did not end"; continue; }
@@ -173,7 +180,7 @@ sweep_closed() {
     [[ $ts < $cutoff ]] || fresh+="$top"$'\n'
   done < "$work/shut"
   while IFS=$'\t' read -r unit top; do
-    case "$fresh" in *$'\n'"$top"$'\n'*) continue ;; esac
+    case "$fresh" in *$'\n'"$top"$'\n'*) notes "$unit" "closed less than 30 min ago"; continue ;; esac
     ! grep -qxF -- "$top" "$work/tried" || continue
     printf '%s\n' "$top" >> "$work/tried"
     drop_folder "$unit" "$top" </dev/null

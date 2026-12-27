@@ -402,7 +402,7 @@ old_sha=$(git -C "$app" rev-parse HEAD)
 echo new > "$app/page"
 git -C "$app" commit -qam new
 new_sha=$(git -C "$app" rev-parse HEAD)
-two_widths="run('view', async (t) => { for (const width of [390, 1280]) { const p = await t.newPage({ viewport: { width, height: 800 } }); await p.goto('/list'); await t.shot(p, 'list-' + width); } t.check(true, 'x'); }, ['chromium']);"
+two_widths="run('view', async (t) => { for (const width of [390, 1280]) { const p = await t.newPage({ viewport: { width, height: 800 } }); await p.goto('/list'); await t.shot(p, 'list-' + width, process.env.STUB_SHOWS ? { shows: process.env.STUB_SHOWS.split(' ') } : undefined); } t.check(true, 'x'); }, ['chromium']);"
 still='20x20 0'
 html='<main><b>one</b><i>7</i></main>'
 
@@ -430,8 +430,14 @@ out=$(same)
 expect_has "equal pairs" "SAME equal pairs=2 not-equal=0" "$out"
 expect_has "equal pairs exit 0" "exit=0" "$out"
 cases=$((cases + 1))
-[ "$(sed -n 2p "$scratch/same-view.tsv")" = "equal	chromium-list-1280	/list	$scratch/shots/view/chromium-list-1280-before.png	$scratch/shots/view/chromium-list-1280.png	-	$old_sha	$new_sha" ] ||
+[ "$(sed -n 2p "$scratch/same-view.tsv")" = "equal	chromium-list-1280	/list	$scratch/shots/view/chromium-list-1280-before.png	$scratch/shots/view/chromium-list-1280.png	-	$old_sha	$new_sha	-	0	0" ] ||
   fail "the row of a pair: $(cat "$scratch/same-view.tsv")"
+
+after=(STUB_SHOWS="page")
+view
+same > /dev/null || true
+cases=$((cases + 1))
+[ "$(sed -n 2p "$scratch/same-view.tsv" | cut -f9)" = page ] || fail "the row names the screen file of the shot: $(cat "$scratch/same-view.tsv")"
 
 for filter in 1 2 3 4; do
   after=(STUB_PNG="20x20 $filter")
@@ -449,7 +455,7 @@ again=(STUB_PNG="20x20 0 25=90") after=(STUB_PNG="20x20 0 25=60")
 view
 out=$(same)
 expect_has "a pixel that moves on the old page does not count" "SAME equal" "$out"
-expect_has "the row counts the pixels that move" "1 pixels move on the old page too" "$(cat "$scratch/same-view.tsv")"
+expect_has "the row counts the pixels that move" "1 pixels and 0 HTML parts move on the old page and are left out" "$(cat "$scratch/same-view.tsv")"
 
 after=(STUB_PNG="20x20 0 25=60 26=60")
 view
@@ -471,6 +477,7 @@ html="$html$(printf '<p>x</p>%.0s' $(seq 1 60))"
 again=(STUB_HTML="${html/7/8}") after=(STUB_HTML="${html/7/9}")
 view
 expect_has "HTML that moves on the old page does not count" "SAME equal" "$(same)"
+expect_has "the row counts the HTML that moves" "0 pixels and 1 HTML parts move on the old page and are left out" "$(cat "$scratch/same-view.tsv")"
 
 again=() after=(STUB_VERSION=2.0)
 view
@@ -505,6 +512,9 @@ check "$two_widths" FLOW_UI_SERVER=http://127.0.0.1:1 FLOW_UI_PASS=after FLOW_UI
 out=$(same)
 expect_has "an edited checkout is not the commit" "$new_sha+edited" "$(cat "$scratch/same-view.tsv")"
 
+git -C "$app" checkout -q -f "$new_sha"
+out=$(check "$two_widths" FLOW_UI_SERVER=http://127.0.0.1:1 FLOW_UI_PASS=after FLOW_UI_REPO="$app" STUB_PNG="$still" STUB_HTML="$html" STUB_SHOWS="pages/none.tsx")
+expect_has "a shot that names a file that is not there" "pages/none.tsx is not a file of the checkout" "$out"
 out=$(check "$two_widths" FLOW_UI_SERVER=http://192.0.2.1 FLOW_UI_PASS=before FLOW_UI_REPO="$app")
 expect_has "a proof pass on a deployed server" "192.0.2.1 is not a server of this machine" "$out"
 out=$(check "$two_widths" FLOW_UI_SERVER=http://127.0.0.1:1 FLOW_UI_PASS=before)

@@ -4,7 +4,7 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 scratch=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$scratch"' EXIT
-unset FLOW_GATE_TURN FLOW_TURN_SLOTS FLOW_TURN_WAIT FLOW_TURN_IDLE NODE_OPTIONS RUBYOPT NODE_TEST_CONTEXT
+unset FLOW_GATE_TURN FLOW_TURN_SLOTS FLOW_TURN_WAIT FLOW_TURN_IDLE NODE_OPTIONS RUBYOPT NODE_TEST_CONTEXT CLAUDE_CODE_DISABLE_BACKGROUND_TASKS
 export FLOW_HOME="$scratch/home"
 cases=0
 
@@ -33,11 +33,13 @@ if command -v node >/dev/null; then
       *) cp tools/say.js "tools/$tool" ;;
     esac
   done
-  mkdir -p playwright small large
+  mkdir -p playwright @playwright/test small large dotted/api.v2
   cp tools/say.js playwright/cli.js
+  cp tools/say.js @playwright/test/cli.js
   cp tools/say.js cli.js
   touch small/a.test.ts small/b.test.ts
   for n in $(seq 1 12); do touch "large/$n.test.ts"; done
+  cp large/*.ts dotted/api.v2
   many=$(ls large/*.ts | tr '\n' ' ')
   heavy=0
   kind() { [ "$1" = light ] || heavy=$((heavy + 1)); eq "node: $2" "$1" "$(FLOW_TURN_SLOTS=50 node_with $2 </dev/null 2>/dev/null)"; }
@@ -63,6 +65,12 @@ if command -v node >/dev/null; then
   kind "test" "tools/jest -w 2"
   kind light "tools/jest --watch"
   kind light "tools/jest --testPathPattern=small"
+  kind light "tools/jest --testPathPattern=Button.test"
+  kind "test" "tools/jest --testPathPattern=large"
+  kind "test" "tools/jest --testPathPatterns large"
+  kind "test" "tools/jest --testPathPattern=components"
+  kind "test" "tools/vitest.mjs run dotted"
+  kind "test" "@playwright/test/cli.js test"
   kind "test" "playwright/cli.js test"
   kind light "playwright/cli.js test small/a.test.ts"
   kind light "playwright/cli.js install"
@@ -98,10 +106,15 @@ JS
   FLOW_TURN_SLOTS=1 NODE_OPTIONS="--require $root/bin/turn.cjs" bash -c 'for d in a b; do (node tools/tsc $d) & done; wait' 2>"$scratch/err"
   eq "one slot: two checks of one shell run one after the other" "in out in out" "$(sed 's/.*-//' "$order" | paste -sd ' ' -)"
   eq "the wait prints one line" "1" "$(grep -c '' "$scratch/err")"
-  eq "the line names what runs" "1" "$(grep -c '^sin-flow: this typecheck waits for its turn, a typecheck of repo runs (pid [0-9]*)' "$scratch/err")"
-  until_true rows_are 2 || fail "two checks give two rows, got $(rows)"
+  eq "the line names what runs" "1" "$(grep -c '^sin-flow: this typecheck waits for a slot (typecheck of repo since [0-9][0-9]:[0-9][0-9], pid [0-9]*). In a Bash call, use run_in_background. It starts after 900 s at the latest.$' "$scratch/err")"
+  MS=4000 FLOW_TURN_SLOTS=1 tsc long 2>/dev/null &
+  until_true started long
+  CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 MS=10 FLOW_TURN_SLOTS=1 tsc short 2>"$scratch/err"
+  wait
+  eq "a call that can be killed after two minutes waits one" "1" "$(grep -c 'after 60 s at the latest' "$scratch/err" || true)"
+  until_true rows_are 4 || fail "each check gives a row, got $(rows)"
   eq "the row names the repo and the kind" "repo typecheck" "$(last_row 4,5 | tr '\t' ' ')"
-  eq "the row has the seconds of the wait" "1" "$(cut -f3 "$FLOW_HOME/turn.log" | awk '$1 >= 1 && $1 <= 5 {n++} END {print n + 0}')"
+  eq "the row has the seconds of the wait" "1" "$(sed -n 3p "$FLOW_HOME/turn.log" | cut -f3 | awk '$1 >= 1 && $1 <= 5 {n++} END {print n + 0}')"
 
   rm -f "$order"
   bash -c "for d in a b; do (NODE_OPTIONS='--require $root/bin/turn.cjs' node tools/tsc \$d) & done; wait"
@@ -111,7 +124,49 @@ JS
     FAKE_LEVEL=2 bash -c "for d in a b; do (NODE_OPTIONS='--require $root/bin/turn.cjs' node tools/tsc \$d) & done; wait" 2>/dev/null
     eq "two slots under memory pressure: one at a time" "in out in out" "$(sed 's/.*-//' "$order" | paste -sd ' ' -)"
   fi
-  until_true rows_are $([ -r /proc/meminfo ] && echo 4 || echo 6) || fail "rows after the pairs: $(rows)"
+  until_true rows_are $([ -r /proc/meminfo ] && echo 6 || echo 8) || fail "rows after the pairs: $(rows)"
+
+  rm -f "$order"
+  before=$(rows)
+  MS=6000 FLOW_TURN_SLOTS=1 tsc first 2>/dev/null &
+  until_true started first
+  place=0
+  waiting() { [ "$(grep -c '' "$FLOW_HOME/gate.turn.queue")" = "$1" ]; }
+  for d in second third fourth; do
+    place=$((place + 1))
+    MS=300 FLOW_TURN_SLOTS=1 tsc "$d" 2>/dev/null &
+    until_true waiting "$place"
+  done
+  wait
+  eq "the one that came first goes first" "first second third fourth" "$(sed -n 's/-in$//p' "$order" | paste -sd ' ' -)"
+  until_true rows_are "$(($(grep -c -- '-in$' "$order") + before))" || fail "each of the four writes a row, got $(rows)"
+  : > "$FLOW_HOME/turn.log"
+  printf '999999\t%s\n' "$(date +%s)" > "$FLOW_HOME/gate.turn.queue"
+  MS=10 FLOW_TURN_SLOTS=1 FLOW_TURN_WAIT=20 tsc alive 2>/dev/null
+  until_true test -s "$FLOW_HOME/turn.log"
+  eq "a dead waiter holds nobody back" "0" "$(last_row 3)"
+  : > "$FLOW_HOME/turn.log"
+  sleep 4 &
+  printf '%s\t%s\n' "$!" "$(date +%s)" > "$FLOW_HOME/gate.turn.queue"
+  MS=10 FLOW_TURN_SLOTS=1 FLOW_TURN_WAIT=20 tsc younger 2>/dev/null
+  until_true test -s "$FLOW_HOME/turn.log"
+  eq "a free slot goes to the older waiter" "1" "$(last_row 3 | awk '{print ($1 >= 2)}')"
+  : > "$FLOW_HOME/turn.log"
+  sleep 4 &
+  printf '%s\t%s\n' "$!" "$(($(date +%s) - 600))" > "$FLOW_HOME/gate.turn.queue"
+  CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 MS=10 FLOW_TURN_SLOTS=1 tsc hurried 2>/dev/null
+  until_true test -s "$FLOW_HOME/turn.log"
+  eq "a waiter with a short limit does not pass one that waits for long" "1" "$(last_row 3 | awk '{print ($1 >= 2)}')"
+  : > "$FLOW_HOME/turn.log"
+  sleep 60 &
+  stopped=$!
+  kill -STOP "$stopped"
+  printf '%s\t%s\n' "$stopped" "$(date +%s)" > "$FLOW_HOME/gate.turn.queue"
+  MS=10 FLOW_TURN_SLOTS=1 FLOW_TURN_WAIT=30 tsc behind 2>/dev/null
+  until_true test -s "$FLOW_HOME/turn.log"
+  eq "a stopped head loses its place after some seconds" "1 1" "$(last_row 3,7 | awk '{print ($1 >= 4 && $1 <= 15), $2}')"
+  kill -KILL "$stopped"
+  wait "$stopped" 2>/dev/null || true
 
   eq "the exit code of the command stays" "7" "$(CODE=7 MS=10 tsc c || echo $?)"
   EAT=150 MS=2500 tsc eats
@@ -127,6 +182,7 @@ JS
   eq "a killed holder frees its slot" "0" "$(MS=10 FLOW_TURN_SLOTS=1 FLOW_TURN_WAIT=20 tsc after 2>/dev/null; until_true eval '[ "$(last_row 7)" = 1 ]' >/dev/null; echo $?)"
 
   rm -f "$order"
+  before=$(rows)
   MS=6000 FLOW_TURN_SLOTS=1 NODE_OPTIONS="--require $root/bin/turn.cjs" node tools/tsc holds 2>/dev/null &
   until_true started holds
   MS=10 FLOW_TURN_SLOTS=1 FLOW_TURN_WAIT=1 tsc impatient 2>"$scratch/err"

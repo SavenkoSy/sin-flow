@@ -185,8 +185,8 @@ async function run(label, checks, engines = Object.keys(HOSTS)) {
         }
         return seen;
       },
-      shot: (page, name) => (PASS
-        ? proofShot(page, { dir, engine, name, machine, commit })
+      shot: (page, name, { shows = [] } = {}) => (PASS
+        ? proofShot(page, { dir, engine, name, machine, commit, shows })
         : page.screenshot({ path: path.join(dir, `${engine}-${name}.png`), caret: 'initial' })),
       phone: async (page, name, sheetOpen = false) => {
         const r = await page.evaluate(() => {

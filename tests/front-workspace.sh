@@ -45,7 +45,7 @@ other=https://github.com/o/r/pull/8
 git_mode='{"coordinator":"on"}'
 orca_mode='{"coordinator":"on","workspace":"orca"}'
 tabs() { jq -n --argjson t "${1:-[]}" '{ok: true, result: {terminals: $t, truncated: false}}' > "$FAKE/terminal-list.json"; }
-tab() { jq -cn --arg p "$1" --arg a "${2:-}" --arg v "${3:-live}" '{handle: "term_x", worktreePath: $p, agentIdentity: (if $a == "" then null else $a end), verdict: $v}'; }
+tab() { jq -cn --arg p "$1" --arg a "${2:-}" --arg v "${3:-live}" '{handle: "term_x", lastOutputAt: ((now - 2400) * 1000), worktreePath: $p, agentIdentity: (if $a == "" then null else $a end), verdict: $v}'; }
 prjson() { jq -cn --arg u "$1" --arg s "$2" --arg h "${3:-0000000000000000000000000000000000000000}" '{url: $u, state: $s, headRefOid: $h}'; }
 viewed() { prjson "$@" > "$FAKE/gh-view.json"; }
 listed() { printf '[%s]' "$(prjson "$@")" > "$FAKE/gh-list.json"; }
@@ -256,5 +256,27 @@ eq "QA: no merge commit, the unit closes" "$(cellof front-w u state)" closed
 case_done
 merged_exec ""; close_u; eq "no qa.check: no row" "$(count 'qa wait demo')" 0; case_done
 merged_exec "qa.check: on" qa; close_u; eq "a QA unit gets no row" "$(count 'qa wait demo')" 0; case_done
+
+ps_is() { jq -n --arg s "$1" --arg m "$2" '{ok: true, result: {worktrees: [{agents: [{address: "term_x", state: $s, workingMode: $m, mainAgent: {state: "done"}, programStatus: {message: "1 shell still running"}}]}]}}' > "$FAKE/worktree-ps.json"; }
+stays_open() {
+  eq "$1: exit 3" "$rc" 3
+  eq "$1: one line" "$out" "kept: u · $2, close it later or with --stop"
+  eq "$1: the state" "$(cellof front-w u state)" merged
+  eq "$1: no stop, no close" "$(count 'orca terminal send')$(count 'orca terminal close')" 00
+  [ -d "$wt" ] || fail "$1: the folder is gone"
+  case_done
+}
+own_tab() { fresh; sets front-w u handle term_x title exec-u pr "$url"; viewed "$url" MERGED "$(git -C "$wt" rev-parse HEAD)"; tabs "[$(tab "$wt" claude)]"; clear; }
+own_tab; ps_is working -; close_u; stays_open "close: an agent that works" "its agent works"
+own_tab; ps_is working monitoring; close_u; stays_open "close: a background task" "its background task runs"
+own_tab; close_u; stays_open "close: no state from Orca" "Orca gives no state for its agent"
+own_tab; echo '{"ok":true,"result":{}}' > "$FAKE/worktree-ps.json"; close_u; stays_open "close: no list from Orca" "no full tab list from Orca"
+own_tab; ps_is working -; close_u --stop
+eq "close --stop: an agent that works" "$rc:$(cellof front-w u state)" 0:closed
+[ -d "$wt" ] || fail "close --stop: the folder is gone"
+case_done
+fresh; tabs "[$(tab "$wt" | jq -c '.lastOutputAt = (now - 600) * 1000')]"; close_u; kept_for "a shell in use" "a shell in it was in use 10 min ago"
+fresh; tabs "[$(tab "$wt" | jq -c '.lastOutputAt = null')]"; close_u; removed "a shell with no time and no process"
+fresh; tabs "[$(tab "$wt" | jq -c '.lastOutputAt = (now - 2400) * 1000')]"; close_u; removed "a shell that rests for 40 minutes"
 
 echo "front-workspace: $cases cases ok"

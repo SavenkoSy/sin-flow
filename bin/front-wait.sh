@@ -1,4 +1,12 @@
-merge_runs() { local pid; pid=$(cat "$fronts/$1/.merge.pid" 2>/dev/null || true); [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; }
+born() { LC_ALL=C TZ=UTC0 ps -o lstart= -p "$1" 2>/dev/null | sed 's/ *$//' || true; }
+pid_mark() { printf '%s\t%s\n' "$$" "$(born "$$")" > "$1"; }
+pid_runs() {
+  local pid since
+  IFS=$'\t' read -r pid since 2>/dev/null < "$1" || return 1
+  [ -n "$since" ] && [ "$(born "$pid")" = "$since" ]
+}
+merge_runs() { [ -f "$fronts/$1/.merge.pid" ] && pid_runs "$fronts/$1/.merge.pid"; }
+has_cloud() { awk -F'\t' 'NR > 1 && $9 == "cloud" && $12 !~ /^(planned|merged|done|closed)$/ { f = 1 } END { exit !f }' "$fronts/$1/units.tsv"; }
 
 wait_state() {
   local front=$1 old=$2 full=$3 seen=$4 table room mark
@@ -7,12 +15,17 @@ wait_state() {
   [ -z "$room" ] || [ "$(date +%s)" -lt "$room" ] || printf 'account\thas room now: run sin-flow-front open %s\n' "$front"
   if [ "$full" = 0 ]; then grep -E '^(pr|tab|cloud|qa) ' "$old" || true; return 0; fi
   merge_runs "$front" || read_prs "$front"
-  awk -F'\t' 'NR > 1 && $2 != "-" { print "pr " $1 "\t" $2 " · " $3 " · " $9 " comments · " $5 }' "$fronts/$front/prs.tsv" 2>/dev/null || true
+  awk -F'\t' '
+    FILENAME == ARGV[1] { was[$1] = $0; next }
+    FNR == 1 || $2 == "-" { next }
+    $2 == "unread" { if (("pr " $1) in was) print was["pr " $1]; next }
+    { print "pr " $1 "\t" $2 " · " $3 " · " $9 " comments · " $5 }' "$old" "$fronts/$front/prs.tsv" 2>/dev/null || true
   for mark in "$fronts/$front"/.qa-*; do
     [ -f "$mark" ] || continue
     rm -f "$mark"
     printf 'qa %s\t%s\n' "${mark##*/.qa-}" "$(qa_unit "$front" "${mark##*/.qa-}" | tail -1)"
   done
+  ! has_cloud "$front" || sin-flow-cloud list >/dev/null 2>&1 </dev/null || true
   terms_state=""
   table=$(status_front "$front" 0)
   if awk -F'\t' '$8 == "?" { f = 1 } END { exit !f }' <<<"$table"; then grep -E '^(tab|cloud) ' "$old" || true
@@ -25,8 +38,8 @@ cmd_wait() {
   need_front "$front"
   only_coord "$front"
   snap="$d/.wait-$me" seen="$d/.seen-$me"
-  if [ -f "$snap.pid" ] && kill -0 "$(cat "$snap.pid")" 2>/dev/null; then echo "wait: one runs already"; return 0; fi
-  echo $$ > "$snap.pid"
+  if [ -f "$snap.pid" ] && pid_runs "$snap.pid"; then echo "wait: one runs already"; return 0; fi
+  pid_mark "$snap.pid"
   wait_pid="$snap.pid"
   touch "$seen"
   [ -f "$snap" ] || { : > "$snap"; quiet='^(tab|cloud) '; }
