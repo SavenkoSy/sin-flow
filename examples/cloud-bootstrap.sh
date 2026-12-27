@@ -125,7 +125,7 @@ while IFS= read -r req; do
   dir=$(dirname "$req")
   if fits "$dir" "$req"; then
     venvs="$venvs $(basename "$dir"):kept"
-  elif python3 -m venv --clear "$dir/.venv" >/dev/null 2>&1 && "$dir/.venv/bin/pip" install -q -r "$req" >/dev/null 2>&1; then
+  elif { [ ! -L "$dir/.venv" ] || rm "$dir/.venv"; } && python3 -m venv --clear "$dir/.venv" >/dev/null 2>&1 && "$dir/.venv/bin/pip" install -q -r "$req" >/dev/null 2>&1; then
     venvs="$venvs $(basename "$dir"):ok"
     checksum "$req" > "$dir/.venv/requirements.sum"
   else

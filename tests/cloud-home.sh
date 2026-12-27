@@ -202,9 +202,11 @@ cat > "$scratch/realbin/python3" <<'STUB'
 #!/bin/sh
 [ "$1 $2 $3" = "-m venv --clear" ] || exit 1
 echo "$4" >> "$(dirname "$0")/../venv.calls"
+[ ! -L "$4" ] || { find "$4/" -mindepth 1 -delete; echo "Error: Unable to create directory '$4'"; exit 1; }
 mkdir -p "$4/bin"
 printf '#!/bin/sh\n' > "$4/bin/python"
 cp "$4/bin/python" "$4/bin/pip"
+[ ! -f "$(dirname "$0")/../pip.fail" ] || echo "exit 1" >> "$4/bin/pip"
 chmod +x "$4/bin/python" "$4/bin/pip"
 STUB
 chmod +x "$scratch/realbin/python3"
@@ -217,5 +219,22 @@ has "bootstrap: the new environment is kept" "$(boot)" "venv: dep:kept"
 rm "$vm/dep/.venv/requirements.sum"
 printf '#!/bin/sh\nexit 1\n' > "$vm/dep/.venv/bin/python"
 has "bootstrap: an environment of the setup script that does not fit is made again" "$(boot)" "venv: dep:ok"
+linked="$scratch/vm/opt/env"
+link_env() {
+  rm -rf "$vm/dep/.venv" "$linked"
+  mkdir -p "$linked/bin"
+  printf '#!/bin/sh\nexit 1\n' > "$linked/bin/python"
+  chmod +x "$linked/bin/python"
+  ln -s "$linked" "$vm/dep/.venv"
+}
+link_env
+has "bootstrap: a linked environment that does not fit is made again" "$(boot)" "venv: dep:ok"
+[ -d "$vm/dep/.venv" ] && [ ! -L "$vm/dep/.venv" ] && ok || fail "bootstrap: the new environment is not in the real path"
+is_file "bootstrap: the folder behind the link stays" "$linked/bin/python"
+has "bootstrap: the environment in the real path is kept" "$(boot)" "venv: dep:kept"
+link_env
+touch "$scratch/pip.fail"
+has "bootstrap: a failed install after a removed link is said in the report" "$(boot)" "venv: dep:failed"
+is_file "bootstrap: a failed install keeps the folder behind the link" "$linked/bin/python"
 
 echo "cloud-home: $cases cases ok"
