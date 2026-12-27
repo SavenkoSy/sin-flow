@@ -3,7 +3,7 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 scratch=$(mktemp -d)
-trap 'jobs -p | xargs kill 2>/dev/null; pkill -f "^sleep 98[789]\.$$\$" || true; rm -rf "$scratch"' EXIT
+trap 'jobs -p | xargs kill 2>/dev/null || true; pkill -f "^sleep 98[789]\.$$\$" || true; rm -rf "$scratch"' EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 gate="$root/bin/sin-flow-gate"
 work="$scratch/work"
