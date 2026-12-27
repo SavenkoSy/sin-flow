@@ -43,6 +43,7 @@ n=$(($(cat "$FAKE/$name.n" 2>/dev/null || echo 0) + 1)); echo "$n" > "$FAKE/$nam
 if [ -f "$FAKE/$name.$n.json" ]; then cat "$FAKE/$name.$n.json"
 elif [ -f "$FAKE/$name.json" ]; then cat "$FAKE/$name.json"
 elif [ "$name" = terminal-list ]; then echo '{"ok":true,"result":{"terminals":[{"handle":"term_new1","agentIdentity":"claude"}]}}'
+elif [ "$name" = worktree-ps ]; then echo '{"ok":true,"result":{"worktrees":[]}}'
 else echo '{"ok":true,"result":{}}'; fi
 exit "$(cat "$FAKE/$name.rc" 2>/dev/null || echo 0)"
 EOF

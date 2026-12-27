@@ -58,7 +58,7 @@ flow_stage() {
   case "$stage" in
     plan|exec)
       n=$(flow_n_from_path "$first")
-      case "$n" in *[0-9]*) ;; *) n=$(flow_ticket_from_args "$args") ;; esac
+      case "$first:$n" in */work/*:?* | *:*[0-9]*) ;; *) n=$(flow_ticket_from_args "$args") ;; esac
       ;;
     sync|coordinator)
       n=$(printf '%s' "$first" | tr 'A-Z' 'a-z')

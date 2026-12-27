@@ -27,6 +27,7 @@ cat > "$scratch/stub/sin-flow-qa" <<'EOF'
 #!/usr/bin/env bash
 printf 'qa %s\n' "$*" >> "$CALLS"
 [ ! -f "$FAKE/qa.rc" ] || exit 1
+[ "$1" != wait ] || { cat "$FAKE/qa-wait.out" 2>/dev/null || true; exit 0; }
 cat "$FAKE/qa.tsv" 2>/dev/null || true
 EOF
 chmod +x "$scratch/stub/"*
@@ -44,7 +45,7 @@ other=https://github.com/o/r/pull/8
 git_mode='{"coordinator":"on"}'
 orca_mode='{"coordinator":"on","workspace":"orca"}'
 tabs() { jq -n --argjson t "${1:-[]}" '{ok: true, result: {terminals: $t, truncated: false}}' > "$FAKE/terminal-list.json"; }
-tab() { jq -cn --arg p "$1" --arg a "${2:-}" --arg v "${3:-live}" '{handle: "term_x", worktreePath: $p, agentIdentity: (if $a == "" then null else $a end), verdict: $v}'; }
+tab() { jq -cn --arg p "$1" --arg a "${2:-}" --arg v "${3:-live}" '{handle: "term_x", lastOutputAt: ((now - 2400) * 1000), worktreePath: $p, agentIdentity: (if $a == "" then null else $a end), verdict: $v}'; }
 prjson() { jq -cn --arg u "$1" --arg s "$2" --arg h "${3:-0000000000000000000000000000000000000000}" '{url: $u, state: $s, headRefOid: $h}'; }
 viewed() { prjson "$@" > "$FAKE/gh-view.json"; }
 listed() { printf '[%s]' "$(prjson "$@")" > "$FAKE/gh-list.json"; }
@@ -194,11 +195,12 @@ fresh; shut 29; sweep; quiet "sweep: closed 29 minutes ago"
 fresh; shut; addu front-w v -; sets front-w v cwd "$wt" state closed; sweep; quiet "sweep: a second unit closed now on the same folder"
 fresh; aged front-w u 90; sweep; quiet "sweep: a unit that is not closed"
 fresh; echo x > "$wt/new"; shut; addu front-w v -; sets front-w v cwd "$wt" state closed; aged front-w v 45; clear; sweep
-eq "sweep: one line for one kept workspace" "$out" "kept: u · an uncommitted change"
+eq "sweep: silent when it did nothing" "$rc:$out" "0:"
+eq "sweep: one line for one kept workspace" "$(cat "$FLOW_HOME/sweep/kept-front-w")" "kept: u · an uncommitted change"
 eq "sweep: no gh call for a dirty tree" "$(count 'gh ')" 0
 case_done
 fresh; shut; addu front-w v -; sets front-w v cwd "$wt" pr "$url" state closed; aged front-w v 45; viewed "$url" OPEN; clear; sweep
-eq "sweep: the PR of each unit on the folder counts" "$out" "kept: u · an open PR: $url"
+eq "sweep: the PR of each unit on the folder counts" "$(cat "$FLOW_HOME/sweep/kept-front-w")" "kept: u · an open PR: $url"
 case_done
 fresh; workerok; tabs "[$(tab "$wt" claude)]"; run co adopt front-w a term_x
 eq "adopt: the folder of the tab" "$(cellof front-w a cwd)" "$wt"
@@ -218,5 +220,63 @@ eq "sweep: only a coordinator" "$rc" 1
 has "sweep: the refusal" "$out" "only a coordinator does this"
 [ -d "$wt" ] || fail "sweep: a tab that is no coordinator removed a folder"
 case_done
+
+plan_of() { mkdir -p "$FLOW_HOME/work/$1/$2"; printf '# x\n\nstatus: shipped\nbranch: %s (new)\n\n## Files\nbranch: other\n' "$br" > "$FLOW_HOME/work/$1/$2/plan.md"; }
+fresh; sets front-w u cwd "$APP" key demo id gh-1; plan_of demo gh-1; close_u; removed "a unit in the main checkout, the plan names its branch"
+[ -f "$APP/a" ] || fail "the main checkout is gone"
+fresh; sets front-w u cwd "$APP" pr "$url"; jq -n --arg b "$br" --arg u "$url" --arg h "$(git -C "$wt" rev-parse HEAD)" '{url: $u, state: "MERGED", headRefOid: $h, headRefName: $b}' > "$FAKE/gh-view.json"
+close_u; removed "a unit in the main checkout, its PR names the branch"
+fresh; mk front-o; addu front-o v -; sets front-o v cwd "$APP" key demo id gh-1 state live; plan_of demo gh-1; close_u
+kept_for "a live unit whose plan names the branch" "the unit v of the front front-o uses it"
+
+mkdir -p "$FLOW_HOME/profiles/demo"
+merged_exec() {
+  fresh
+  printf -- '---\nkey: demo\nrepo.slug: o/r\n%s\n---\n' "$1" > "$FLOW_HOME/profiles/demo/profile.md"
+  sets front-w u key demo stage "${2:-exec}" target "$FLOW_HOME/work/demo/gh-1/plan.md" pr "$url"
+  prjson "$url" MERGED "$(git -C "$wt" rev-parse HEAD)" | jq '. + {mergeCommit: {oid: "feedface"}}' > "$FAKE/gh-view.json"
+  clear
+}
+merged_exec "qa.check: on"; close_u
+has "QA: the line" "$out" "QA: gh-1 waits"
+eq "QA: one row" "$(count "qa wait demo gh-1 feedface $url")" 1
+case_done
+merged_exec "qa.check: on"; echo "JOINED: the set qa-set-1 takes it" > "$FAKE/qa-wait.out"; close_u
+has "QA joined: the line" "$out" "QA: JOINED: the set qa-set-1 takes it"
+case_done
+merged_exec "qa.check: on"; printf 'gh-1\tfeedface\t%s\t2026-01-01\n' "$url" > "$FAKE/qa.tsv"; close_u
+eq "QA: a row that waits gets no second one" "$(count 'qa wait demo')" 0
+case_done
+merged_exec "qa.check: on"; printf 'd\tdemo\tgh-1\t%s\tx\n' "$url" > "$FLOW_HOME/qa.tsv"; close_u; rm "$FLOW_HOME/qa.tsv"
+eq "QA: a PR that QA checked gets no row" "$(count 'qa wait demo')" 0
+case_done
+merged_exec "qa.check: on"; viewed "$url" MERGED "$(git -C "$wt" rev-parse HEAD)"; close_u
+has "QA: no merge commit" "$out" "QA: no row for $url"
+eq "QA: no merge commit, the unit closes" "$(cellof front-w u state)" closed
+case_done
+merged_exec ""; close_u; eq "no qa.check: no row" "$(count 'qa wait demo')" 0; case_done
+merged_exec "qa.check: on" qa; close_u; eq "a QA unit gets no row" "$(count 'qa wait demo')" 0; case_done
+
+ps_is() { jq -n --arg s "$1" --arg m "$2" '{ok: true, result: {worktrees: [{agents: [{address: "term_x", state: $s, workingMode: $m, mainAgent: {state: "done"}, programStatus: {message: "1 shell still running"}}]}]}}' > "$FAKE/worktree-ps.json"; }
+stays_open() {
+  eq "$1: exit 3" "$rc" 3
+  eq "$1: one line" "$out" "kept: u · $2, close it later or with --stop"
+  eq "$1: the state" "$(cellof front-w u state)" merged
+  eq "$1: no stop, no close" "$(count 'orca terminal send')$(count 'orca terminal close')" 00
+  [ -d "$wt" ] || fail "$1: the folder is gone"
+  case_done
+}
+own_tab() { fresh; sets front-w u handle term_x title exec-u pr "$url"; viewed "$url" MERGED "$(git -C "$wt" rev-parse HEAD)"; tabs "[$(tab "$wt" claude)]"; clear; }
+own_tab; ps_is working -; close_u; stays_open "close: an agent that works" "its agent works"
+own_tab; ps_is working monitoring; close_u; stays_open "close: a background task" "its background task runs"
+own_tab; close_u; stays_open "close: no state from Orca" "Orca gives no state for its agent"
+own_tab; echo '{"ok":true,"result":{}}' > "$FAKE/worktree-ps.json"; close_u; stays_open "close: no list from Orca" "no full tab list from Orca"
+own_tab; ps_is working -; close_u --stop
+eq "close --stop: an agent that works" "$rc:$(cellof front-w u state)" 0:closed
+[ -d "$wt" ] || fail "close --stop: the folder is gone"
+case_done
+fresh; tabs "[$(tab "$wt" | jq -c '.lastOutputAt = (now - 600) * 1000')]"; close_u; kept_for "a shell in use" "a shell in it was in use 10 min ago"
+fresh; tabs "[$(tab "$wt" | jq -c '.lastOutputAt = null')]"; close_u; removed "a shell with no time and no process"
+fresh; tabs "[$(tab "$wt" | jq -c '.lastOutputAt = (now - 2400) * 1000')]"; close_u; removed "a shell that rests for 40 minutes"
 
 echo "front-workspace: $cases cases ok"

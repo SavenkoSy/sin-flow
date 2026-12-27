@@ -59,6 +59,11 @@ expect_has "scope on a JSON ticket.md" "SCOPE ticket.md is JSON" "$out"
 printf 'Export\n\n- The list shows the paid orders only.\n- The export holds one row\n  for each order.\n' > "$qa/ticket.md"
 
 scope_file "The list shows the paid orders only."
+sed -i.bak 's/^none$/AC2: the PR body states the numbers/' "$qa/scope.md"
+run scope "$qa"
+expect_eq "an AC line below another heading is no criterion" "SCOPE ok: 2 AC" "$out"
+
+scope_file "The list shows the paid orders only."
 sed -i.bak '/^## Rulings$/d' "$qa/scope.md"
 run scope "$qa"
 expect_eq "scope with an absent heading rc" 1 "$rc"
@@ -206,6 +211,37 @@ printf '## Decisions (locked)\n\n- The import keeps the old\n  price of a sale.\
 run conditions "$qa"
 expect_eq "a ruling quoted from decisions.md rc" 0 "$rc"
 rm -f "$qa/decisions.md"
+
+plan="$scratch/plan"
+mkdir -p "$plan"
+printf '# Plan\n\n## Decisions (locked)\n\n- The import keeps the old price of a sale.\n\n## Rulings\n\n- Ruling: the panel covers the text at 320 px.\n\n## Tasks\n\n- write the panel\n\n## Boundaries\n\nNever: a second import.\n' > "$plan/plan.md"
+printf 'Ruling: a merged id stays valid\nunit 1: done\n' > "$plan/progress.md"
+run decisions "$qa" "$plan"
+expect_eq "decisions rc" 0 "$rc"
+expect_eq "decisions takes the decisions, the rulings and the boundaries" "$(printf -- '- The import keeps the old price of a sale.\n- Ruling: the panel covers the text at 320 px.\nNever: a second import.\nRuling: a merged id stays valid')" "$(cat "$qa/decisions.md")"
+echo "Ruling: the owner accepts the wait" >> "$plan/progress.md"
+run decisions "$qa" "$plan"
+expect_eq "a later round adds only the new line" "DECISIONS 5 lines" "$out"
+{ good; cond C05 3 3 9 P1 ruling api "covers the text at 320"; } > "$qa/conditions.tsv"
+run conditions "$qa"
+expect_eq "a ruling of the plan is an oracle rc" 0 "$rc"
+run decisions "$qa" "$scratch/no-plan"
+expect_eq "decisions with no plan rc" 0 "$rc"
+rm -f "$qa/decisions.md"
+
+good > "$qa/conditions.tsv"
+{ header; cond G01 3 3 9 P1; } > "$qa/conditions.gap.tsv"
+{ header; cond S101 3 3 9 P1; } > "$qa/conditions.sib-B1.tsv"
+run conditions "$qa"
+expect_eq "conditions takes the rows of the added files" "CONDITIONS ok: P0 1 P1 4 P2 1" "$out"
+expect_eq "the first rows stay as they are" "$(good)" "$(head -5 "$qa/conditions.tsv")"
+cases=$((cases + 1))
+[ ! -e "$qa/conditions.gap.tsv" ] || fail "an added file stays after its rows are taken"
+{ header; cond C01 3 3 9 P1; } > "$qa/conditions.gap.tsv"
+run conditions "$qa"
+expect_eq "an added row with a taken id rc" 1 "$rc"
+expect_eq "an added row with a taken id" "CONDITIONS conditions.gap.tsv: the id C01 is taken in conditions.tsv" "$out"
+rm "$qa/conditions.gap.tsv"
 
 surface_case() {
   printf '%s\n' "${@:4}" > "$qa/files.txt"
@@ -492,16 +528,66 @@ verdict
 expect_eq "browser lines alone do not stop PASS rc" 0 "$rc"
 expect_eq "browser lines alone do not stop PASS" "QA PASS · round 1 · P0 1/1 · P1 2/2 · blocked 0 · bugs 0" "$out"
 expect_has "a browser line with no validator is noted" "| X2 | - | ui | noted | bug |  | not validated |" "$(cat "$r/verdict.md")"
-{ row id class reason bug; row C01 bug "the export drops a row" B1; row X2 bug "the export drops a row" B1; } > "$r/triage.tsv"
+{ row id class reason bug; row C01 bug "the export drops a row" B1; row X2 bug "the export drops a row" B1; row X3 environment "a host fault" ""; } > "$r/triage.tsv"
 run bugs "$qa" 1
 expect_eq "bugs names the bug with a condition row" "VALIDATE B1 C01,X2" "$out"
 { row id class reason bug; row X1 environment "a host fault" ""; } > "$r/triage.tsv"
 verdict
-expect_eq "a browser line with no class rc" 3 "$rc"
-expect_has "a browser line with no class is blocked" "| X2 | - | ui | blocked |  |  | not triaged |" "$(cat "$r/verdict.md")"
-rm "$r/triage.tsv"
+expect_eq "a server error with no class rc" 3 "$rc"
+expect_has "a server error with no class is blocked" "| X3 | - | ui | blocked |  |  | not triaged |" "$(cat "$r/verdict.md")"
+expect_has "a browser line with no class is noted" "| X2 | - | ui | noted |  |  | browser line: FAULT 1x webkit /a: console.error other |" "$(cat "$r/verdict.md")"
 run bugs "$qa" 1
-expect_eq "bugs with no triage file rc" 2 "$rc"
+expect_eq "bugs names the rows that need triage" "TRIAGE X3" "$out"
+rm "$r/triage.tsv"
+sed -i.bak '/^X3/d' "$r/results-ui.tsv"
+run bugs "$qa" 1
+expect_eq "browser lines alone need no triage" "BUGS none: 3 browser lines noted" "$out"
+verdict
+expect_eq "browser lines with no triage do not stop PASS rc" 0 "$rc"
+run bugs "$qa" 9
+expect_eq "bugs with no round folder rc" 2 "$rc"
+
+new_qa
+{ header; cond C01 4 4 16 P0 AC1 ui; cond C02 3 3 9 P1 AC1 ui; cond C03 3 3 9 P1 AC1 ui; } > "$qa/conditions.tsv"
+{ row id status evidence note; row C01 fail evidence/C01.txt old; row C03 pass evidence/C03.txt ""; } > "$r/results-ui.tsv"
+{ row id status evidence note; row C01 pass evidence/C01.txt ""; row X1 fail "" "FAULT a"; } > "$r/results-ui.1.tsv"
+{ row id status evidence note; row C02 pass evidence/C02.txt ""; row X1 fail "" "FAULT b"; } > "$r/results-ui.2.tsv"
+evidence C01 C02 C03
+run bugs "$qa" 1
+expect_eq "bugs joins the parts of a run" "BUGS none: 2 browser lines noted" "$out"
+expect_eq "each part gives its rows one time" "C01 C02 C03 X101 X201" "$(cut -f1 "$r/results-ui.tsv" | grep -v id | sort | tr '\n' ' ' | sed 's/ $//')"
+verdict
+expect_eq "the verdict of a run in parts" "QA PASS · round 1 · P0 1/1 · P1 2/2 · blocked 0 · bugs 0" "$out"
+
+new_qa
+mkdir -p "$qa/pr/7" "$qa/pr/8"
+echo app/a.rb > "$qa/pr/7/files.txt"
+printf 'app/a.rb\napp/b.rb\n' > "$qa/pr/8/files.txt"
+{ row a7 sha7 https://github.com/o/r/pull/7; row a8 sha8 https://github.com/o/r/pull/8; } > "$qa/set.tsv"
+{ header; cond C01 4 4 16 P0; } > "$qa/conditions.tsv"
+echo app/z.rb > "$qa/pr/8/files.txt"
+run conditions "$qa"
+expect_eq "a PR of the set with no condition rc" 1 "$rc"
+expect_has "a PR of the set with no condition" "CONDITIONS #8: no row with run yes for this PR" "$out"
+echo "#8: only a package manifest" > "$qa/no-conditions.txt"
+run conditions "$qa"
+expect_eq "a PR of the set with a reason rc" 0 "$rc"
+rm "$qa/no-conditions.txt"
+printf 'app/a.rb\napp/b.rb\n' > "$qa/pr/8/files.txt"
+{ header; cond C01 4 4 16 P0; cond C02 3 3 9 P1 AC1 api "" app/b.rb; } > "$qa/conditions.tsv"
+{ row id status evidence note; row C01 pass evidence/C01.txt ""; row C02 fail evidence/C02.txt "status 404"; } > "$r/results-api.tsv"
+{ row id class reason bug; row C02 bug "the path is absent" B1; } > "$r/triage.tsv"
+{ row bug reproduced evidence; row B1 yes evidence/B1.txt; } > "$r/validated.tsv"
+evidence C01 C02
+verdict
+expect_eq "the verdict of a set rc" 1 "$rc"
+expect_eq "the verdict of a set names each PR" "$(printf 'QA FAIL · round 1 · P0 1/1 · P1 0/1 · blocked 0 · bugs 1\nPR: https://github.com/o/r/pull/7 · PASS · P0 1/1 · P1 0/0 · blocked 0 · bugs 0\nPR: https://github.com/o/r/pull/8 · FAIL · P0 1/1 · P1 0/1 · blocked 0 · bugs B1')" "$out"
+expect_eq "a set gives one row of qa.tsv for each PR" "$(row "$(date +%F)" demo 7 https://github.com/o/r/pull/7 def5678 1 PASS 1/1 0/0 0 0; row "$(date +%F)" demo 7 https://github.com/o/r/pull/8 def5678 1 FAIL 1/1 0/1 0 1)" "$(tail -2 "$FLOW_HOME/qa.tsv")"
+mkdir -p "$qa/r2/evidence"
+{ row id status evidence note; row C02 pass evidence/C02.txt ""; } > "$qa/r2/results-api.tsv"
+echo ok > "$qa/r2/evidence/C02.txt"
+run verdict "$qa" 2 demo 7-qa1 https://github.com/o/r/pull/9
+expect_eq "round 2 of a set is one row of the fix PR" "QA PASS · round 2 · P0 1/1 · P1 1/1 · blocked 0 · bugs 0" "$out"
 
 run nope
 expect_eq "unknown mode rc" 2 "$rc"

@@ -40,7 +40,7 @@ A multi-ticket plan goes to every ticket's issue.
 
 ## Step 10 — Hand off to sin-flow:exec and end the turn
 
-The coding stage starts **immediately** — no "shall I start?". **The launch is the last write to the
+The coding stage starts **immediately** — no "shall I start?". An open question holds its unit or its step in exec, never the hand-off. **The launch is the last write to the
 plan file.** A later change goes into the file, and one line tells the user to pass it to the running exec.
 
 **An old ledger.** `work/<key>/<id>/progress.md` that already holds `Plan <id>: shipped` or `Plan <id>: blocked` is

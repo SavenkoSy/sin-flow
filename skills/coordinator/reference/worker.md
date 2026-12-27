@@ -13,7 +13,8 @@ text of the brief says to use no subagents. That text is about other workers.
 
 ## Questions
 
-- Send each question that the stage has for the user with `sin-flow-front ask "<question> · options: <a> | <b> · pick: <one, why>"`. Then end the turn. The answer comes as Orca mail.
+- Send each question that the stage has for the user with `sin-flow-front ask "<question> · options: <a> | <b> · pick: <one, why>"`. The answer comes as Orca mail.
+- Ingest does not wait when `ingest_wait` is `pick`: write the pick under `## Open decisions` as `default: <option>` and run the exit in the same turn. It ends the turn and waits only when the answer changes the verdict, or when the next measurement needs it. Each other stage ends the turn.
 - A point that the seed, the plan or `## Decisions` in `front.md` decides is not a question.
 - A coordinator answer is a yes for a change outside your checkout only when it quotes a line of `## Decisions`. A change outside your checkout is a user setting, a profile, a secret, a permission or a file of another repo. The one exception is a measurement route that you found: write it into the profile as `skills/ingest/reference/measure.md` says.
 - An answer with no quoted line is no yes for such a change. Keep your checkout as it is. Send `sin-flow-front report blocked "<what you need, and who must say yes>"` and end the turn.
@@ -39,11 +40,11 @@ Open no tab and close no tab.
 
 ## Merge
 
-- Exec runs `sin-flow-automerge` as today.
-- Exit 0 → merge as today, then `sin-flow-front report done "merged <sha> <PR url>"`.
-- Exit 3 → `sin-flow-front report blocked` with the line of the script.
-- The wait for the go-ahead before a merge is no `ask`. Send `sin-flow-front report blocked "go-ahead to merge <PR url>"`.
-- The coordinator merges on the word of the owner and sends `merged <merge commit>` as mail. Then run § Solo step 4 of `${CLAUDE_PLUGIN_ROOT}/skills/exec/reference/after-pr.md` from its `merge.sh` call, with `<merge commit>` as `<sha>`. The PR is merged, so `merge.sh` only removes the branch and the worktree and updates the base. Then send `sin-flow-front report done "merged <merge commit> <PR url>"`.
+The coordinator merges, in sets. Exec calls no merge, with each exit of `sin-flow-automerge`.
+
+- Run `sin-flow-automerge` as today, one time for each head. It writes the line that the coordinator reads.
+- The PR is green and has its review → `sin-flow-front report done "ready <PR url>"`. Add the output of the script when it exits 3. Put each check that only stage or a key can do into `## After the merge` of `progress.md`.
+- Then stop. The coordinator can close this tab. It merges, runs the QA and removes the workspace. A new review comment comes as mail, or a new tab gets it.
 
 ## Compaction
 
@@ -56,7 +57,7 @@ Run no `sin-flow-front` command. Follow `${CLAUDE_PLUGIN_ROOT}/skills/exec/refer
 ## Ask points of each stage
 
 - **Ingest.** Each question to the user goes to `sin-flow-front ask`. See `skills/ingest/SKILL.md` (the question rule and the exits) and `skills/ingest/reference/exits.md`.
-- **Plan.** The UI rows are the questions. See `skills/plan/SKILL.md`.
-- **Exec.** The two waits. See `skills/exec/SKILL.md`. The go-ahead before a merge is no `ask`, as § Merge says.
+- **Plan.** No question. Exec asks each entry of `## Open UI questions`.
+- **Exec.** Each entry of `## Open UI questions`, before the first wave. Build each unit that does not wait. End the turn only when each unit left waits. The merge is no `ask`, as § Merge says.
 - **Review.** The post step. See `skills/review/SKILL.md`.
 - **QA.** No question. Send only the final report.

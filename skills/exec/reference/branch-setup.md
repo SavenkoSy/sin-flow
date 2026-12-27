@@ -17,5 +17,10 @@
   step>`. A hook denies it →
   link the main checkout's `node_modules` when its lockfile is the same (`cmp`) and its `.bin` exists; otherwise
   ledger `Ruling: packages missing — <folder>`, go on, and name the install command in the final message.
-- Each name in `repo.local_files` that this checkout lacks and `repo.path` has → `cp -p <repo.path>/<name>
-  <name>`, a real copy. Ledger `Base: <ref> (<why>)` and `Copied: <names>`.
+- The checkout is on a branch → run `sin-flow-worktree --repo <repo.path> --name <id> --branch <that branch> --base <base>`.
+  It copies each file of `repo.local_files` that this checkout lacks, and prints `state: resume` and one `copied:` line
+  for each file. Do not copy one by hand. Ledger `Base: <ref> (<why>)` and `Copied: <names>`.
+- Look for the same work of another person, one call: `sin-flow-gh pr list --state open --limit 100 --json
+  number,author,title,files --jq '.[] | "\(.number) \(.author.login) \(.title) \([.files[].path] | join(" "))"' >
+  <workspace>/open-prs.txt`, then `grep` it for the files of the plan. A PR already does a unit → drop that unit, and name
+  the PR in the final message. The call fails → go on.

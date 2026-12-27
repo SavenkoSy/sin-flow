@@ -42,8 +42,8 @@ and ledger it.
 **Wave gate** — only when `gates.cadence: wave`. When the wave's implementers returned and every fix loop closed:
 `sin-flow:shipper` mode `gate`, `label: wave-<k>`. It returns `STATUS: green | red` and, on red, `TAIL:`. Red →
 attribute by the failing paths to a unit and run one fix round there (the tail is the finding). A failing spec no unit
-touches → one `sin-flow:implementer` (grid role `fix`) runs it alone 3 times on `origin/<base>` in a scratch `git
-worktree add --detach`, then removes it. Red on the base → `Ruling: base red — <spec>`; green on the base → the same
+touches → one `sin-flow:implementer` (grid role `fix`) runs it alone 3 times on `origin/<base>` in a scratch copy
+(`git clone -q --shared . <scratchpad>/base`, then check out that SHA there; Orca lists each git worktree). Red on the base → `Ruling: base red — <spec>`; green on the base → the same
 implementer runs it alone 3 times on this branch: green → `Ruling: flaky under load — <spec>`, red → one fix round for
 the unit whose files the spec imports. A ruled spec is left out of the next gate's `commands` (the last
 `gate-<label>.commands`) through the runner's own exclude option, written as `**/<file name>` (`()[]` are glob syntax),

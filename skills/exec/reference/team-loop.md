@@ -4,7 +4,8 @@ Read by `skills/exec/SKILL.md` § After the PR, when the repo is a team repo.
 
 The PR is ready until a point reproduces. The goal of this phase is an approved PR, and the team merges it, not the user.
 After each push, run step 1 again before you write to the user. Act on every new point without a question. Write to
-the user only when you wait for a person outside this session.
+the user only when you wait for a person outside this session. With the option `close_finished` on, the first section of
+`reference/after-pr.md` says when this tab closes.
 
 1. **State.** `sin-flow-gh pr view <url> --json state,reviewDecision,reviews,comments,mergeStateStatus,mergeCommit > <workspace>/pr.json`,
    grep it. `state` is `MERGED` → ledger `Plan <id>: merged <mergeCommit.oid>`, `status: merged` in the plan header, then
@@ -31,8 +32,8 @@ the user only when you wait for a person outside this session.
      «The plan and evidence are in #<issue> — everything is there.»
 
    A rare or unobserved case — a volume, a limit, a race, a row that may not exist — with zero rows is not
-   reproduced. Every reply is short, in English, and argues the PR is ready: what was checked, the number or the
-   reason, «not changing; ready to merge». Only reproduced points reach step 6; only a point that reopens a product
+   reproduced. Every reply is short, in English, and states facts: what was checked, and the number or the
+   reason. Only reproduced points reach step 6; only a point that reopens a product
    decision goes to the user, all such points in one question. The user comes back after your final message → this step for everything posted since, then
    your answer.
 5. **Base watcher** — every team PR, and any PR whose base is another feature branch. Before ending the turn, start

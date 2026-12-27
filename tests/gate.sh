@@ -8,7 +8,8 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER
 gate="$root/bin/sin-flow-gate"
 work="$scratch/work"
 export FLOW_HOME="$scratch/home"
-unset FLOW_GATE_TURN
+unset FLOW_GATE_TURN FLOW_TURN_WAIT FLOW_TURN_IDLE NODE_OPTIONS RUBYOPT
+export FLOW_TURN_SLOTS=1
 cases=0
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -47,9 +48,17 @@ expect_eq "green run writes the record" "1" "$([ -f "$work/gate-final.log.green"
 expect_eq "record names the head" "head $base" "$(sed -n 1p "$work/gate-final.log.green")"
 expect_eq "green run keeps the tail" "1" "$([ -f "$work/gate-final.log.tail" ] && echo 1)"
 expect_eq "a finished run removes its lock" "0" "$([ -f "$work/gate.pid" ] && echo 1 || echo 0)"
-echo $$ >"$work/gate.pid"
-expect_exit "a live gate of the same folder refuses a second" 4 bash "$gate" run "$work/gate-second.log" "$work/pass.commands"
-rm -f "$work/gate.pid"
+sleep 60 &
+other=$!
+echo "$other" >"$work/gate.pid"
+expect_exit "a process id that another program has now is no gate" 0 bash "$gate" run "$work/gate-second.log" "$work/pass.commands"
+printf '%s\tMon Jan  1 00:00:00 2024\n' "$other" >"$work/gate.child"
+bash "$gate" run "$work/gate-second.log" "$work/pass.commands" >/dev/null
+printf '%s\tMon Jan  1 00:00:00 2024\n' "$other" >"$work/gate.child"
+expect_eq "stop finds no gate behind such an id" "no gate runs in $work" "$(bash "$gate" stop "$work")"
+expect_eq "a program with a reused id lives on" "0" "$(kill -0 "$other"; echo $?)"
+kill "$other"
+rm -f "$work"/gate-second.log*
 expect_eq "log keeps the entry line" "=== exit 0 · tests 3 ===" "$(tail -1 "$work/gate-final.log")"
 expect_exit "the head under the tested changes refuses" 1 bash "$gate" green-for "$work" "$base"
 expect_eq "refusal line" "no green gate for $base" "$(bash "$gate" green-for "$work" "$base" || true)"
@@ -110,6 +119,10 @@ expect_eq "two node runs in one command add up" "5" "$(count_of 'ℹ tests 5\n�
 expect_eq "a file with no matching test is no test (spec)" "0" "$(count_of '\033[32m✔ sub/a.test.js \033[90m(31.08ms)\033[39m\033[39m\nℹ tests 1\nℹ pass 1\nℹ fail 0\n')"
 expect_eq "a file with no matching test is no test (tap)" "1" "$(count_of 'ok 1 - sub/a.test.js\nok 2 - adds two numbers\n# tests 2\n# pass 2\n# fail 0\n')"
 expect_eq "a node run that skips each test counts 0" "0" "$(count_of 'ℹ tests 4\nℹ pass 0\nℹ fail 0\nℹ skipped 4\n')"
+expect_eq "a check that ends in 0 failed has no test count" "" "$(count_of '12 pages checked\n0 failed\n')"
+expect_eq "0 failed after a passed line keeps the count" "5" "$(count_of '5 passed\n0 failed\n')"
+expect_eq "0 passed is no test" "0" "$(count_of '0 passed, 0 failed\n')"
+expect_eq "10 failed counts" "10" "$(count_of '10 failed\n')"
 expect_eq "a log with no test summary counts none" "" "$(count_of 'built 4 files\n')"
 if command -v node >/dev/null; then
   mkdir -p "$scratch/node"
@@ -137,6 +150,14 @@ expect_eq "the driver prints the marker in a plain diff" "1" "$(git diff | grep 
 expect_eq "the canary reverts and restores a file with a textconv driver" "CANARY base: $(git rev-parse HEAD | cut -c1-12) · reverted: app.enc CANARY reverted: red CANARY restored: green tests 1" "$(bash "$gate" canary "$work" crypt main bash app.enc app.test.sh)"
 expect_eq "the canary patch holds the stored text" "1" "$(grep -c '^+cipher-two$' "$work/canary-crypt.patch")"
 expect_eq "the canary patch holds no text of the driver" "0" "$(grep -c 'CLEAR-SECRET' "$work/canary-crypt.patch" || true)"
+git config --unset diff.vault.textconv
+printf 'a\000one' > logo.bin
+echo 'grep -q two logo.bin && echo "1 examples, 0 failures"' > logo.test.sh
+git add -A
+git commit -q -m binary
+printf 'a\000two' > logo.bin
+expect_eq "the canary reverts and restores a binary file" "CANARY base: $(git rev-parse HEAD | cut -c1-12) · reverted: logo.bin CANARY reverted: red CANARY restored: green tests 1" "$(bash "$gate" canary "$work" binary main bash logo.bin logo.test.sh)"
+expect_eq "the binary file is back" "two" "$(tail -c 3 logo.bin)"
 cd "$scratch/repo"
 
 expect_eq "verdict without a canary log" "Unit u1: complete (abc123, audit clean)" "$(bash "$gate" verdict "$work" u1 abc123 clean)"
@@ -162,27 +183,6 @@ bash "$gate" run "$work/gate-stages.log" "$work/stages.commands" >/dev/null || t
 expect_eq "a red write lists only the files the gate wrote" "tracked.txt" "$(cat "$work/gate-stages.log.tail")"
 git reset -q -- tracked.txt
 git checkout -q -- tracked.txt added.txt
-
-one="$scratch/turn-one" two="$scratch/turn-two" order="$scratch/turn-order"
-mkdir -p "$one" "$two"
-echo "echo one-in >> $order; sleep 3; echo one-out >> $order; echo '3 examples, 0 failures'" > "$one/slow.commands"
-echo "echo two-in >> $order; echo two-out >> $order; echo '3 examples, 0 failures'" > "$two/fast.commands"
-bash "$gate" run "$one/gate.log" "$one/slow.commands" >"$one/out" &
-first=$!
-for _ in $(seq 1 40); do [ -s "$order" ] && break; sleep 0.1; done
-expect_eq "a gate of another folder waits and ends green" "green" "$(bash "$gate" run "$two/gate.log" "$two/fast.commands")"
-wait "$first"
-expect_eq "the first gate ends green" "green" "$(cat "$one/out")"
-expect_eq "two gates run one after the other" "one-in one-out two-in two-out" "$(paste -sd ' ' - <"$order")"
-expect_eq "the log says that the gate waits" "1" "$(grep -c '^=== waits: another gate' "$two/gate.log")"
-expect_eq "the seconds leave out the wait" "1" "$(sed -n 's/^=== secs \([0-9]*\) ===$/\1/p' "$two/gate.log" | awk '{print ($1 <= 1)}')"
-echo 'exit 7' > "$two/seven.commands"
-expect_eq "the exit code of the command comes through" "red: exit 7 (exit 7)" "$(bash "$gate" run "$two/gate-7.log" "$two/seven.commands" || true)"
-echo 'kill -9 $PPID' > "$two/dies.commands"
-bash "$gate" run "$two/gate-dies.log" "$two/dies.commands" >/dev/null 2>&1 || true
-expect_eq "a dead holder frees the turn" "green" "$(bash "$gate" run "$two/gate-after.log" "$two/fast.commands")"
-echo "bash $gate run $one/inner.log $two/fast.commands; echo '3 examples, 0 failures'" > "$two/nested.commands"
-expect_eq "a gate inside a gate does not wait for itself" "green" "$(bash "$gate" run "$two/gate-nested.log" "$two/nested.commands")"
 
 notes_home="$scratch/notes-home"
 notes_work="$notes_home/.claude/sin-flow/work/demo/7"

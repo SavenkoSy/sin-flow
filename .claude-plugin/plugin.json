@@ -105,6 +105,14 @@
       "min": 0,
       "max": 90
     },
+    "heavy_slots": {
+      "type": "number",
+      "title": "Heavy commands at a time",
+      "description": "How many type checks, production builds, full test runs and gates run at the same time on this computer, in all sessions together. Another one waits for its turn, 15 minutes at the most. When the computer is short of memory, only one runs. 0: nothing waits.",
+      "default": 2,
+      "min": 0,
+      "max": 20
+    },
     "tab_plugins_off": {
       "type": "string",
       "title": "Plugins off in stage tabs",
@@ -137,6 +145,16 @@
         "off"
       ],
       "default": "on"
+    },
+    "account_pick": {
+      "type": "string",
+      "title": "Account of new work",
+      "description": "Which Claude account starts a new tab or cloud session when you name none and have more than one. limit: the account of the caller, until it is full. spend: the account whose unused room goes soonest at its reset. Running work never moves. The profile key accounts lists the accounts that one repo may use.",
+      "options": [
+        "limit",
+        "spend"
+      ],
+      "default": "limit"
     },
     "models_strong": {
       "type": "string",
@@ -201,6 +219,13 @@
       "description": "Where sin-flow-worktree makes the worktree of each stage: git, orca, or a path to your own script. orca also turns on the Stop hook that marks the Orca worktree read.",
       "default": "git"
     },
+    "same_view_first": {
+      "type": "number",
+      "title": "Equal pages: cases that you still see",
+      "description": "For merge.auto. A PR that changes only logic in a screen file can merge without you when the old and the new page are equal to the pixel at 390 and 1280. The number is how many of the first such PRs still wait for you. 0: none waits. Empty: each one waits, and no picture is compared.",
+      "min": 0,
+      "max": 1000
+    },
     "coordinator": {
       "type": "string",
       "title": "Coordinator",
@@ -222,6 +247,21 @@
       "description": "How many units of one front run at one time. 0: no cap.",
       "default": 3,
       "min": 0
+    },
+    "close_finished": {
+      "type": "string",
+      "title": "Close finished tabs",
+      "description": "on: a Stop hook starts sin-flow-front sweep in the background. It closes a tab that the hand-off opened when its PR waits only for the merge of a coordinator or of another person, and after the merge when you merge it. It removes the workspace of a merged PR, and opens a new exec tab for a later review comment. It needs Orca and the option coordinator. off: a tab stays open until the merge, and a coordinator removes the workspaces.",
+      "options": [
+        "off",
+        "on"
+      ],
+      "default": "off"
+    },
+    "front_words": {
+      "type": "string",
+      "title": "Words of the start card and the live line",
+      "description": "The words that the coordinator scripts print for you, in your language, separated by |, in this order: Now|running|From you|Next|Done|nothing|Goal|First|Then|Not now|What can break it|Changed from your words|merge. An empty place or no value: the English word."
     },
     "codex_model_front": {
       "type": "string",
@@ -348,6 +388,20 @@
       "default": 30,
       "min": 1,
       "max": 3600
+    },
+    "cloud_return_minutes": {
+      "type": "number",
+      "title": "Return of a silent cloud start",
+      "description": "Minutes without a sign of life after which a cloud start comes back to this machine by itself. A start that fails comes back at once. 0: it does not come back, and the watcher marks it as blocked.",
+      "default": 0,
+      "min": 0,
+      "max": 60
+    },
+    "cloud_accounts": {
+      "type": "string",
+      "title": "Accounts with a cloud environment",
+      "description": "Space-separated config folders of the accounts that can start a cloud session, for example ~/.claude ~/.claude-second. A start on another account uses the one of these with the most room. Empty: each account can start one.",
+      "default": ""
     },
     "cloud_model": {
       "type": "string",

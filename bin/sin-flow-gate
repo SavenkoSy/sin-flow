@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
+BIN="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+RUNNING=""
+CHILD_FILE=/dev/null
+
 TEST_PATH='(^|/)(spec|specs|test|tests|__tests__)/|_spec\.[a-z]+$|_test\.[a-z]+$|\.test\.[a-z]+$|\.spec\.[a-z]+$|(^|/)test_[^/]*\.py$'
 INSTALL_CMD='^(rm [^&;|]+ && )?(cd [^&;|]+ && )?(corepack )?((npm|pnpm) (ci|i)|(npm|yarn|pnpm|bun|bundle) install|yarn)( -[^&;|]*)?$'
 SUPPORT_PATH='(^|/)(spec|specs|test|tests|__tests__)/(.*/)?(support|fixtures|factories|helpers|vcr|cassettes)/'
@@ -8,6 +12,7 @@ SUPPORT_PATH='(^|/)(spec|specs|test|tests|__tests__)/(.*/)?(support|fixtures|fac
 usage() {
   cat >&2 <<'EOF'
 usage: sin-flow-gate run <log> <commands-file>
+       sin-flow-gate stop <log|work folder>
        sin-flow-gate count <log>
        sin-flow-gate canary <work_dir> <unit> <base> <spec_cmd> <file>...
        sin-flow-gate verdict <work_dir> <unit> <sha|uncommitted> <clean|skipped>
@@ -33,7 +38,7 @@ count_tests() {
     { gsub(/\033\[[0-9;]*m/, "") }
     /^✔ [^ ]+\.[cm]?[jt]sx? \(/ || /^ok [0-9]+ - [^ ]+\.[cm]?[jt]sx?$/ { ran-- }
     /no tests ran|No test files found/ { last = "zero" }
-    /[0-9]+ examples?, [0-9]+ failures?/ || /[0-9]+ runs, [0-9]+ assertions/ || /(^|[^0-9a-z])[0-9]+ passed/ || /(^|[^0-9a-z])[0-9]+ failed/ { last = $0 }
+    /[0-9]+ examples?, [0-9]+ failures?/ || /[0-9]+ runs, [0-9]+ assertions/ || /(^|[^0-9a-z])[0-9]+ passed/ || /(^|[^0-9a-z])[0-9]*[1-9][0-9]* failed/ { last = $0 }
     /(#|ℹ) tests +[0-9]+$/ { last = "node" }
     match($0, /(#|ℹ) (pass|fail) +[0-9]+$/) { split(substr($0, RSTART, RLENGTH), part, " "); ran += part[3] }
     END {
@@ -57,25 +62,58 @@ count_tests() {
     }' "$1"
 }
 
-with_turn() {
-  local turn="${FLOW_HOME:-$HOME/.claude/sin-flow}/gate.turn" log=$1 section=$2 cmd=$3
-  if [ -n "${FLOW_GATE_TURN:-}" ] || [ "$cmd" = true ] || ! command -v perl >/dev/null; then
-    bash -c "$cmd" >"$section" 2>&1
-    return
-  fi
-  mkdir -p "$(dirname "$turn")"
-  FLOW_GATE_TURN=1 perl -MFcntl=:flock -e '
-    my ($turn, $log, $waited, @command) = @ARGV;
-    my $asked = time;
-    open(my $lock, ">>", $turn) or die "gate turn: $turn: $!\n";
-    unless (flock($lock, LOCK_EX | LOCK_NB)) {
-      if (open(my $note, ">>", $log)) { print $note "=== waits: another gate runs on this machine ===\n"; close $note }
-      flock($lock, LOCK_EX) or die "gate turn: $turn: $!\n";
-    }
-    if (open(my $mark, ">", $waited)) { print $mark time - $asked; close $mark }
-    my $status = system { $command[0] } @command;
-    exit($status == -1 ? 127 : $status & 127 ? 128 + ($status & 127) : $status >> 8);
-  ' "$turn" "$log" "$section.waited" bash -c "$cmd" >"$section" 2>&1
+take_turn() {
+  [ -z "${FLOW_GATE_TURN:-}" ] && command -v perl >/dev/null || return 0
+  FLOW_TURN_SLOTS=${FLOW_TURN_SLOTS:-$("$BIN/sin-flow-profile" user heavy_slots 2>/dev/null)} perl "$BIN/turn.pl" $$ gate "$PWD" >/dev/null 2>>"$1" &
+  RUNNING=$!
+  wait "$RUNNING"
+  RUNNING=""
+}
+
+gate_alive() { [ -n "$1" ] && [[ $(ps -ww -o command= -p "$1" 2>/dev/null) == *sin-flow-gate*" run "* ]]; }
+
+born() { LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null; }
+
+run_command() {
+  local status
+  set -m
+  { FLOW_GATE_TURN=gate bash -c 'printf "%s\t%s\n" $$ "$(LC_ALL=C ps -o lstart= -p $$)" >"$1"; exec bash -c "$0"' "$1" "$CHILD_FILE" </dev/null >>"$2" 2>&1 & } 2>/dev/null
+  RUNNING=$!
+  set +m
+  wait "$RUNNING"
+  status=$?
+  RUNNING=""
+  return "$status"
+}
+
+tree_of() {
+  ps -axo pid=,ppid=,pgid= | awk -v top="$1" '
+    { parent[$1] = $2; group[$1] = $3 }
+    END { for (id in parent) {
+      at = id
+      for (n = 0; n < 200 && at > 1 && at != top && group[at] != top; n++) at = parent[at]
+      if (at == top || (at > 1 && group[at] == top)) print id
+    } }'
+}
+
+kill_tree() {
+  local ids tries=0
+  ids=$(tree_of "$1")
+  [ -n "$ids" ] || return 0
+  kill -TERM $ids 2>/dev/null
+  while kill -0 $ids 2>/dev/null && [ "$tries" -lt "$2" ]; do sleep 0.2; tries=$((tries + 1)); done
+  kill -KILL $ids $(tree_of "$1") 2>/dev/null
+  return 0
+}
+
+stop_orphan() {
+  local child since now
+  [ -n "$(find "$1/gate.child" -mtime -1 2>/dev/null)" ] || return 1
+  IFS=$'\t' read -r child since <"$1/gate.child"
+  rm -f "$1/gate.child"
+  now=$(born "$child")
+  [ -n "$child" ] && { [ -z "$now" ] || [ "$now" = "$since" ]; } && [ -n "$(tree_of "$child")" ] || return 1
+  kill_tree "$child" 25
 }
 
 tree_with() {
@@ -98,31 +136,42 @@ record_green() {
 }
 
 cmd_run() {
-  local log=$1 commands=$2 section status tests after gated=0
+  local log=$1 commands=$2 section status tests after cmd="" gated=0
   [ -f "$commands" ] || usage
   if [ "$(git rev-parse --show-toplevel 2>/dev/null)" = "$HOME/.claude/sin-flow" ]; then
     echo "blocked: run from the checkout, not $PWD"
     return 2
   fi
   GATE_LOCK="$(dirname "$log")/gate.pid"
-  if [ -f "$GATE_LOCK" ] && kill -0 "$(cat "$GATE_LOCK")" 2>/dev/null; then
+  if gate_alive "$(cat "$GATE_LOCK" 2>/dev/null)"; then
     echo "running: pid $(cat "$GATE_LOCK") holds $GATE_LOCK; wait for its tail"
     return 4
   fi
+  stop_orphan "$(dirname "$log")"
+  CHILD_FILE="$(dirname "$log")/gate.child"
   echo $$ >"$GATE_LOCK"
-  trap 'rm -f "$GATE_LOCK"' EXIT
+  trap 'rm -f "$GATE_LOCK" "$CHILD_FILE"' EXIT
+  gate_stopped() {
+    trap '' INT TERM HUP
+    [ -z "$RUNNING" ] || kill_tree "$RUNNING" 25
+    { cat "$section"; echo "=== stopped ==="; } >>"$log"
+    rm -f "$section"
+    echo "stopped: ${cmd:-before the first command}" | tee "$log.tail"
+    exit 143
+  }
   rm -f "$log.tail" "$log.green"
   section=$(mktemp)
   { echo "commands:"; split_commands "$commands" | sed 's/^/  /'; } >"$log"
+  trap gate_stopped INT TERM HUP
   tracked=$(git rev-parse --is-inside-work-tree >/dev/null 2>&1 && tree_with --update)
   while IFS= read -r cmd; do
     [ "$cmd" = true ] || [[ $cmd =~ $INSTALL_CMD ]] || gated=1
     echo "=== $cmd ===" >>"$log"
+    [ "$cmd" = true ] || take_turn "$log"
     started=$SECONDS
-    with_turn "$log" "$section" "$cmd"
+    : >"$section"
+    run_command "$cmd" "$section"
     status=$?
-    waited=$(cat "$section.waited" 2>/dev/null)
-    rm -f "$section.waited"
     cat "$section" >>"$log"
     after=$([ -n "$tracked" ] && tree_with --update)
     if [ -n "$tracked" ] && [ "$after" != "$tracked" ]; then
@@ -138,7 +187,7 @@ cmd_run() {
       return 1
     fi
     tests=$(count_tests "$section")
-    echo "=== secs $((SECONDS - started - ${waited:-0})) ===" >>"$log"
+    echo "=== secs $((SECONDS - started)) ===" >>"$log"
     echo "=== exit $status · tests ${tests:-none} ===" >>"$log"
     if [ "$status" -ne 0 ]; then
       tail -40 "$section" >"$log.tail"
@@ -159,6 +208,19 @@ cmd_run() {
   echo "green"
 }
 
+cmd_stop() {
+  local folder=$1 pid found=0
+  [ -d "$folder" ] || folder=$(dirname "$1")
+  pid=$(cat "$folder/gate.pid" 2>/dev/null)
+  if gate_alive "$pid"; then
+    kill_tree "$pid" 50
+    found=1
+  fi
+  ! stop_orphan "$folder" || found=1
+  rm -f "$folder/gate.pid" "$folder/gate.child"
+  [ "$found" -eq 1 ] && echo "stopped: the gate of $folder" || echo "no gate runs in $folder"
+}
+
 cmd_green_for() {
   local work=$1 sha=$2 tree
   tree=$(git rev-parse --verify -q "$sha^{tree}") || { echo "no green gate for $sha: not a commit here"; return 1; }
@@ -174,7 +236,7 @@ cmd_canary() {
   local work=$1 unit=$2 base=$3 spec_cmd=$4
   shift 4
   local log="$work/canary-$unit.log" patch="$work/canary-$unit.patch" aside="$work/canary-$unit-aside"
-  local tests=() code=() untracked=() files=() f status count
+  local tests=() code=() untracked=() files=() f status count reverted=0
   while IFS= read -r f; do files+=("$f"); done < <(printf '%s\n' "$@" | tr -s ' \t' '\n' | grep -v '^$')
   for f in "${files[@]}"; do
     if grep -qE "$SUPPORT_PATH" <<<"$f"; then continue
@@ -191,26 +253,38 @@ cmd_canary() {
     return 0
   fi
   base=$(git merge-base HEAD "origin/$base" 2>/dev/null || git rev-parse --verify -q "$base^{commit}") || { echo "CANARY blocked: base not found" | tee "$log"; return 3; }
-  git diff --no-textconv "$base" -- "${code[@]}" >"$patch"
+  canary_stopped() {
+    trap '' INT TERM HUP
+    [ -z "$RUNNING" ] || kill_tree "$RUNNING" 25
+    [ "$reverted" -eq 0 ] || restore
+    echo "CANARY blocked: stopped" | tee -a "$log"
+    exit 143
+  }
+  : >"$log"
+  trap canary_stopped INT TERM HUP
+  take_turn "$log"
+  git diff --binary --no-textconv "$base" -- "${code[@]}" >"$patch"
   while IFS= read -r f; do untracked+=("$f"); done < <(git ls-files --others --exclude-standard -- "${code[@]}")
   restore() {
     [ -s "$patch" ] && git apply "$patch"
     for f in "${untracked[@]+"${untracked[@]}"}"; do mkdir -p "$(dirname "$f")"; mv "$aside/$f" "$f"; done
   }
-  trap restore INT TERM
+  reverted=1
   [ -s "$patch" ] && { git apply -R "$patch" || { echo "CANARY blocked: the patch does not reverse cleanly ($patch)" | tee "$log"; return 3; }; }
   for f in "${untracked[@]+"${untracked[@]}"}"; do mkdir -p "$aside/$(dirname "$f")"; mv "$f" "$aside/$f"; done
-  { echo "=== reverted: $spec_cmd ${tests[*]} ==="; bash -c "$spec_cmd $(printf '%q ' "${tests[@]}")" 2>&1; } >"$log"
+  echo "=== reverted: $spec_cmd ${tests[*]} ===" >>"$log"
+  run_command "$spec_cmd $(printf '%q ' "${tests[@]}")" "$log"
   status=$?
   echo "CANARY base: ${base:0:12} · reverted: ${code[*]}" >>"$log"
   restore
-  trap - INT TERM
-  if ! git diff --no-textconv "$base" -- "${code[@]}" | cmp -s - "$patch"; then
+  reverted=0
+  if ! git diff --binary --no-textconv "$base" -- "${code[@]}" | cmp -s - "$patch"; then
     echo "CANARY blocked: the code did not come back; re-apply $patch" | tee -a "$log"
     return 3
   fi
   [ "$status" -ne 0 ] && echo "CANARY reverted: red" >>"$log" || echo "CANARY reverted: green" >>"$log"
-  { echo "=== restored: $spec_cmd ${tests[*]} ==="; bash -c "$spec_cmd $(printf '%q ' "${tests[@]}")" 2>&1; } >"$log.restored"
+  echo "=== restored: $spec_cmd ${tests[*]} ===" >"$log.restored"
+  run_command "$spec_cmd $(printf '%q ' "${tests[@]}")" "$log.restored"
   status=$?
   count=$(count_tests "$log.restored")
   cat "$log.restored" >>"$log"
@@ -244,8 +318,16 @@ cmd_verdict() {
 }
 
 cmd_wait() {
-  local log=$1 waited=0
-  while [ ! -f "$log.tail" ] && [ "$waited" -lt 540 ]; do sleep 10; waited=$((waited + 10)); done
+  local log=$1 waited=0 pid
+  while [ ! -f "$log.tail" ] && [ "$waited" -lt 540 ]; do
+    pid=$(cat "$(dirname "$log")/gate.pid" 2>/dev/null)
+    if [ "$waited" -gt 0 ] && [ -n "$pid" ] && ! gate_alive "$pid" && [ ! -f "$log.tail" ]; then
+      echo "red: the gate died before its end, run it again"
+      return 1
+    fi
+    sleep 10
+    waited=$((waited + 10))
+  done
   [ -f "$log.tail" ] || { echo "running"; return 4; }
   tail -1 "$log" | grep -aqE '^=== exit 0 · tests (none|[1-9][0-9]*) ===$' && { echo "green"; return 0; }
   echo "red: $(grep -a '^=== exit [1-9]' "$log" | tail -1 || true)$(head -1 "$log.tail")"
@@ -294,6 +376,7 @@ shift
 {
   case "$mode" in
     run) [ $# -eq 2 ] || usage; cmd_run "$@" ;;
+    stop) [ $# -eq 1 ] || usage; cmd_stop "$1" ;;
     count) [ $# -eq 1 ] || usage; count_tests "$1" ;;
     canary) [ $# -ge 5 ] || usage; cmd_canary "$@" ;;
     verdict) [ $# -eq 4 ] || usage; cmd_verdict "$@" ;;

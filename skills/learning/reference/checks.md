@@ -52,10 +52,12 @@ One pattern is one defect shape in code. A checklist tag is not a pattern.
    `check_repeat` tickets or more. It prints no pattern with a date in `proposed`. It prints no pattern with a row in
    `checks.tsv` of the profile folder, where the rule id is `<slug>`, `script:<slug>` or `structure:<slug>`.
 7. A printed pattern with the check kind `judgement` gets one team rule proposal by § Team rule row, at most 5 for
-   each repo in a run, most tickets first. The other judgement patterns go to the Watch list of the digest of stage
-   `exec`, with their count of tickets, and step 9 does not mark them.
+   each repo in a run, most tickets first. Name only the count of the other judgement patterns. Step 9 does not
+   mark them.
 8. Each other printed pattern gets one check proposal by `proposals.md`. Its layer is `profile`. Its switch is
-   `check_repeat`. Its proposed copy is the seed file `D/flow-exec/proposed/user/work/<key>/check-<slug>/seed.md`.
+   `check_repeat`. All check proposals of one repo go into one seed,
+   `D/flow-exec/proposed/user/work/<key>/check-pack-<date>/seed.md`. When the repo has a check seed with no `plan.md`,
+   add its checks to this seed and name the old folder in it. The report asks the user one time to start the packs.
    The evidence is the rows of that slug in `LD/pattern-rows.tsv`.
 9. After the digest names a printed pattern in a proposal, run `$S/findings.sh proposed <repo> <slug>`. That pattern
    prints no more.

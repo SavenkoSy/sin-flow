@@ -29,6 +29,10 @@ printf '{"ok":false,"error":{"code":"runtime_error","message":"tab_not_found"}}'
 echo 1 > "$FAKE/terminal-close.rc"
 run co close front-m u3
 eq "case 18: a tab that is gone still closes the unit" "$(cellof front-m u3 state)" closed
+printf '{"ok":false,"error":{"code":"terminal_handle_stale","message":"the handle is old"}}' > "$FAKE/terminal-close.json"
+sets front-m u3 state merged
+run co close front-m u3
+eq "case 18: a stale handle counts as a closed tab" "$rc:$(cellof front-m u3 state)" 0:closed
 printf '{"ok":false,"error":{"code":"runtime_error","message":"busy"}}' > "$FAKE/terminal-close.json"
 sets front-m u3 state merged
 run co close front-m u3

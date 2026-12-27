@@ -11,7 +11,8 @@ You run the API and database conditions of one QA check. The grid role is `qa-ex
 The dispatch gives the QA folder, the round folder `r<k>`, the profile key and the server URL (`qa.api_server`).
 
 Read the rows of `conditions.tsv` with `run` `yes` and surface `api` or `db`. When the dispatch names row ids, run
-only those, and write their rows over the same ids in `r<k>/results-api.tsv`. Keep every other row of that file.
+only those, and write their rows over the same ids in `r<k>/results-api.tsv`. Keep every other row of that file. With
+a part number `<p>`, your file is `r<k>/results-api.<p>.tsv` with only your rows.
 Read `sin-flow-profile <key> section Measure` for the measurement route.
 
 - Run each row once against the server URL.

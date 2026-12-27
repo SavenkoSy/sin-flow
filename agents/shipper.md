@@ -108,6 +108,9 @@ for each hit and exits 1 when there is one. Run it on every commit, also when ea
    caller's `commands` too: read the script text of each `npm run <name>` entry before the run.
    The prompt's `commands` is shell text. `commands: true` is the shell command `true`: it runs no gate, and the
    result is green. Then step 4 is the only check.
+   First run `git add -A --dry-run && git commit -a --dry-run -m "Test the tree"` as one Bash call. It stages and commits
+   nothing, and the commit hooks check the size, the comments and the notes before the long gate. A hook denies it →
+   `STATUS: red`, its text in `TAIL`, and no gate run.
 3. Write the resolved list to `<work_dir>/gate-<label>.commands`, one entry per line, `gates.prepare` first when
    set. Copy the caller's `commands` text as it came. Then run `sin-flow-gate run <log> <that file>` from the checkout. The script splits
    the entries at line ends and at backticked items. A `;` stays inside its command. It runs each with `bash -c`, writes `=== <command> ===` and

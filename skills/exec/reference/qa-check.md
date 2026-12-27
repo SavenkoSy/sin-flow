@@ -10,22 +10,22 @@ of each item. With the key absent, nothing here runs.
 With `qa.check: on`, a new session runs the check. Exec does not run § Order in its own session, because each of
 its turns reads the full context of the exec session again.
 
-1. `sin-flow-qa wait <key> <id> <sha> <PR url>`.
-2. `sin-flow-handoff --cwd CHECKOUT --name qa-<id> --prompt "/sin-flow:qa <key> <id>"`.
-3. `opened: …` → ledger `QA: tab qa-<id>`. The last message of exec to the user says that the QA check runs in
-   the tab `qa-<id>`. Exec runs no step of § Order.
+One QA session of a repo checks all its merged PRs that are live, as one set.
+
+1. `sin-flow-qa wait <key> <id> <sha> <PR url>`. A `JOINED:` line → a QA session of this repo runs and takes this PR
+   next. Ledger `QA: joined`, one line to the user, and steps 2 to 5 do not run.
+2. `sin-flow-handoff --cwd CHECKOUT --name qa-<key> --prompt "/sin-flow:qa <key>"`.
+3. `opened: …` → ledger `QA: tab qa-<key>`. The last message of exec to the user says that the QA check runs in
+   the tab `qa-<key>`. Exec runs no step of § Order.
 4. `paste into a new terminal tab …` → ledger `QA: waiting`, and give the user the printed command in one line.
 5. A non-zero exit, or `continue in this session: …` → no session took over. Run `sin-flow-qa done <key> <id>`.
    Ledger `QA: in this session, <the exit code or the printed line>`. Then follow § Order in this session.
 
-The new session runs `skills/qa/SKILL.md` for the row `<id>` of the waiting list. It does each round, the verdict,
-the map step, the fix plan and its hand-off, and it gives the user the verdict line. A fix plan with `qa-of:` goes
-through the same five steps after its merge. The limit of two fix rounds stays in § Order.
+A fix plan with `qa-of:` goes through the same five steps after its merge.
 
 Six agents do the work, one role each: `sin-flow:qa-scope`, `sin-flow:qa-designer`, `sin-flow:qa-executor-api`,
-`sin-flow:qa-executor-ui`, `sin-flow:qa-triage`, `sin-flow:qa-validator`. The grid role of each is the name of the agent
-(`qa-scope`, `qa-designer`, `qa-executor-api`, `qa-executor-ui`, `qa-triage`, `qa-validator`). Name the grid model and
-the effort on each dispatch. `sin-flow-qa` decides each format, each tier and the verdict. This session decides none
+`sin-flow:qa-executor-ui`, `sin-flow:qa-triage`, `sin-flow:qa-validator`. The grid role of each is its name without
+`sin-flow:`. Name the grid model and the effort on each dispatch. `sin-flow-qa` decides each format, each tier and the verdict. This session decides none
 of them and edits no QA file by hand. Exit 2 of `sin-flow-qa` is a usage or format error: paste its lines and stop.
 Run the commands of one step in one Bash call, and add the ledger line of the step in that call.
 
@@ -35,8 +35,8 @@ profile key and the paths that its step names.
 ## Names
 
 - `ROOT`: the `qa-of:` of the plan header, or the id of this plan when the header has none.
-- `QA`: the absolute path `~/.claude/sin-flow/work/<key>/<ROOT>/qa`. Each round uses this one folder. When
-  `QA/scope.md` names another PR, move that folder to `<ROOT>/qa-pr<that PR number>` first.
+- `QA`: the absolute path `~/.claude/sin-flow/work/<key>/<ROOT>/qa`. Each round uses this one folder. Only in round 1,
+  when `QA/scope.md` names another PR, move that folder to `<ROOT>/qa-pr<that PR number>` first.
 - `<k>`: the `qa-round:` of the plan header plus 1, or 1 when the header has none.
 - `CHECKOUT`: this checkout. When the merge removed it, the `repo.path` of the profile.
 - `PROFILE`: the line that `sin-flow-profile <key> dir` prints. `MAP`: the line of `sin-flow-map path <key>`, when it exits 0.
@@ -57,7 +57,8 @@ profile key and the paths that its step names.
    `QA r<k>: nothing to check, <the line>`, one line to the user, and the item ends with no agent. Exit 0 → dispatch
    `qa-scope` with `CHECKOUT`, `PROFILE` and `MAP`. Run `sin-flow-qa scope QA`. A `SCOPE` problem line → one more
    dispatch with the lines. Run `sin-flow-qa size QA <key>` and ledger its line.
-3. **Conditions, round 1 only.** Copy each `## Decisions` section of the plan, verbatim, to `QA/decisions.md`.
+3. **Conditions, round 1 only.** Run `sin-flow-qa decisions QA <work folder of the plan>`, with one folder for each PR of a
+   set. It copies the decisions, the rulings and the boundaries of the plan and the ledger to `QA/decisions.md`.
    Dispatch `qa-designer` with `MAP`, `QA/decisions.md` and the path of `qa-risk.md`: a locked decision wins over
    the ticket text. A row that rests on a decision has the oracle `ruling`, and its `quote` comes from that file. Run
    `sin-flow-qa conditions QA`, with the `MAP` path as the second value when `MAP` exists. The script compares the
@@ -68,21 +69,23 @@ profile key and the paths that its step names.
    CHECKOUT` again. Exit 4 → ledger `QA r<k>: not ready`, one line to the user with its reason, stop. Ledger each `off:` line and
    put it in each dispatch of this step, with this rule: a condition that needs a source that is off is `blocked` with the note
    `environment: <source> is off, <reason>`, and each other condition runs. Dispatch
-   `qa-executor-api` and `qa-executor-ui` in one message, each only when its surface has a row with `run` `yes`. The API server is `qa.api_server`, then `ui.after_merge`, then `ui.server`.
+   `qa-executor-api` and `qa-executor-ui` in one message, each only when its surface has a row with `run` `yes`. More than 20 rows of one surface → parts of 20 rows or fewer, one
+   dispatch for each with its ids and a part number `<p>`, and rows that change the same record stay in one part. The API server is `qa.api_server`, then `ui.after_merge`, then `ui.server`.
    The UI server is `ui.after_merge`, then `ui.server`. The UI dispatch carries the path of `visual-check.md` and the
    values of `ui.env_file`, `ui.signin`, `ui.signin_ready`, `ui.roles`, `ui.console_allow` and `qa.http_allow` that
    the profile has.
-   Round 2 and round 3 run only a part of the rows. Run `sin-flow-qa diff QA/r<k> <sha> <the PR: url of the ledger>
+   Round 2 and round 3 run only a part of the rows. Run `sin-flow-qa decisions QA <work folder of the fix plan>` (what
+   the user accepted between the rounds is then a ruling), `sin-flow-qa diff QA/r<k> <sha> <the PR: url of the ledger>
    CHECKOUT`, then `sin-flow-qa rerun QA <k>`. Each `RERUN` line names a surface and the row ids of
    its dispatch: the rows that did not pass, and the rows whose `source` the fix changed. A surface with no line
    gets no dispatch. The verdict keeps each `pass` and each `ruled` row of the round before.
-5. **Failures.** A `fail` row in a results file → dispatch `qa-triage` with `PROFILE`. Then run
-   `sin-flow-qa bugs QA <k>`. Dispatch one `qa-validator` for each `VALIDATE` line, all in one message. A `SKIP`
-   line is a bug that holds only browser lines, and it gets no validator.
+5. **Failures.** Run `sin-flow-qa bugs QA <k>`. A `TRIAGE` line → dispatch `qa-triage` with `PROFILE`, then run the
+   command again. Dispatch one `qa-validator` for each `VALIDATE` line, all in one message. `SKIP` and `BUGS none`
+   are browser lines alone, and they get no agent.
 6. **Verdict.** `sin-flow-qa verdict QA <k> <key> <id> <PR url>`. Ledger its first line as `QA r<k>: <line>`.
 7. **Gap round: round 1 only, one time, only when the size line is `GAP yes`.** The profile key `qa.gap: off`
    gives the size line `GAP off`, and this step does not run. Dispatch `qa-designer` with
-   `mode: gap`. Then, for each reproduced bug, dispatch it with `mode: siblings B<n>`, one after the other. Run
+   `mode: gap` and, in the same message, with `mode: siblings B<n>` for each reproduced bug. Run
    `sin-flow-qa conditions QA`. Run steps 4 to 6 a second time with the new row ids in each dispatch. Each agent
    adds its rows to the files of the round. The steps below act on the last verdict.
 8. **Map.** `MAP` exists → dispatch `qa-scope` with `mode: close`, `MAP` and `CHECKOUT`.
@@ -96,8 +99,9 @@ profile key and the paths that its step names.
     `~/.claude/sin-flow/work/<key>/<ROOT>-qa<k>/plan.md` as `skills/ingest/reference/exits.md` § Exit `hotfix` says:
     the header of this plan with `exit: hotfix`, a new `branch:`, `qa-of: <ROOT>` and `qa-round: <k>`, then its one
     block. `## Tasks` names each `QA/r<k>/bugs/B<n>.md` as the case to reproduce. `## Boundaries` says: keep
-    `QA/conditions.tsv` as it is. Open it as § After the merge of `visual-check.md` opens its fix: the command of
-    `skills/exec/reference/handoff.md` of the exec skill with `--cwd CHECKOUT`. This hand-off is allowed. After its `opened:` line, with
+    `QA/conditions.tsv` as it is. Make its own worktree with the `sin-flow-worktree` call of `exits.md`, because this
+    checkout stays with the QA session. Hand it off at once with the command of
+    `skills/exec/reference/handoff.md` of the exec skill and `--cwd <that path>`. This hand-off is allowed. After its `opened:` line, with
     `tracker.write.status: on`, move the ticket to `In progress` as `exits.md` § Board status says. Then one line
     to the user with the bugs and each `GUARD` line.
 11. **FAIL in round 3** → no third fix. Ledger `QA: stopped after two fix rounds`. Tell the user which bugs stay
@@ -121,4 +125,5 @@ These rules apply to each line that § Order gives the user, in exec and in the 
   verdict goes to the ledger only.
 - A `GUARD` line becomes one sentence: a fix made this condition weaker. Name the condition in plain words.
 - The last line says what the user must decide or do. When there is nothing, it says that.
-- An item gets eight lines or fewer. When a bug stays open, one more line gives the path of `verdict.md`.
+- An item gets eight lines or fewer. A set starts with `<set> · <n> PRs` and has one more line for each PR: its url, what
+  it changes for a user of the product, and its result from the `PR:` lines of the verdict. When a bug stays open, one more line gives the path of `verdict.md`.

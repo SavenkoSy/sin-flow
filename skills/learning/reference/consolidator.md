@@ -9,29 +9,19 @@ write nothing to `inbox.md`.
 
 - `D/run/sessions.tsv`: one row for each session of the run, with every number. `D/run/stages.tsv`: the summary row
   of your stage. `D/run/flags.tsv`: the columns `stage repo n sid8 session_id pick reasons reader events`.
-- `sessions.tsv` holds `out_build`, `out_verify` and `out_other`: the output tokens of the subagents of a session,
-  by class. The table `agent_classes` in `scorecard.sh` gives each subagent segment one class, from the agent type,
-  the description and the first words of the prompt. A segment starts at the first prompt and at each later message
-  from the orchestrator. `BUILD` is an implementer unit, and a fix that a human asked for. `VERIFY` is an audit, a
-  review lens, a visual check and its judge, a QA agent, a shipper gate, and a fix that a check caused. `OTHER` is
-  the rest. The orchestrator has no class.
-- `stages.tsv` holds five class columns for stage `exec`, and `na` for each other stage. `build_out_pct`,
-  `verify_out_pct` and `other_out_pct` are the shares of those tokens over all sessions of the stage. `verify_share`
-  is VERIFY / (BUILD + VERIFY) in percent: the median over the sessions that have such tokens. `verify_sessions` is
-  the count of those sessions. Under 5 sessions `verify_share` is `na`. The class comes from text rules, so read
-  the number as an estimate.
+- `out_build`, `out_verify` and `out_other` in `sessions.tsv`, and the five class columns of the exec row, are output
+  tokens of subagents by class. The class comes from text rules. Name them only when a proposal rests on them.
 - Three columns of the exec row are about the owner, from `owner.tsv`. `owner_wait_h` is the median number of hours
   from the open of a PR to its merge, and it is `na` under 5 merged PRs. `clean_prs` is the merged PRs that got no
   commit after their open, over the merged PRs. `prs_per_user_turn` is the PRs of the run for each user turn of
   the run, over all stages.
 - `pick` is `flag`, `sample`, `skip` or `missing`. `reasons` names the rule that set the flag. `events` holds each
   guard, red gate and `blocked` return as `<kind>@MM-DDTHH:MM`. `reader` is the group of the session.
-- Dump the picked sessions and the user turns of every row of the stage, in one Bash call:
+- Dump the picked sessions in one Bash call:
 
 ```
 awk -F'\t' -v st=<stage> '$1 == st && ($6 == "flag" || $6 == "sample") { print $5 }' D/run/flags.tsv |
   while read -r sid; do $S/dump-session.sh "$sid" D/flow-<stage>/dumps; done
-$S/turns.sh D/run <stage> > D/flow-<stage>/turns.txt
 ```
 
 - `dump-session.sh` writes `<sid8>.{txt,ctx,guards,agents.tsv,long.txt,errors,misses,ledger-paths}`, and adds to
@@ -57,9 +47,8 @@ Every reader is `sin-flow:read-only-analyst` on the grid row `learning-reader`, 
   from `questions.md`, items 3, 4 and 6 of the exec list, and the user's question as the last heading. For a flagged
   session it starts at each time in `events` and at each `USER` line, and reads 60 lines before and after. It reads a
   sampled session and a dump below 60 KB in full. Word budget: 220 for each session.
-- **Turns reader**, one for the stage when `turns.txt` holds a user line. It gets `turns.txt` and item 4 of the exec
-  list. It gives the class of every user turn, the count for each class and session, and every class e and g turn
-  verbatim with the session and HH:MM. Its counts cover every row of the stage.
+- **Turns reader**: it ran before you, by `owner.md`. Its report is `readers/turns.md`, over every row of the stage. No
+  file means that each user turn has a row in `owner-inbox.md`, or that there is none.
 - **PR reader**, one for each 20 values of the `pr` column that are not `none`. It gets those rows of
   `sessions.tsv` and item 8 of the exec list. It reads the review file of each PR, in the `reviews_dir` option (`sin-flow-profile user reviews_dir`, default
   `~/.claude/sin-flow/reviews/`), and may run read-only
@@ -92,7 +81,7 @@ Body:
 0. **The user's question**, if they asked one: 6 sentences or fewer, each tagged.
 0a. **Scorecard**: the row of your stage from `stages.tsv`, and the rows of the same stage from `LD/scorecard.tsv`
     above it. Say which numbers moved. For stage `exec`, name `corrected_prs` and `corrected_qa_found`, and
-    `verify_share` with `verify_sessions`, and `owner_wait_h`, `clean_prs` and `prs_per_user_turn`.
+    `owner_wait_h`, `clean_prs` and `prs_per_user_turn`.
 0a1. **Gate minutes**, stage `exec` only: run `$S/gate-minutes.sh <first date of the run>` (budget 5 minutes, the
     script default) and copy its table. Each repo with `over_budget` `yes` gets one project seed by section 6:
     `D/flow-exec/proposed/user/work/<key>/gate-speed/seed.md`, with the gate logs as evidence, unless the work folder
@@ -105,6 +94,7 @@ Body:
     its reason. An empty file → no section.
 0b. **Effect check**: for each proposal that an earlier digest of this stage applied, read the metric it named. The
     result is shifted as expected, not shifted, or moved the wrong way. The wrong way proposes the revert.
+    A new proposal for a problem that did not shift says why the last one failed, and it uses another mechanism.
 0c. **Inbox**: for each open `inbox.md` row of this stage, the problem it removes, what these sessions show for or
     against it, and the verdict: propose now, or wait for what.
 1. Timeline table: one row for each session that a reader read, with `repo` and `skill` columns, then the stage's
@@ -120,7 +110,7 @@ Body:
    nothing. A mode that an `accepted cost <date>:` line in `LD/ledger.md` names gets one line with its count and that
    date, and proposes nothing. New rows that contradict the reason of that line make it a ranked mode again.
 6. **Diff proposals**, by `proposals.md`. Sections 0 to 5 hold no proposal. Each proposal in 6 points back to 0 to 5.
-   A proposed copy of a file starts from the live file and holds only the edits of your own stage.
+   Give each `now` text from the live file. You write no copy: a builder does it after the approval.
 
 Stage exec only: copy the `===` final-message block of one read session whole from `<sid8>.long.txt` to
 `D/flow-exec/final-message-<sid8>.md`. Name it in your return only when it breaks the Final message shape in

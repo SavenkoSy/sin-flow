@@ -21,10 +21,42 @@ expect_not() {
 }
 
 command -v node >/dev/null || fail "node is not installed"
-cp "$src/harness.js" "$src/signin.js" "$scratch/"
+cp "$src/harness.js" "$src/same-view.js" "$src/signin.js" "$scratch/"
 mkdir -p "$scratch/node_modules/playwright"
 cat > "$scratch/node_modules/playwright/index.js" <<'JS'
 const fs = require('fs');
+const zlib = require('zlib');
+const png = (size, filter = '0', ...dots) => {
+  const [width, height] = size.split('x').map(Number);
+  const plain = Buffer.alloc(width * height * 3, 200);
+  for (const dot of dots) plain[Number(dot.split('=')[0]) * 3] = Number(dot.split('=')[1]);
+  const lines = [];
+  for (let y = 0; y < height; y += 1) {
+    const line = Buffer.alloc(width * 3 + 1);
+    line[0] = Number(filter);
+    for (let x = 0; x < width * 3; x += 1) {
+      const at = y * width * 3 + x;
+      const left = x >= 3 ? plain[at - 3] : 0;
+      const up = y ? plain[at - width * 3] : 0;
+      const corner = y && x >= 3 ? plain[at - width * 3 - 3] : 0;
+      const near = [left, up, corner].map((one) => Math.abs(left + up - corner - one));
+      const paeth = near[0] <= near[1] && near[0] <= near[2] ? left : near[1] <= near[2] ? up : corner;
+      line[x + 1] = plain[at] - [0, left, up, (left + up) >> 1, paeth][line[0]];
+    }
+    lines.push(line);
+  }
+  const chunk = (type, body) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(body.length);
+    head.write(type, 4, 'latin1');
+    return Buffer.concat([head, body, Buffer.alloc(4)]);
+  };
+  const top = Buffer.alloc(13);
+  top.writeUInt32BE(width);
+  top.writeUInt32BE(height, 4);
+  top.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([Buffer.alloc(8), chunk('IHDR', top), chunk('IDAT', zlib.deflateSync(Buffer.concat(lines))), chunk('IEND', Buffer.alloc(0))]);
+};
 const note = (line) => fs.appendFileSync(process.env.STUB_LOG, line + '\n');
 let flaked = false;
 let signinFlakes = Number(process.env.STUB_SIGNIN_FLAKE || 0);
@@ -43,13 +75,14 @@ const newContext = async (options = {}, name = '') => {
       if (target.includes('/flaky') && !flaked) { flaked = true; throw new Error('net::ERR_TIMED_OUT'); }
       if (target.includes('/dead')) throw new Error('net::ERR_CONNECTION_REFUSED');
       url = target.includes('/away') ? 'https://app.test/sign-in' : target.includes('/offsite') ? 'https://other.test/offsite' : target.includes('/slash') ? target + '/' : target;
-      if (process.env.STUB_CONSOLE) {
+      if (process.env.STUB_CONSOLE && !(process.env.STUB_CONSOLE_ONCE && emitted)) {
         emitted += 1;
         const text = process.env.STUB_CONSOLE.replaceAll('{n}', String(emitted));
         emit('console', { type: () => 'error', text: () => text, location: () => ({ url: process.env.STUB_CONSOLE_SOURCE || 'https://cdn.test/x.jpg' }) });
       }
       if (process.env.STUB_PAGEERROR) emit('pageerror', new Error(process.env.STUB_PAGEERROR));
       if (process.env.STUB_PAGEERROR_WEBKIT && name === 'webkit') emit('pageerror', new Error(process.env.STUB_PAGEERROR_WEBKIT));
+      if (process.env.STUB_LATE_SCRIPT) emit('request', { resourceType: () => 'script' });
       if (process.env.STUB_RESPONSE) emit('response', { status: () => Number(process.env.STUB_RESPONSE.split(' ')[0]), url: () => process.env.STUB_RESPONSE.split(' ')[1] });
       return { status: () => Number(process.env.STUB_STATUS || 200) };
     },
@@ -62,8 +95,16 @@ const newContext = async (options = {}, name = '') => {
     waitForLoadState: async () => {},
     url: () => url,
     locator: () => ({ innerText: async () => process.env.STUB_BODY || 'fine' }),
-    screenshot: async () => {},
-    evaluate: async (fn) => (String(fn).includes('getClientRects') ? { small: 0, tail: 0, vh: 800, locked: false } : true),
+    viewportSize: () => options.viewport || { width: 390, height: 664 },
+    screenshot: async ({ path: file, fullPage }) => {
+      if (process.env.STUB_NO_SHOT) throw new Error('page.screenshot: Timeout 30000ms exceeded.');
+      note(`shot full=${Boolean(fullPage)} ${file.split('/').pop()}`);
+      if (!process.env.STUB_PNG) return Buffer.alloc(0);
+      const image = png(...process.env.STUB_PNG.split(' '));
+      fs.writeFileSync(file, image);
+      return image;
+    },
+    evaluate: async (fn) => (String(fn).includes('outerHTML') ? process.env.STUB_HTML : String(fn).includes('getClientRects') ? { small: 0, tail: 0, vh: 800, locked: false } : true),
     context: () => context,
   };
   const context = {
@@ -78,7 +119,7 @@ const newContext = async (options = {}, name = '') => {
   };
   return context;
 };
-const engine = (name) => ({ launch: async () => ({ newContext: (options) => newContext(options, name), close: async () => {} }) });
+const engine = (name) => ({ launch: async () => ({ newContext: (options) => newContext(options, name), close: async () => {}, version: () => process.env.STUB_VERSION || '1.0' }) });
 module.exports = { chromium: engine('chromium'), webkit: engine('webkit'), devices: { 'iPhone 13': {} } };
 JS
 
@@ -148,6 +189,12 @@ expect_not "a response from another origin does not fail" "FAIL" "$out"
 
 out=$(check "$http" STUB_RESPONSE='200 https://app.test/api/orders' FLOW_UI_HTTP_FAIL=1)
 expect_not "a 2xx response does not fail" "FAIL" "$out"
+
+late="run('late', async (t) => { const p = await t.newPage(); await p.goto('/a'); await new Promise((r) => setTimeout(r, 30)); t.check(false, 'reacts', 'dead'); });"
+out=$(check "$late" STUB_LATE_SCRIPT=1 FLOW_UI_LATE_MS=1)
+expect_has "a failed check names the scripts that still wait" "FAIL reacts — dead · 1 scripts still wait" "$out"
+out=$(check "$late" STUB_LATE_SCRIPT=1)
+expect_not "a young request is not late" "still wait" "$out"
 
 out=$(check "run('roles', async (t) => { await t.newPage({ as: 'pro' }); await t.newPage({ as: 'pro' }); t.check(true, 'x'); });")
 log=$(cat "$scratch/stub.log")
@@ -219,6 +266,16 @@ expect_has "sign-in retries one network error" "chromium PASS /a as pro: opens" 
 out=$(check "sweep('sweep');" FLOW_UI_SWEEP='["/a pro", "/b pro"]' STUB_SIGNIN_FLAKE=2)
 expect_has "a sign-in that fails twice fails its item" "chromium FAIL /a as pro: signs in — net::ERR_TIMED_OUT" "$out"
 expect_has "the next item of that role signs in again" "chromium PASS /b as pro: opens" "$out"
+
+out=$(check "sweep('sweep');" FLOW_UI_SWEEP='["/a -"]' STUB_CONSOLE='Component renderer did not mount within 10s' STUB_CONSOLE_ONCE=1)
+expect_has "a console error of one load is a skip" "chromium SKIP /a: seen on one of two loads — console.error Component renderer did not mount within 10s" "$out"
+expect_has "a console error of one load is not red" "exit=0" "$out"
+out=$(check "sweep('sweep');" FLOW_UI_SWEEP='["/a -"]' STUB_CONSOLE='broken part')
+expect_has "a console error of both loads fails" "chromium FAIL /a: console.error broken part" "$out"
+expect_has "a console error of both loads is red" "exit=1" "$out"
+out=$(check "sweep('sweep');" FLOW_UI_SWEEP='["/a -", "/b -"]' STUB_NO_SHOT=1)
+expect_has "a screenshot timeout does not stop the sweep" "chromium PASS /b as -: opens" "$out"
+expect_has "a screenshot timeout is a skip" "chromium SKIP /a as -: screenshot — page.screenshot: Timeout 30000ms exceeded." "$out"
 
 out=$(check "sweep('sweep');" FLOW_UI_SWEEP='["/offsite -"]')
 expect_has "a redirect to another origin is not the same path" "chromium FAIL /offsite as -: stays on its path — https://other.test/offsite" "$out"
@@ -334,5 +391,135 @@ expect_has "FLOW_PROFILE fills the server from the profile" "goto https://app.te
 expect_has "FLOW_PROFILE expands ~ in a path" "SHOTS $scratch/shots-demo/demo-sweep" "$out"
 out=$(cd "$scratch" && env -u FLOW_UI_SWEEP PATH="$scratch/profile-bin:$PATH" STUB_LOG="$scratch/stub.log" FLOW_PROFILE=demo FLOW_UI_SERVER=https://own.test FLOW_UI_SHOTS="$scratch/shots" node harness.js sweep own 2>&1; echo "exit=$?")
 expect_has "a set variable wins over the profile" "goto https://own.test/a" "$(cat "$scratch/stub.log")"
+
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+app="$scratch/app"
+git init -q "$app"
+echo old > "$app/page"
+git -C "$app" add -A
+git -C "$app" commit -qm old
+old_sha=$(git -C "$app" rev-parse HEAD)
+echo new > "$app/page"
+git -C "$app" commit -qam new
+new_sha=$(git -C "$app" rev-parse HEAD)
+two_widths="run('view', async (t) => { for (const width of [390, 1280]) { const p = await t.newPage({ viewport: { width, height: 800 } }); await p.goto('/list'); await t.shot(p, 'list-' + width, process.env.STUB_SHOWS ? { shows: process.env.STUB_SHOWS.split(' ') } : undefined); } t.check(true, 'x'); }, ['chromium']);"
+still='20x20 0'
+html='<main><b>one</b><i>7</i></main>'
+
+pass() {
+  local name=$1 sha=$new_sha
+  shift
+  [ "$name" = after ] || sha=$old_sha
+  git -C "$app" checkout -q "$sha"
+  check "$two_widths" FLOW_UI_SERVER=http://127.0.0.1:1 FLOW_UI_PASS="$name" FLOW_UI_REPO="$app" STUB_PNG="$still" STUB_HTML="$html" "$@"
+}
+
+view() {
+  local out
+  rm -rf "$scratch/shots/view" "$scratch/same-view.tsv"
+  out=$(pass before; pass again ${again:+"${again[@]}"}; pass after ${after:+"${after[@]}"})
+  case "$out" in *FAIL*|*Error*) fail "a proof pass failed: $out" ;; esac
+}
+
+same() { (cd "$scratch" && env -u FLOW_UI_SERVER FLOW_UI_SHOTS="$scratch/shots" node harness.js same view 2>&1; echo "exit=$?"); }
+
+again=() after=()
+view
+expect_has "a proof shot is the full page" "shot full=true chromium-list-1280.png" "$(cat "$scratch/stub.log")"
+out=$(same)
+expect_has "equal pairs" "SAME equal pairs=2 not-equal=0" "$out"
+expect_has "equal pairs exit 0" "exit=0" "$out"
+cases=$((cases + 1))
+[ "$(sed -n 2p "$scratch/same-view.tsv")" = "equal	chromium-list-1280	/list	$scratch/shots/view/chromium-list-1280-before.png	$scratch/shots/view/chromium-list-1280.png	-	$old_sha	$new_sha	-	0	0" ] ||
+  fail "the row of a pair: $(cat "$scratch/same-view.tsv")"
+
+after=(STUB_SHOWS="page")
+view
+same > /dev/null || true
+cases=$((cases + 1))
+[ "$(sed -n 2p "$scratch/same-view.tsv" | cut -f9)" = page ] || fail "the row names the screen file of the shot: $(cat "$scratch/same-view.tsv")"
+
+for filter in 1 2 3 4; do
+  after=(STUB_PNG="20x20 $filter")
+  view
+  expect_has "the same picture with the PNG filter $filter" "SAME equal" "$(same)"
+done
+
+after=(STUB_PNG="20x20 4 25=201")
+view
+out=$(same)
+expect_has "one pixel differs" "differs chromium-list-390: 1 pixels differ" "$out"
+expect_has "one pixel differs exit 1" "exit=1" "$out"
+
+again=(STUB_PNG="20x20 0 25=90") after=(STUB_PNG="20x20 0 25=60")
+view
+out=$(same)
+expect_has "a pixel that moves on the old page does not count" "SAME equal" "$out"
+expect_has "the row counts the pixels that move" "1 pixels and 0 HTML parts move on the old page and are left out" "$(cat "$scratch/same-view.tsv")"
+
+after=(STUB_PNG="20x20 0 25=60 26=60")
+view
+expect_has "a pixel beside the one that moves counts" "1 pixels differ" "$(same)"
+
+again=(STUB_PNG="20x20 0 1=1 2=1 3=1 4=1 5=1") after=(STUB_PNG="20x20 0 1=2")
+view
+expect_has "a page that moves too much proves nothing" "moving chromium-list-390: too many pixels move" "$(same)"
+
+again=() after=(STUB_PNG="20x21 0")
+view
+expect_has "another height" "differs chromium-list-390: the size is 20x21 and was 20x20" "$(same)"
+
+after=(STUB_HTML='<main><b>two</b><i>7</i></main>')
+view
+expect_has "the same pixels and another HTML" "differs chromium-list-390: the HTML differs" "$(same)"
+
+html="$html$(printf '<p>x</p>%.0s' $(seq 1 60))"
+again=(STUB_HTML="${html/7/8}") after=(STUB_HTML="${html/7/9}")
+view
+expect_has "HTML that moves on the old page does not count" "SAME equal" "$(same)"
+expect_has "the row counts the HTML that moves" "0 pixels and 1 HTML parts move on the old page and are left out" "$(cat "$scratch/same-view.tsv")"
+
+again=() after=(STUB_VERSION=2.0)
+view
+expect_has "another browser is another machine" "missing chromium-list-390: the shots come from two machines" "$(same)"
+
+after=()
+view
+rm "$scratch/shots/view/chromium-list-390-again.png"
+out=$(same)
+expect_has "no second old shot" "missing chromium-list-390: no shot of the pass again" "$out"
+
+view
+rm "$scratch"/shots/view/chromium-list-390*
+expect_has "one width only" "missing chromium-list-390: no shot at 390" "$(same)"
+
+view
+cp "$scratch/shots/view/chromium-list-1280.png" "$scratch/shots/view/copy.png"
+echo x >> "$scratch/shots/view/chromium-list-1280.png"
+expect_has "a picture that the harness did not take" "is not the one of its record" "$(same)"
+
+rm -rf "$scratch/shots/view"
+out=$(same)
+expect_has "no pair" "SAME not equal pairs=0" "$out"
+expect_has "no pair exit 1" "exit=1" "$out"
+
+echo edit > "$app/page"
+git -C "$app" stash -q
+view
+git -C "$app" checkout -q "$new_sha"
+echo edit > "$app/page"
+check "$two_widths" FLOW_UI_SERVER=http://127.0.0.1:1 FLOW_UI_PASS=after FLOW_UI_REPO="$app" STUB_PNG="$still" STUB_HTML="$html" > /dev/null || true
+out=$(same)
+expect_has "an edited checkout is not the commit" "$new_sha+edited" "$(cat "$scratch/same-view.tsv")"
+
+git -C "$app" checkout -q -f "$new_sha"
+out=$(check "$two_widths" FLOW_UI_SERVER=http://127.0.0.1:1 FLOW_UI_PASS=after FLOW_UI_REPO="$app" STUB_PNG="$still" STUB_HTML="$html" STUB_SHOWS="pages/none.tsx")
+expect_has "a shot that names a file that is not there" "pages/none.tsx is not a file of the checkout" "$out"
+out=$(check "$two_widths" FLOW_UI_SERVER=http://192.0.2.1 FLOW_UI_PASS=before FLOW_UI_REPO="$app")
+expect_has "a proof pass on a deployed server" "192.0.2.1 is not a server of this machine" "$out"
+out=$(check "$two_widths" FLOW_UI_SERVER=http://127.0.0.1:1 FLOW_UI_PASS=before)
+expect_has "a proof pass needs the checkout" "FLOW_UI_REPO is not set" "$out"
+out=$(check "$two_widths")
+expect_has "a run with no pass takes the shot as before" "shot full=false chromium-list-390.png" "$(cat "$scratch/stub.log")"
 
 echo "harness: $cases cases passed"

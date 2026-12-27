@@ -48,6 +48,7 @@ jq -r "$query" "$FAKE/$file"
 EOF
 cat > "$scratch/stub/claude" <<'EOF'
 #!/usr/bin/env bash
+case "$1" in --version) echo "9.9.9 (Claude Code)"; exit 0 ;; --help) echo "  --cloud [description]"; exit 0 ;; esac
 printf 'claude %s | cwd %s | branch %s\n' "$*" "$PWD" "$(git branch --show-current 2>/dev/null)" >> "$CALLS"
 case " $* " in
   *" --teleport "*" -p "*) jq -cn --arg r "fake answer to: $4" '{type: "result", result: $r}' ;;
@@ -62,6 +63,8 @@ cat > "$scratch/stub/tmux" <<'EOF'
 printf 'tmux %s\n' "$*" >> "$CALLS"
 EOF
 chmod +x "$scratch/stub/"*
+. "$root/tests/cloud-lib.sh"
+no_real_claude "$scratch/tools"
 export PATH="$scratch/stub:$root/bin:$PATH"
 
 options() { jq -n --argjson o "$1" '{pluginConfigs: {"sin-flow@test": {options: $o}}}' > "$CLAUDE_CONFIG_DIR/settings.json"; }
@@ -100,6 +103,7 @@ has "the tab has the name of the local tab" "$tmux_call" "tmux new-window -c $pr
 has "the tab runs the tab loop of the session" "$tmux_call" "sin-flow-cloud tab session_01AbC --cwd $product"
 
 options '{"handoff":"cloud","cloud_max_live":0,"cloud_local":"tmux","cloud_tab":"off"}'
+awk -F'\t' -v OFS='\t' 'NR > 1 { $13 = "closed" } { print }' "$FLOW_HOME/cloud-sessions.tsv" > "$scratch/t" && mv "$scratch/t" "$FLOW_HOME/cloud-sessions.tsv"
 : > "$CALLS"
 out=$(sin-flow-handoff --cwd "$product" --name exec-12-3 exec "$plan" 2>&1)
 has "tab off: the start still runs" "$out" "started: cloud session session_01AbC"
@@ -150,7 +154,7 @@ lacks "? does not run in the checkout of the user" "$ask_call" "cwd $product |"
 [ -z "$(git -C "$product" status --porcelain --untracked-files=no)" ] && ok || fail "? changed the checkout: $(git -C "$product" status --porcelain)"
 [ "$(grep -c -- '-p please run the gate again' "$CALLS")" = 1 ] && ok || fail "? sent something to the cloud session"
 
-printf '%s\n' '[{"number":7,"state":"closed","draft":false,"merged_at":"2026-12-19T10:00:00Z","html_url":"https://github.com/o/demo/pull/7","head":{"sha":"bbbb2222bbbb"}}]' > "$FAKE/pulls.json"
+printf '%s\n' '[{"number":7,"state":"closed","draft":false,"merged_at":"2099-12-19T10:00:00Z","html_url":"https://github.com/o/demo/pull/7","head":{"sha":"bbbb2222bbbb"}}]' > "$FAKE/pulls.json"
 rc=0
 for i in $(seq 1 100); do kill -0 "$tab_pid" 2>/dev/null || break; sleep 0.1; done
 wait "$tab_pid" || rc=$?
@@ -162,5 +166,19 @@ expect_one() { [ "$2" = "$3" ] && ok || fail "$1: want [$2], got [$3]"; }
 expect_one "the end runs no teleport call, only ? does" 1 "$(grep -c -- '--teleport' "$CALLS")"
 has "the end prints the link of the session" "$(cat "$log")" "the session and its last message: https://claude.ai/code/session_01AbC"
 has "the end prints the PR URL" "$(tail -1 "$log")" "PR merged: https://github.com/o/demo/pull/7"
+
+sed -i.bak 's/2099-12-19/2020-12-19/' "$FAKE/pulls.json"
+sin-flow-cloud tab session_01AbC --cwd "$product" < /dev/null > "$scratch/old.log" 2>&1 &
+tab_pid=$!
+wait_for "a PR that merged before the start is named" "PR #7 merged before this session started" "$scratch/old.log"
+sleep 1.5
+kill -0 "$tab_pid" 2>/dev/null && ok || fail "a PR that merged before the start ends the tab"
+[ "$(grep -c 'before this session started' "$scratch/old.log")" = 1 ] && ok || fail "the old PR is named more than once"
+table="$FLOW_HOME/cloud-sessions.tsv"
+awk -F'\t' -v OFS='\t' 'NR > 1 { $13 = "returned" } { print }' "$table" > "$table.new" && mv "$table.new" "$table"
+wait_for "a session that came back is said in its tab" "The work runs on this machine now, in its own tab." "$scratch/old.log"
+wait "$tab_pid" || fail "the tab of a session that came back ends with an error"
+tab_pid=""
+ok
 
 echo "cloud-tab: $cases cases ok"

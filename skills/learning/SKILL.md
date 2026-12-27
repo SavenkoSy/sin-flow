@@ -31,7 +31,7 @@ column, not a separate flow.
 - A leading absolute path (the launcher's cwd anchor) is skipped.
 - `repo-key`: a folder name under `~/.claude/sin-flow/profiles/`, or `?` for rows the run log could not place. `all`,
   or no key, means every repo. When the first token is a stage name, the key is `all`.
-- `self`: reviews sin-flow:learning itself. Follow `reference/self.md` in place of steps 2 to 5.
+- `self`: reviews sin-flow:learning itself. Follow `reference/self.md` in place of steps 2 to 6.
 - `stage`: a value of the run log's `stage` column: `setup`, `sync`, `ingest`, `epic`, `plan`, `exec`, `review`, `coordinator`, then
   the rest the log carries (`build`, `commit`, …). That is also the full-run order.
 - `n`: the run log's `n` column. A named `n` overrides the coverage exclusion. A re-read is the user's call.
@@ -67,29 +67,32 @@ column, not a separate flow.
 
    **Outcome and patterns.** After `flag.sh`, run in one background Bash call `$S/outcome.sh D/run`, `$S/owner.sh
    D/run`, `$S/outcome.sh --misses D/run > D/run/qa-misses.tsv` and `flag.sh` again: the picks stay, the exec row
-   gets its outcome numbers. Dispatch the other consolidators meanwhile. Then run `$S/findings.sh D/run`,
+   gets its outcome numbers. Dispatch the consolidators meanwhile, exec first. Then run `$S/findings.sh D/run`,
    `$S/findings.sh patterns` and `$S/never.sh <key>` for each repo of the run. A row that one of the two
-   `findings.sh` calls prints, or an `enforced: none` line → read `reference/checks.md`. The exec consolidator
-   starts when both are done.
-5. **Consolidators.** Each stage with 3 or more rows goes to one consolidator, at most 4 in flight. The stage
+   `findings.sh` calls prints, or an `enforced: none` line → read `reference/checks.md`. Send the exec
+   consolidator one message when all these files are complete. Its readers do not wait for them. Only §§ 0a, 0a2 and 6 of its digest do.
+5. **The words of the user.** Follow `reference/owner.md`. The consolidators start after its § 1, beside the analysts.
+   When the analysts return, show the list of its § 3 at once. Send each pick to the consolidator of its stage as a message.
+6. **Consolidators.** Each stage with 3 or more rows goes to one consolidator, at most 4 in flight. The stage
    `learning` gets none: its rows are the rows of `reference/self.md`. A stage with
    fewer rows, or a stage the user leaves out, is skipped and named in the ledger entry. Run `$S/inbox-number.sh`
-   first: it numbers each row that a person added with no number. `sin-flow-inbox open <stage>` lists the open rows
-   of a stage in any column order. The brief names the stage,
-   `D`, `MODE`, the two model names, the open `inbox.md` rows that the stage owns, and the user's question. It tells
-   the consolidator to follow `$S/../reference/consolidator.md`. An inbox row that touches more than one stage gets
-   one owner stage. The consolidator writes `D/flow-<stage>.md` and its proposed copies, and returns 300 words or
+   first: it numbers each row that has no number. `sin-flow-inbox open <stage>` lists the open rows of a stage. The brief names the stage,
+   `D`, `MODE`, the two model names, the open `inbox.md` rows that the stage owns, the picks of `D/owner/` for the
+   stage (it proposes nothing for those pains), and the user's question. It names `reference/consolidator.md`. An inbox row that touches more than one stage gets
+   one owner stage. The consolidator writes `D/flow-<stage>.md` and no copies, and returns 300 words or
    fewer. In a full run the last consolidator runs `reference/self.md`.
-6. **Apply files.** `$S/make-apply.sh D` reads every `D/*/proposed/` tree. It writes `D/apply/targets.tsv`,
-   `patches.diff`, `apply-user.sh`, `apply-plugin.sh` and `apply-author.sh`. No agent writes these files by hand. When the script stops
-   on a conflict, follow `reference/apply.md`. In author mode the plugin copies go to a worktree after the approval, by `reference/apply.md`.
 7. **Report.** Give the chat report of § Chat. Then wait.
-8. **Approval and apply.** Follow § Approval, then `reference/apply.md`.
-9. **Close.** Follow § Close.
+8. **Approval and builders.** Follow § Approval. Then one builder writes all approved entries for one group of files, by
+   `reference/proposals.md` § The proposed copy.
+9. **Apply.** `$S/make-apply.sh D` reads every `D/*/proposed/` tree. It writes `D/apply/targets.tsv`,
+   `patches.diff`, `apply-user.sh`, `apply-plugin.sh` and `apply-author.sh`. No agent writes these files by hand. Then follow
+   `reference/apply.md`, also when the script stops on a conflict.
+10. **Close.** Follow § Close.
 
 ## Chat
 
-The conclusion and the path, in the `chat_language` option, in 15 lines or fewer. The proposals go in three lists:
+The list of `reference/owner.md` § 3 goes out before this report. The report gives the conclusion and the path, in the `chat_language` option, in 15
+lines or fewer. The proposals of the agents go in three lists:
 «your settings», «only for you», then «the plugin, for everyone». Each proposal goes to the list that its **switch**
 names. A plugin option or a profile key goes to «your settings» under that key. `author` goes to «only for you».
 `none` goes to «the plugin, for everyone». Before the report, read each «for everyone» line as a user with another
@@ -107,8 +110,8 @@ this block. Counts carry their filter set in the digest.
 
 ## Approval
 
-Nothing is edited before the user approves. "Do it" or "go" in the launch request approves the run, not a diff the
-user did not see. The user approves by number, or all at once: "all", "yes", "apply" or "your call", in any language, said to the list. Silence, "not now" or a
+Nothing is edited before the user approves. "Do it" or "go" in the launch request approves the run, not a change that the
+list did not name. The words of an `order` row in `owner-inbox.md` approve it. The user approves by number, or all at once: "all", "yes", "apply" or "your call", in any language, said to the list. Silence, "not now" or a
 question is not approval.
 
 ## Close
@@ -131,6 +134,8 @@ question is not approval.
   "not checked" and names the path to check.
 - Writes to an external system or a product repo only for the author-mode plugin PR.
   A check seed in `~/.claude/sin-flow/work/` is the one file that this stage writes for a product repo.
+- A set of repairs that belongs together runs in `/sin-flow:coordinator`. This stage writes the request file and opens it,
+  and does not coordinate.
 - Edits a skill, agent, hook, profile, plugin option or launcher only with the user's approval and a backup made
   first.
 - Turns on a hook that can deny or stop a session only after the live probe named in the proposal has run.

@@ -105,6 +105,8 @@ bad cloud-merge exec Bash "sin-flow-automerge 5" $R
 bad1 cloud-merge exec Bash "bash /p/merge.sh 5" $R
 good cloud-merge review Bash "sin-flow-automerge 5" $R
 good1 cloud-merge exec Bash "sin-flow-automerge 5"
+good cloud-merge exec Bash "sin-flow-automerge look /w" $R
+bad cloud-merge exec Bash "sin-flow-automerge look /w && sin-flow-automerge 5" $R
 
 bad system-volume review Bash 'osascript -e "set volume output volume 0"'
 bad1 system-volume exec Bash 'osascript -e "set volume 0"'

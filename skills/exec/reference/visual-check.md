@@ -41,6 +41,15 @@ Whatever the depth, each changed surface gets all of these:
 - **Before and after.** The same server and data with the worktree at the base commit give the before shots:
   `git switch --detach <base sha>`, the shots, then `git switch <branch>`. A change to boot config needs a restart
   each time (§ How). The name of a before shot ends with `-before`, so it does not replace the after shot.
+- **The same page.** Run `sin-flow-automerge look <workspace>`, with `--ui-surface` when a plan unit says
+  `UI surface: yes`. When its line ends with `three passes`, only logic changed, and pictures can prove that the page is
+  the same. Run `check.js` three times with `FLOW_UI_REPO=<checkout>`: two times at the base commit, with
+  `FLOW_UI_PASS=before` and then `FLOW_UI_PASS=again`, and on the branch with `FLOW_UI_PASS=after`. Each shot name ends
+  with its width, `-390` or `-1280`. The harness adds the other endings. Each `logic` file of `ui-files.tsv` needs a page
+  that renders it: `t.shot(page, 'list-390', { shows: ['<path in the repo>'] })`. Name a file only when the imports of
+  that page lead to it. A file with no page gives `ui`. Then run
+  `node <this file's folder>/playwright/harness.js same <id>` in the workspace with the same environment. It writes
+  `same-view.tsv` for the merge script. A later commit makes that file old, and the PR then waits for the user.
 - **The longest real text.** Each card or row surface that the diff touches shows the record with the longest real
   name and the longest real title in the dev data, read through the route of the measure doc. The item names the
   record and the query that found it.
@@ -154,6 +163,8 @@ broken mid-word, a broken rule of the repo, a surface of the checklist with no s
 - Every `SKIP`, every «not checked» and a check still blocked reach the user in the final message, under what differs from the ticket,
   as «not checked before the merge — checked on `<ui.server>` after it»; the PR body does not carry it.
   Ledger `Visual check: <green | red | blocked | skipped — no UI surface>`.
+- Ledger one line `visible: <page and what a user sees change>`, or `visible: none`. Use the words of a user. The merge
+  question shows this line.
 - Before the ship dispatch, one chat message to the user: the before and after shots of each changed surface at 390
   and at 1280, side by side, and the `CARDS` lines. A blocked surface is in it with its reason. The PR then opens
   without asking, and the user's reply on the shots is a fix round.
@@ -173,8 +184,8 @@ sign-in URL that the measure doc names for that host, and when it names none, th
 - Route sweep: the profile sets `ui.sweep`. It runs after every merge, also when the merged diff changed no rendered
   surface. The agent runs `FLOW_PROFILE=<key> node <this file's folder>/playwright/harness.js sweep <id>-sweep`, and writes no
   script. Each item gets these checks: the page opens (one retry after a `goto` error, then an
-  HTTP status below 400), it stays on its path, and, when the profile sets `ui.error_text`, it shows none of that text. Its console errors fail it as
-  § How says. The agent returns `SWEEP: green | red | blocked`, the `RESULT` lines, one `FAIL:` line per failure and
+  HTTP status below 400), it stays on its path, and, when the profile sets `ui.error_text`, it shows none of that text. A console error fails it as
+  § How says when both loads of the item show it, and one that a single load shows is a `SKIP` line. The agent returns `SWEEP: green | red | blocked`, the `RESULT` lines, one `FAIL:` line per failure and
   one `SHOT:` line for each item with a `FAIL` and a screenshot (an item that fails `signs in`, or fails `opens` after two
   `goto` errors, has none). No `ui.sweep` → no sweep. Ledger `Sweep: <green | red | blocked>`.
 - Merge check: the merged diff changed a rendered surface, and the profile sets `ui.after_merge` or the ledger says
@@ -199,11 +210,5 @@ and writes it back through the app when the check ends. A value it cannot write 
   stream links separately from navigation links.
 - A throttle or fuse counts per minute slot: start its trip right after a minute boundary and finish the checks
   inside the same minute.
-- Sound: the user hears every ▶ a check taps. The harness mutes it — Chromium
-  launches with `--mute-audio`, and an init script forces every media element in every frame to muted / volume 0.
-  Always open pages through `t.newPage()`; a script that launches its own browser or context bypasses the mute.
-  Mute the track, because
-  the user may be on a call. A check outside the harness (the iOS Simulator, `safaridriver`, a one-off script) mutes
-  the track itself: Chromium gets `--mute-audio`, page media gets muted / volume 0. When the track cannot be muted
-  there, the check skips the playback. Playback is measured by the player state and the embed messages.
-- Load an env file into the process; a key on screen is in the transcript for good.
+- Sound: `t.newPage()` mutes each page. A check outside the harness (the iOS Simulator, `safaridriver`, a one-off
+  script) mutes the track itself, or it skips the playback. Measure playback by the player state and the embed messages.

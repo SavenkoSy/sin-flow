@@ -41,6 +41,7 @@ AC1: <one criterion, word for word>
 - `<commits 30d>` is the number that `git -C <checkout> log --since=30.days --oneline <merge sha> -- <path> | wc -l`
   prints.
 - List each known bug and each ruling whose feature or path matches the change.
+- A set has the tickets of all its PRs in `ticket.md`: number the criteria in one row, and write `set` after `pr:`.
 - An unclear point goes under `## Open`, as a question.
 - Bash is for reading and for `sin-flow-map`.
 

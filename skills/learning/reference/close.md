@@ -10,11 +10,11 @@
 - For each mode that the user approved as an accepted cost, append one line `accepted cost <date>: <mode> · <count
   with its filter set> · <reason>` to that entry. Later digests read it by `consolidator.md` § 3 item 5.
 - In `inbox.md`, mark each row that this run turned into a proposal: `proposed <digest>`, then `applied <date>`,
-  `declined <date>` or `for author <date>`. Closed rows move to `inbox-archive.md`.
+  `declined <date>` or `for author <date>`. Closed rows move to `inbox-archive.md`. The rows of `owner-inbox.md` get
+  their state only from `sin-flow-inbox`, by `owner.md` § 4.
 - Append one row for flow `learning`: what in this skill got in the way this run, or "nothing".
   `/sin-flow:learning self` reads that row.
-- Stage sessions write rows with `sin-flow-inbox add`, which numbers them. `scripts/inbox-number.sh` numbers a row
-  that a person wrote with no number. During a run, only the main thread writes `inbox.md`.
+- During a run, only the main thread writes `inbox.md` and `owner-inbox.md`.
 - An item a reader could not answer is marked so in the digest. The ledger entry names the absent input (a run-log
   column, a dump field) as a proposal, not as a fact.
 - `LD/outcome.tsv`, `LD/prs.tsv`, `LD/pattern-rows.tsv` and `LD/patterns.tsv` stay between runs.

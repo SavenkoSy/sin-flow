@@ -12,6 +12,7 @@ cat > "$scratch/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 case "$1 $2" in
   "repo view") echo main; exit 0 ;;
+  "pr list") echo https://github.com/o/r/pull/9; exit 0 ;;
   "pr view") ;;
   *) exit 1 ;;
 esac
@@ -21,7 +22,7 @@ echo "$n" > "$QUEUE/n"
 [ -f "$QUEUE/$n.fail" ] && exit 1
 cat "$QUEUE/$n.json"
 EOF
-printf '#!/usr/bin/env bash\n[ "$1" = fetch ] && exit 0\nexit 1\n' > "$scratch/bin/git"
+printf '#!/usr/bin/env bash\ncase "$1" in fetch|rev-parse) exit 0 ;; rev-list) echo 3; exit 0 ;; esac\nexit 1\n' > "$scratch/bin/git"
 cat > "$scratch/bin/sin-flow-profile" <<'EOF'
 #!/usr/bin/env bash
 case "$1" in
@@ -52,7 +53,7 @@ run_case() {
   done
   pr main DIRTY '[]' x > "$QUEUE/last.json"
   PATH="$scratch/bin:$PATH" SIN_FLOW_WATCH_INTERVAL=0 SIN_FLOW_WATCH_HOURS=1 \
-    "$root/bin/sin-flow-watch" ${WATCH_FLAGS:-} https://github.com/o/r/pull/1
+    "$root/bin/sin-flow-watch" ${WATCH_FLAGS:-} https://github.com/o/r/pull/1 ${FIRST:-}
 }
 
 out=$(BOTS="other, vercel" run_case <<'EOF'
@@ -138,7 +139,14 @@ CASE
 )
 [ "$out" = "WAKE DIRTY" ] || fail "case 12: without --review a new head is no wake: got $out"
 
+out=$(FIRST="o/r feat-1" run_case <<'CASE'
+feat-1 CLEAN '[]' x
+feat-1 CLEAN '[]' x
+CASE
+)
+[ "$out" = "WAKE first PR merged: https://github.com/o/r/pull/9" ] || fail "case 13: the merge of the first PR wins over new commits on the base: got $out"
+
 [ "$(head -1 "$root/bin/sin-flow-watch")" = "#!/usr/bin/env bash" ] || fail "case 5: no bash shebang"
 grep -q 'echo "\$s" | jq' "$root/bin/sin-flow-watch" && fail "case 6: parses JSON through echo"
 
-echo "ok: 12 cases"
+echo "ok: 13 cases"

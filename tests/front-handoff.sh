@@ -28,6 +28,10 @@ echo >> "$FRONT_CALLS"
 EOF
 cat > "$plug/bin/sin-flow-cloud" <<'EOF'
 #!/usr/bin/env bash
+if [ "$1" = place ]; then
+  [ "$3" = exec ] && [ "${FLOW_CLOUD:-}" != off ] && printf 'cloud\texec is a cloud stage\n' || printf 'local\tthe cloud stages are: exec\n'
+  exit 0
+fi
 echo "task: /$FLOW_STAGE $FLOW_TARGET$FLOW_EXTRA" >> "$CALLS"
 echo "cloud started"
 EOF

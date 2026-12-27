@@ -5,6 +5,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 wrapper="$root/bin/sin-flow-statusline"
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
+unset ORCA_TERMINAL_HANDLE FLOW_HOME
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
@@ -62,4 +63,17 @@ out=$(printf '%s' '{"session_id":"s9","context_window":"x"}' | sh "$wrapper" 'ec
 expect_eq "case 9 stdout" "ran" "$out"
 expect_eq "case 9 leftovers" "" "$(find "$HOME/.claude/state/sessions" -name '*.json*')"
 
-echo "ok: 9 cases"
+fresh_home
+bind() { mkdir -p "$HOME/.claude/sin-flow/fronts/$1"; printf 'run_1\t%s\t2026-01-01T00:00:00Z\n' "$2" > "$HOME/.claude/sin-flow/fronts/$1/coordinator"; echo "Now: 2 running ($1)" > "$HOME/.claude/sin-flow/fronts/$1/line"; }
+bind front-a term_a
+bind front-b term_b
+unset FLOW_HOME ORCA_TERMINAL_HANDLE
+status() { printf '%s' '{"session_id":"s10"}' | ORCA_TERMINAL_HANDLE="$1" sh "$wrapper" ${2:+"$2"}; }
+expect_eq "case 10 the line of the own front" "$(printf 'Claude · 0 %%\nNow: 2 running (front-b)')" "$(status term_b)"
+expect_eq "case 10 under the own command of the user" "$(printf 'mine\nNow: 2 running (front-a)')" "$(status term_a 'printf mine')"
+expect_eq "case 10 a tab that coordinates nothing" "Claude · 0 %" "$(status term_x)"
+expect_eq "case 10 no Orca tab" "mine" "$(status "" 'printf mine')"
+expect_eq "case 10 only the line, with no input" "Now: 2 running (front-a)" "$(ORCA_TERMINAL_HANDLE=term_a sh "$wrapper" --front < /dev/null)"
+expect_eq "case 10 nothing to print" "" "$(ORCA_TERMINAL_HANDLE=term_x sh "$wrapper" --front < /dev/null)"
+
+echo "ok: 10 cases"

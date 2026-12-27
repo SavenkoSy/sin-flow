@@ -300,7 +300,7 @@ out=$(sin-flow-handoff --probe --cwd "$plain" --name qa-gh-7 --prompt "/sin-flow
 expect_eq "case 41 the QA hand-off with no tab says so" "continue in this session: /sin-flow:qa demo gh-7" "$out"
 
 check="$root/skills/exec/reference/qa-check.md"
-grep -qF 'sin-flow-handoff --cwd CHECKOUT --name qa-<id> --prompt "/sin-flow:qa <key> <id>"' "$check" || fail "case 42: qa-check.md lost the QA hand-off command"
+grep -qF 'sin-flow-handoff --cwd CHECKOUT --name qa-<key> --prompt "/sin-flow:qa <key>"' "$check" || fail "case 42: qa-check.md lost the QA hand-off command"
 grep -qF 'continue in this session' "$check" || fail "case 43: qa-check.md lost the fallback of the QA hand-off"
 grep -qF '§ Hand-off from exec' "$root/skills/exec/SKILL.md" || fail "case 44: exec does not read the QA hand-off section"
 grep -qF '§ Hand-off from exec' "$root/skills/qa/SKILL.md" || fail "case 45: the QA stage does not name the QA hand-off section"
@@ -324,4 +324,9 @@ out=$(sin-flow-handoff --probe --cwd "$plain" --prompt x | account_of)
 expect_eq "case 48 a reset within 20 minutes keeps the caller" "$CLAUDE_CONFIG_DIR $CLAUDE_CONFIG_DIR" "$out"
 HOME=$saved_home
 
-echo "ok: 48 cases"
+rc=0
+out=$(sin-flow-handoff --help 2>/dev/null) || rc=$?
+expect_eq "case 49 rc" 0 "$rc"
+case "$out" in "usage: sin-flow-handoff "*"--close-shell HANDLE"*) ;; *) fail "case 49: got $out" ;; esac
+
+echo "ok: 49 cases"

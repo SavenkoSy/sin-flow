@@ -59,12 +59,15 @@ echo '{"claude_code_session_id":"session_q1","claude_code_session_url":"https://
 EOF
 cat > "$scratch/stub/claude" <<'EOF'
 #!/usr/bin/env bash
+case "$1" in --version) echo "9.9.9 (Claude Code)"; exit 0 ;; --help) echo "  --cloud [description]"; exit 0 ;; esac
 echo "$*" >> "$SEEN/claude"
 printf 'View: https://claude.ai/code/session_01AbC?from=cli\nResume with: claude --teleport session_01AbC\n'
 EOF
 mv "$plug/bin/sin-flow-front" "$plug/bin/sin-flow-front.real"
 printf '#!/usr/bin/env bash\nexec "$(dirname "${BASH_SOURCE[0]}")/sin-flow-front.real" "$@" 2>>"$SEEN/front.err"\n' > "$plug/bin/sin-flow-front"
 chmod +x "$plug/bin/"* "$scratch/stub/"*
+. "$root/tests/cloud-lib.sh"
+no_real_claude "$scratch/tools"
 export PATH="$scratch/stub:$PATH"
 cloud="$plug/bin/sin-flow-cloud"
 
@@ -130,6 +133,8 @@ shipped "$scratch/vmnotes/work/demo/1-1"
 echo "tree x" > "$scratch/vmnotes/work/demo/1-1/gate-1.green"
 echo log > "$scratch/vmnotes/work/demo/1-1/gate-1.log"
 echo png > "$scratch/vmnotes/work/demo/1-1/screens/a.png"
+mkdir -p "$scratch/vmnotes/work/demo/1-1/qa"
+echo png > "$scratch/vmnotes/work/demo/1-1/qa/proof.png"
 mkdir -p "$scratch/vmnotes/work/demo/1-1/cloud"
 printf '%s\n%s\n' '{"argv":["pr","ready","https://github.com/o/demo/pull/5"]}' '{"argv":["pr","merge","5","--squash"]}' > "$scratch/vmnotes/work/demo/1-1/cloud/deferred.jsonl"
 printf '%s\n' '{"type":"assistant","cwd":"/x","timestamp":"2026-01-01T00:00:00Z","message":{"model":"m-1","usage":{"input_tokens":1000}}}' > "$scratch/transcript.jsonl"
@@ -146,6 +151,7 @@ env -u CLAUDE_CONFIG_DIR -u FLOW_HOME HOME="$vm" CLAUDE_CODE_REMOTE=true CLAUDE_
 branch_files=$(git -C "$scratch/notes.git" ls-tree -r --name-only cloud/demo/1-1/t1 2>/dev/null || true)
 has "stop done pushes the notes to the notes branch" "$branch_files" "work/demo/1-1/progress.md"
 has "stop done pushes the screenshots" "$branch_files" "work/demo/1-1/screens/a.png"
+has "stop done pushes a screenshot of each folder of the run" "$branch_files" "work/demo/1-1/qa/proof.png"
 has "stop done pushes the transcript that the Stop hook kept" "$branch_files" "work/demo/1-1/cloud/sid-cloud-1.jsonl.gz"
 expect "one push makes one commit on the notes branch" 2 "$(git -C "$scratch/notes.git" rev-list --count cloud/demo/1-1/t1)"
 has "the Stop hook writes the run row" "$(git -C "$scratch/notes.git" show cloud/demo/1-1/t1:work/demo/1-1/cloud/run-row.tsv)" "	exec	1-1	sid-cloud-1	"
@@ -272,10 +278,15 @@ echo plan > "$FLOW_HOME/work/demo/3-2/plan.md"
 row 3-2 exec open
 profile $'ui.after_merge: https://example.test\n'
 : > "$SEEN/handoff.env"
-watch_once >/dev/null
-expect "the steps after the merge of a cloud unit of a front get the front variables" "front=front-a unit=u4" "$(cat "$SEEN/handoff.env")"
-expect "the unit of a front is local after the merge, so the coordinator opens its next step on the local machine" local "$(awk -F'\t' '$1 == "u4" { print $9 }' "$FLOW_HOME/fronts/front-a/units.tsv")"
-expect "the unit of a front reads merged in the ledger after the merge" merged "$(awk -F'\t' '$1 == "u4" { print $12 }' "$FLOW_HOME/fronts/front-a/units.tsv")"
+merges=$(wc -l < "$SEEN/merge" | tr -d ' ')
+out=$(watch_once)
+unit_cell() { awk -F'\t' -v u="$1" -v c="$2" '$1 == u { print $c }' "$FLOW_HOME/fronts/front-a/units.tsv"; }
+has "a merge verdict of a unit of a front names the coordinator" "$out" "SHIPPED demo 3-2: https://github.com/o/demo/pull/5 · the coordinator of front-a merges"
+expect "the watcher does not merge a unit of a front" "$merges" "$(wc -l < "$SEEN/merge" | tr -d ' ')"
+expect "the row of a unit of a front waits" review "$(state_of 3-2)"
+expect "the unit has its PR, the state pr and the place cloud" "https://github.com/o/demo/pull/5 pr cloud" "$(unit_cell u4 18) $(unit_cell u4 12) $(unit_cell u4 9)"
+lacks "the ledger of the unit has no merged line" "$(cat "$FLOW_HOME/work/demo/3-2/progress.md")" "merged"
+expect "no session starts for a unit that did not merge" "" "$(cat "$SEEN/handoff.env")"
 expect "a cloud unit that did not merge keeps the place cloud" cloud "$(awk -F'\t' '$1 == "u3" { print $9 }' "$FLOW_HOME/fronts/front-a/units.tsv")"
 printf 'u5\tdemo\t3-3\texec\t-\t-\t-\t-\tcloud\nu6\tdemo\t6-6\texec\t-\t-\t-\t-\tcloud\n' >> "$FLOW_HOME/fronts/front-a/units.tsv"
 in_cloud 3-3 shipped
@@ -509,6 +520,66 @@ mkdir -p "$FLOW_HOME/work/demo/11-6"
 out=$(watch_once)
 has "a queued row with a stage starts" "$out" "STARTED demo 11-6: session_01AbC"
 expect "a queued row with a stage gives the session name of stage and id" "-n exec-11-6 --permission-mode auto --cloud prompt" "$(tail -1 "$SEEN/claude")"
+
+awk -F'\t' -v OFS='\t' 'NR > 1 && $13 ~ /^(open|queued)$/ { $13 = "closed" } { print }' "$table" > "$table.tmp" && mv "$table.tmp" "$table"
+call() { jq -n --arg t "$2" '{name: "exec-x", stage: "sin-flow:exec", target: $t, extra: "", goal: "the goal", task: "", model: ""}' > "$FLOW_HOME/work/demo/$1/cloud/call-$3.json"; }
+back_option() { jq -n --arg r "$HOME/reviews" '{pluginConfigs: {"sin-flow@test": {options: {handoff: "cloud", reviews_dir: $r, cloud_return_minutes: 5}}}}' > "$CLAUDE_CONFIG_DIR/settings.json"; }
+off_mark() { git -C "$scratch/notes.git" branch --list "cloud/demo/$1/t1-off"; }
+back_option
+young_ts=$(minutes_ago 3 10)
+old_row 20-1 "$young_ts" open session_20
+call 20-1 /plans/20-1/plan.md "$young_ts"
+silent_ts=$(minutes_ago 6 20)
+old_row 20-2 "$silent_ts" open session_21
+call 20-2 /plans/20-2/plan.md "$silent_ts"
+booted_ts=$(minutes_ago 6 30)
+old_row 20-3 "$booted_ts" open session_22
+call 20-3 /plans/20-3/plan.md "$booted_ts"
+push_mark 20-3
+: > "$SEEN/handoff"
+out=$(watch_once)
+expect "a silent start younger than the limit stays open" open "$(state_of 20-1)"
+expect "a silent start older than the limit comes back" returned "$(state_of 20-2)"
+expect "a start with a boot mark stays open" open "$(state_of 20-3)"
+has "one line says that it came back" "$out" "RETURNED demo 20-2: the cloud session gave no sign of life in 5 min (https://claude.ai/code/s). It runs on this machine now."
+expect "only the silent start runs on this machine, with its goal" "FLOW_CLOUD=off --cwd $product --name exec-x --goal the goal sin-flow:exec /plans/20-2/plan.md" "$(cat "$SEEN/handoff")"
+[ -n "$(off_mark 20-2)" ] && [ -z "$(off_mark 20-1)$(off_mark 20-3)" ] && ok || fail "only the silent session gets the off mark"
+has "the silent session is told to stop" "$(cat "$SEEN/claude")" "--cloud session_21 --output-format json"
+has "the ledger says it" "$(cat "$FLOW_HOME/work/demo/20-2/progress.md")" "NOTE: cloud: the cloud session gave no sign of life in 5 min"
+out=$(watch_once)
+lacks "it comes back one time" "$out" "RETURNED"
+git -C "$FLOW_HOME" remote set-url origin "$scratch/missing.git"
+old_row 20-4 "$silent_ts" open session_23
+call 20-4 /plans/20-4/plan.md "$silent_ts"
+out=$(watch_once)
+git -C "$FLOW_HOME" remote set-url origin "$scratch/notes.git"
+expect "a start stays open when the notes remote is unreachable" open "$(state_of 20-4)"
+awk -F'\t' -v OFS='\t' 'NR > 1 && $13 ~ /^(open|queued)$/ { $13 = "closed" } { print }' "$table" > "$table.tmp" && mv "$table.tmp" "$table"
+mv "$HOME/.config/sin-flow/cloud/demo.env" "$scratch/demo.env"
+old_row 20-5 "$silent_ts" queued
+mkdir -p "$FLOW_HOME/work/demo/20-5/cloud"
+call 20-5 /plans/20-5/plan.md "$silent_ts"
+out=$(watch_once)
+mv "$scratch/demo.env" "$HOME/.config/sin-flow/cloud/demo.env"
+has "a queued start that fails comes back" "$out" "RETURNED demo 20-5: the cloud did not start it"
+expect "the row of a queued start that failed" failed "$(state_of 20-5)"
+front_option ""
+
+listed() { printf 'Plan %s: shipped https://github.com/o/demo/pull/5\n\n## After the merge\n- run a: want 1\n- run b: want 2\n\n## Gates\n- unit: green\n' "${1##*/}" > "$1/progress.md"; }
+in_cloud 21-1 listed
+row 21-1 exec open
+verdict 3 "AUTOMERGE on · human · ui"
+has "the shipped line counts the checks that wait for the merge" "$(watch_once)" "the user decides the merge · 2 to run after the merge"
+
+row 21-2 exec open
+"$cloud" watch < /dev/null > "$scratch/watch.out" 2>&1 &
+watcher=$!
+for i in $(seq 1 100); do [ ! -f "$FLOW_HOME/cloud-watch.lock/pid" ] || break; sleep 0.1; done
+for i in $(seq 1 100); do cwd_now=$(lsof -a -p "$watcher" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p'); [ "$cwd_now" != "$HOME" ] || break; sleep 0.1; done
+if command -v lsof >/dev/null 2>&1; then expect "the watcher stands in the home folder and keeps no worktree" "$HOME" "$cwd_now"; fi
+kill "$watcher" 2>/dev/null || true
+wait "$watcher" 2>/dev/null || true
+rm -rf "$FLOW_HOME/cloud-watch.lock"
 
 awk -F'\t' -v OFS='\t' 'NR > 1 && $13 ~ /^(open|queued)$/ { $13 = "closed" } { print }' "$table" > "$table.tmp" && mv "$table.tmp" "$table"
 "$cloud" watch

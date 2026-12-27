@@ -163,34 +163,14 @@ the command instead. With `--probe` it prints what it would run and opens nothin
 
 ### Cloud sessions
 
-`handoff: cloud` starts the stages of `cloud_stages` (default `exec review`) in a Claude Code cloud session. Each other
-stage starts as `cloud_local` says (default `auto`). The profile key `cloud.stages` replaces the list for one repo, and
-`none` keeps that repo local. Without `handoff: cloud` nothing changes.
-
-- `sin-flow-cloud home` copies your rules, the hooks that can run in a cloud VM and the plugin options into
-  `~/.claude/sin-flow/cloud/`. It prints each file that it leaves out and why. It never copies an env file. Put a path
-  and a reason, with a tab between them, in `~/.claude/sin-flow/cloud/exclude.txt` to leave out one more file.
-- The adapter pushes the plan folder and the profile to your notes repository (`work_remote`), then starts the session.
-  `cloud_route: trigger` sends the API trigger of a scheduled task. Its URL and token are `FLOW_FIRE_URL` and
-  `FLOW_FIRE_TOKEN` in `~/.config/sin-flow/cloud/<key>.env` (mode 600), or the file of the profile key
-  `cloud.trigger_env`. `cloud_route: cli` runs `claude --cloud` in the checkout, and the cloud environment holds
-  `FLOW_NOTES_URL`. The cli route starts the session with `--permission-mode auto`.
-- The watcher blocks a session that sets no boot mark. It waits `SIN_FLOW_CLOUD_BOOT_MINUTES` minutes (default 20).
-  `sin-flow-front status` shows the cause.
-- The session runs `cloud/bootstrap.sh` first. The profile key `cloud.services` names the services that it starts.
-  In the session `sin-flow-gh` uses REST for the `gh pr`, `gh issue` and `gh repo view` calls.
-- `sin-flow-cloud watch` runs on your machine. It reads the notes that the session pushed, adds the run row, and runs
-  `sin-flow-automerge` and `merge.sh` there. The session never merges. `sin-flow-cloud list` shows the live sessions.
-- `/sin-flow:setup` reports what the cloud route lacks. `sin-flow-cloud probe --start` starts a session that reports
-  what the cloud VM loaded.
+`handoff: cloud` starts the stages that a profile or `cloud_stages` names in a Claude Code cloud session, and the merge
+stays on your machine. The setup, the options and the commands: [docs/cloud.md](docs/cloud.md).
 
 ### Coordinator
 
-The `coordinator` option turns on `/sin-flow:coordinator`. The `front_max_live` option (default 3) is the number of units of one front that run at one time.
-
-The `coordinator_home` option is one folder in which each coordinator tab opens, so all coordinators are under one project in the sidebar. Give an absolute path or a `~/` path, and add the folder to Orca as a project first. You can start a coordinator in any folder: it moves to a tab in the home and reads the `CLAUDE.md` of the folder where you started. When the option is empty, a new coordinator runs in the folder where you start it.
-
-The profile keys `coordinator.label` and `coordinator.workspace` set the short title and the Orca workspace of such a tab.
+The `coordinator` option turns on `/sin-flow:coordinator`: one chat that splits a set of tickets into units, starts them,
+answers the workers, merges what is ready and cleans up. The options, the card, the merge word and the tabs:
+[docs/coordinator.md](docs/coordinator.md).
 
 ### Your own scripts
 
@@ -212,9 +192,11 @@ Each option takes `off` (the default), `log` (the hook writes each match and blo
 
 The `memory_floor` option (default 0, off) is a percent of free memory on macOS. Below it, `sin-flow-handoff` does not open a tab at once. The tab waits in a background queue and opens when memory is free again, one tab at a time.
 
+The `account_pick` option (default `limit`) says which Claude account starts new work when you have more than one. `limit` keeps the account of the caller until it is full. `spend` takes the account whose unused room goes soonest at its reset, when the stage fits in its 5-hour window. `sin-flow-account list` shows the numbers, and they need the status line wrapper. Running work never moves. The profile key `accounts` lists the accounts that one repo may use. Empty means all.
+
 The `tab_plugins_off` option lists plugin ids that each stage tab starts without, for example language-server plugins. A TypeScript language server holds the whole project in memory for the life of the tab.
 
-Only one gate command runs at a time on a machine. `sin-flow-gate run` waits for its turn before each command, and the wait does not count in the seconds of the log. The lock is `gate.turn` in the flow home, and it opens when the command ends or its process dies.
+Heavy commands take turns on a machine. The `heavy_slots` option (default 2) says how many type checks, production builds, full test runs and gates run at the same time, in all sessions together. Only one runs when the computer is short of memory. `0` turns this off. The session hook copies `turn.cjs` and `turn.rb` to `turn/` in the flow home and puts them in `NODE_OPTIONS` and `RUBYOPT` of each Bash command, so the process takes its turn itself. A test run with at most 10 named files, a watcher, a server and each other process start at once. The one that came first goes first. A wait ends after 15 minutes, and the command then runs. It is one minute when `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` is set, because Claude Code then stops a slow call. A command that does nothing for two minutes gives its turn back. A script that sets its own `NODE_OPTIONS` takes no turn, unless a gate runs it. `sin-flow-gate run` takes one turn for all its commands, and `canary` takes one too. `sin-flow-gate stop <log>` ends a gate and its processes. Each heavy process leaves a row in `turn.log` in the flow home: start, end, seconds of the wait, repo, kind, peak memory, slot (0: it ran without a turn).
 
 The `ponytail` option (default `off`) gives each implementer the rules of [ponytail](https://github.com/DietrichGebert/ponytail) at its start: the smallest diff that does the whole task, and no code that nobody asked for. The brief still wins. A shortcut or a missing test becomes a `DEFERRED` line, never a code comment. The license of ponytail is in `hooks/ponytail-LICENSE.txt`.
 

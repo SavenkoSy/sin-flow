@@ -18,13 +18,13 @@
    ledger `final-review settled: K<n> — plan:<line> «<quote>»` or `— measured: <number, filter>`. «Reopens a plan
    decision» without a quoted line, «a new mechanism», «outside this ticket», «a separate PR» are not exceptions.
    Rejected rows → one ledger line `final-review rejected: <n> (<reason> <count>, …)`.
-6. **After the fix**: scoped re-review, `sin-flow:shipper` `gate` (the shipper pushes only a tree a gate ran green
-   on), then `local` (`commit` once a PR exists) — a new commit. With `review-team.md` in the profile folder, review
-   until clean: steps 3–5 again on the fix commits only (`build-package.sh exec <SHA= of the previous round's
+6. **After the fix**: `sin-flow:shipper` `gate` (the shipper pushes only a tree a gate ran green
+   on), then `local` (`commit` once a PR exists) — a new commit. With `review-team.md` in the profile folder or
+   `merge.auto` `shadow` or `on`, review until clean before the ship: steps 3–5 again on the fix commits only (`build-package.sh exec <SHA= of the previous round's
    manifest.env> …-<round> --depth quick --round <round>`), no extra reviewers; stop when verify keeps no row step 5
    does not settle, at most 3 rounds: ledger `final-review round <k>` before each package. Exit 3 with `round cap:`
    is the end of the loop, not a stop of the run: ledger each row still open as `final-review open: K<n> — <claim>`,
-   then go on to step 7 and the ship. Without it → one scoped re-review.
+   then go on to step 7 and the ship. With neither → one scoped re-review before the gate.
 7. **Pre-ship reviewer** — when `review.preship_agent` is set: after step 6, dispatch that `subagent_type` once (grid
    role `preship`) with `<pkg>/diff.patch`, the plan path and one ask: review this diff as you review this team's PRs.
    Its points go through step 5, then step 6. The type is not available → ledger `preship: <type> not available`.

@@ -15,6 +15,7 @@ usage: sin-flow-qa live <key> <merge sha> [<checkout>]
        sin-flow-qa ready <key> [<checkout>]
        sin-flow-qa diff <out dir> <merge sha> <pr url> <checkout>
        sin-flow-qa surface <qa dir>
+       sin-flow-qa decisions <qa dir> <work dir>...
        sin-flow-qa scope <qa dir>
        sin-flow-qa size <qa dir> <key>
        sin-flow-qa conditions <qa dir> [<map file>]
@@ -23,6 +24,7 @@ usage: sin-flow-qa live <key> <merge sha> [<checkout>]
        sin-flow-qa verdict <qa dir> <round> <key> <id> <pr url>
        sin-flow-qa wait <key> <id> <merge sha> <pr url>
        sin-flow-qa waiting <key>
+       sin-flow-qa set <key> <checkout> [all | <id>...]
        sin-flow-qa done <key> <id>
        sin-flow-qa hold <key> <id>
 EOF
@@ -46,9 +48,11 @@ same_subject() {
   return 1
 }
 
+live_sha() { bash -c "$1" 2>/dev/null | tr -s '[:space:]' '\n' | grep -E '^[0-9a-f]{7,40}$' | tail -1; }
+
 live_by_cmd() {
   local cmd=$1 merge=$2 checkout=$3 slug=$4 match=$5 live
-  live=$(bash -c "$cmd" 2>/dev/null | tr -s '[:space:]' '\n' | grep -E '^[0-9a-f]{7,40}$' | tail -1)
+  live=${LIVE_SHA:-$(live_sha "$cmd")}
   [ -n "$live" ] || { why="qa.live_cmd printed no SHA"; return 1; }
   git -C "$checkout" cat-file -e "$live^{commit}" 2>/dev/null || git -C "$checkout" fetch -q origin 2>/dev/null
   if git -C "$checkout" merge-base --is-ancestor "$merge" "$live" 2>/dev/null; then
@@ -106,7 +110,7 @@ cmd_live() {
   fi
   slug=$(field "$key" repo.slug)
   match=subject
-  wait=$(field "$key" qa.live_wait)
+  wait=${LIVE_WAIT:-$(field "$key" qa.live_wait)}
   [ -n "$wait" ] || { [ "$(field "$key" qa.check)" = manual ] && wait=0; }
   pause=${FLOW_QA_POLL:-60}
   tries=$(( ${wait:-30} * 60 / (pause > 0 ? pause : 1) ))
@@ -141,18 +145,28 @@ cmd_ready() {
   return 4
 }
 
+squash_of() {
+  local checkout=$1 merge=$2 pr=$3 parents subject
+  git -C "$checkout" cat-file -e "$merge^{commit}" 2>/dev/null || git -C "$checkout" fetch -q origin 2>/dev/null
+  read -r parents subject < <(git -C "$checkout" log -1 --format='%P%x09%s' "$merge" 2>/dev/null | awk -F'\t' '{ print split($1, p, " "), $2 }')
+  [ "${parents:-0}" = 1 ] && [[ $subject == *"(#${pr##*/})" ]]
+}
+
+git_diff() {
+  local out=$1 merge=$2 checkout=$3
+  git -C "$checkout" diff --no-textconv "$merge^" "$merge" >"$out/diff.patch" 2>/dev/null && git -C "$checkout" -c core.quotePath=false diff --name-only "$merge^" "$merge" >"$out/files.txt" 2>/dev/null && [ -s "$out/files.txt" ] || return 1
+  echo "DIFF git: $(wc -l <"$out/files.txt" | tr -d ' ') files of $merge"
+}
+
 cmd_diff() {
   local out=$1 merge=$2 pr=$3 checkout=$4
   mkdir -p "$out"
+  if squash_of "$checkout" "$merge" "$pr" && git_diff "$out" "$merge" "$checkout"; then return 0; fi
   if sin-flow-gh pr diff "$pr" >"$out/diff.patch" 2>/dev/null && sin-flow-gh pr diff "$pr" --name-only >"$out/files.txt" 2>/dev/null && [ -s "$out/files.txt" ]; then
     echo "DIFF gh: $(wc -l <"$out/files.txt" | tr -d ' ') files"
     return 0
   fi
-  git -C "$checkout" cat-file -e "$merge^{commit}" 2>/dev/null || git -C "$checkout" fetch -q origin 2>/dev/null
-  if git -C "$checkout" diff --no-textconv "$merge^" "$merge" >"$out/diff.patch" 2>/dev/null && git -C "$checkout" -c core.quotePath=false diff --name-only "$merge^" "$merge" >"$out/files.txt" 2>/dev/null && [ -s "$out/files.txt" ]; then
-    echo "DIFF git: $(wc -l <"$out/files.txt" | tr -d ' ') files of $merge"
-    return 0
-  fi
+  if git_diff "$out" "$merge" "$checkout"; then return 0; fi
   rm -f "$out/diff.patch" "$out/files.txt"
   bad "no diff of $pr from GitHub or from $merge in $checkout"
 }
@@ -176,6 +190,24 @@ cmd_surface() {
   echo "SURFACE yes: $(wc -l <<<"$left" | tr -d ' ') files, first $(head -1 <<<"$left")"
 }
 
+cmd_decisions() {
+  local qa=$1 dir file
+  shift
+  for dir in "$@"; do
+    for file in "$dir/plan.md" "$dir/progress.md"; do
+      [ -f "$file" ] || continue
+      awk '
+        /^## / { part = ($0 ~ /^## (Decisions|Rulings|Boundaries)/); next }
+        part && $0 != "" { print; next }
+        /^[-* ]*Ruling:/ { print }' "$file"
+    done
+  done | while IFS= read -r line; do
+    grep -qxF -- "$line" "$qa/decisions.md" 2>/dev/null || printf '%s\n' "$line" >>"$qa/decisions.md"
+  done
+  touch "$qa/decisions.md"
+  echo "DECISIONS $(grep -c . "$qa/decisions.md") lines"
+}
+
 cmd_scope() {
   local qa=$1 scope="$1/scope.md" ticket="$1/ticket.md" problems line
   [ -f "$scope" ] || { echo "SCOPE no scope.md"; return 1; }
@@ -188,25 +220,26 @@ cmd_scope() {
       function flat(s) { gsub(/[[:space:]]+/, " ", s); sub(/^ /, "", s); sub(/ $/, "", s); return s }
       FNR == NR { ticket = ticket " " $0; next }
       FNR == 1 { ticket = flat(ticket) }
-      /^## / { changed = ($0 == "## Changed"); next }
+      /^## / { changed = ($0 == "## Changed"); criteria = ($0 == "## Acceptance criteria"); next }
       changed && $0 != "" {
         cells = split($0, cell, / \| /)
         if (cells != 4 || cell[3] !~ /^[0-9]+$/) print "SCOPE Changed row is not <path> | <surface> | <commits 30d> | <phrase>: " $0
       }
-      /^AC[0-9]+:/ {
+      criteria && /^AC[0-9]+:/ {
+        lines++
         id = $0; sub(/:.*/, "", id)
         text = $0; sub(/^AC[0-9]+:/, "", text); text = flat(text)
         if (text == "") print "SCOPE " id ": empty"
         else if (!index(ticket, text)) print "SCOPE " id ": not word for word in ticket.md"
-      }' "$ticket" "$scope"
+      }
+      END { if (!lines) print "SCOPE no AC line" }' "$ticket" "$scope"
   )
-  grep -qE '^AC[0-9]+:' "$scope" || problems="${problems:+$problems$'\n'}SCOPE no AC line"
   [ "$(head -c 1 "$ticket")" != "{" ] || problems="${problems:+$problems$'\n'}SCOPE ticket.md is JSON: save the title and the body as text"
   if [ -n "$problems" ]; then
     printf '%s\n' "$problems"
     return 1
   fi
-  echo "SCOPE ok: $(grep -cE '^AC[0-9]+:' "$scope") AC"
+  echo "SCOPE ok: $(awk '/^## / { on = ($0 == "## Acceptance criteria") } on && /^AC[0-9]+:/ { n++ } END { print n + 0 }' "$scope") AC"
 }
 
 critical_globs() {
@@ -254,6 +287,44 @@ cmd_size() {
   if [ -n "$reasons" ]; then echo "GAP yes: $reasons"; else echo "GAP no"; fi
 }
 
+add_rows() {
+  local file="$1/conditions.tsv" more id bad_id=0
+  [ -f "$file" ] || return 0
+  for more in "$1"/conditions.gap.tsv "$1"/conditions.sib-B*.tsv; do
+    [ -f "$more" ] || continue
+    id=$(awk -F'\t' 'FNR == NR { have[$1] = 1; next } $1 != "id" && $1 in have { print $1; exit }' "$file" "$more")
+    if [ -n "$id" ]; then echo "CONDITIONS ${more##*/}: the id $id is taken in conditions.tsv"; bad_id=1; continue; fi
+    awk -F'\t' '$1 != "id" && $0 != ""' "$more" >>"$file" && rm -f "$more"
+  done
+  return $bad_id
+}
+
+pr_rows() {
+  awk -F'\t' '
+    FILENAME ~ /\/files\.txt$/ { n = split(FILENAME, part, "/"); owner[$0] = owner[$0] " " part[n - 1]; next }
+    FNR > 1 {
+      path = $3; sub(/^diff:/, "", path)
+      found = path in owner ? owner[path] : ""
+      if (found == "") { m = split(path, word, " "); for (i = 1; i <= m; i++) if (word[i] in owner) found = found owner[word[i]] }
+      k = split(found, pr, " ")
+      for (i = 1; i <= k; i++) if (!seen[$1, pr[i]]++) print pr[i] "\t" $1 "\t" $11 "\t" $12
+    }' "$1"/pr/*/files.txt "$2"
+}
+
+pr_gaps() {
+  local rows id sha pr n failed=0
+  [ -f "$1/set.tsv" ] || return 0
+  rows=$(pr_rows "$1" "$1/conditions.tsv")
+  while IFS=$'\t' read -r id sha pr; do
+    n=${pr##*/}
+    awk -F'\t' -v n="$n" '$1 == n && $4 == "yes" { ok = 1 } END { exit !ok }' <<<"$rows" && continue
+    grep -qE "^#$n: .+" "$1/no-conditions.txt" 2>/dev/null && continue
+    echo "CONDITIONS #$n: no row with run yes for this PR, and no line '#$n: <reason>' in no-conditions.txt"
+    failed=1
+  done <"$1/set.tsv"
+  return $failed
+}
+
 cmd_conditions() {
   local file="$1/conditions.tsv" out
   [ -f "$file" ] || { echo "CONDITIONS no conditions.tsv"; return 1; }
@@ -272,7 +343,7 @@ cmd_conditions() {
     BEGIN {
       while ((getline line < scope) > 0) {
         if (line ~ /^## /) { part = line; continue }
-        if (line ~ /^AC[0-9]+:/) { id = line; sub(/:.*/, "", id); sub(/^AC[0-9]+:/, "", line); text[id] = flat(line) }
+        if ((part == "" || part == "## Acceptance criteria") && line ~ /^AC[0-9]+:/) { id = line; sub(/:.*/, "", id); sub(/^AC[0-9]+:/, "", line); text[id] = flat(line) }
         else if (part == "## Rulings" && line != "none") text["ruling"] = flat(text["ruling"] " " line)
       }
       while ((getline line < decisions) > 0) if (line !~ /^## /) text["ruling"] = flat(text["ruling"] " " line)
@@ -345,24 +416,55 @@ cmd_rerun() {
     }' part=1 - part=2 "$files" part=3 "$qa/conditions.tsv"
 }
 
+join_parts() {
+  local r=$1 name part file n
+  for name in api ui; do
+    file="$r/results-$name.tsv"
+    for part in "$r"/results-$name.[0-9]*.tsv; do
+      [ -f "$part" ] || continue
+      n=${part%.tsv}
+      n=${n##*.}
+      [ -f "$file" ] || printf 'id\tstatus\tevidence\tnote\n' >"$file"
+      awk -F'\t' -v OFS='\t' -v n="$n" '
+        FNR == NR { if ($1 == "id" || $0 == "") next; if ($1 ~ /^X[0-9]+$/) $1 = "X" n * 100 + substr($1, 2); row[++m] = $0; mine[$1] = 1; next }
+        !($1 in mine)
+        END { for (i = 1; i <= m; i++) print row[i] }' "$part" "$file" >"$file.tmp" && mv "$file.tmp" "$file" && rm -f "$part"
+    done
+  done
+}
+
 cmd_bugs() {
-  local r="$1/r$2" name
-  [ -f "$r/triage.tsv" ] || bad "no triage.tsv in $r"
+  local r="$1/r$2" name triage
+  [ -d "$r" ] || bad "no folder $r"
+  join_parts "$r"
+  triage="$r/triage.tsv"
+  [ -f "$triage" ] || triage=/dev/null
   for name in results-api.tsv results-ui.tsv; do [ ! -f "$r/$name" ] || cat "$r/$name"; done | awk -F'\t' '
-    part == 1 { if ($1 ~ /^X/ && $4 ~ /(^|[ :])http 5[0-9][0-9] /) server[$1] = 1; next }
-    FNR == 1 || $4 == "" { next }
+    part == 1 {
+      if ($2 != "fail") next
+      if ($1 !~ /^X/) need[++m] = $1
+      else if ($4 ~ /(^|[ :])http 5[0-9][0-9] /) { need[++m] = $1; server[$1] = 1 }
+      else lines++
+      next
+    }
+    FNR == 1 { next }
+    { sorted[$1] = 1 }
+    $4 == "" { next }
     {
       if (!($4 in ids)) order[++n] = $4
       ids[$4] = ($4 in ids) ? ids[$4] "," $1 : $1
       if ($1 !~ /^X/ || $1 in server) real[$4] = 1
     }
     END {
+      for (k = 1; k <= m; k++) if (!(need[k] in sorted)) left = left " " need[k]
+      if (left != "") { print "TRIAGE" left; exit }
       for (k = 1; k <= n; k++) {
         b = order[k]
         if (b in real) print "VALIDATE " b " " ids[b]
         else print "SKIP " b " " ids[b] ": no condition row and no server error"
       }
-    }' part=1 - part=2 "$r/triage.tsv"
+      if (!n) print "BUGS none: " lines + 0 " browser lines noted"
+    }' part=1 - part=2 "$triage"
 }
 
 evidence_ok() {
@@ -424,6 +526,7 @@ cmd_verdict() {
   rm -f "$qa/conditions.problems"
   profile=$(sin-flow-profile "$key" dir 2>/dev/null) || bad "no profile: $key"
   mkdir -p "$r" "$profile/qa"
+  join_parts "$r"
   cp "$qa/conditions.tsv" "$r/conditions.tsv"
   scratch=$(mktemp -d)
   evidence_ok "$r" >"$scratch/evidence"
@@ -444,6 +547,7 @@ cmd_verdict() {
   stats=$(awk -F'\t' -v today="$today" -v ticket="$id" -v r="$r" -v last="r$((round - 1))" \
     -v rows_out="$scratch/rows" -v bugs_out="$scratch/bugs" -v found_out="$scratch/found" -v rulings_out="$scratch/rulings" '
     function cell(s) { gsub(/\|/, "/", s); return s }
+    function server(s) { return s ~ /(^|[ :])http 5[0-9][0-9] / }
     function settle(id, tier, surface,    status, class, note, bug, carried) {
       class = ""
       carried = !(id in res) && id in kept
@@ -454,7 +558,8 @@ cmd_verdict() {
       else if (status == "pass") { if (!(id in proof)) { status = "blocked"; note = "no evidence" } }
       else if (status == "fail") {
         class = kind[id]; bug = bugof[id]
-        if (class == "") { status = "blocked"; note = "not triaged" }
+        if (class == "" && tier == "-" && !server(note)) { status = "noted"; note = "browser line: " note }
+        else if (class == "") { status = "blocked"; note = "not triaged" }
         else if (class == "environment") { status = "blocked"; note = "environment: " why[id] }
         else if (class == "app-change" && why[id] == "") { status = "blocked"; note = "app-change with no reason" }
         else if (class == "app-change") {
@@ -519,10 +624,43 @@ cmd_verdict() {
   } >"$r/verdict.md"
   append_new "$profile/qa/bugs.tsv" $'date\tid\tbug\tsurface\tstatement\tpath' "$scratch/found"
   append_new "$profile/qa/rulings.tsv" $'date\tid\tstatement\treason' "$scratch/rulings"
-  log_row "$today" "$key" "$id" "$pr" "$merge" "$round" "$verdict" "$p0/$n0" "$p1/$n1" "$blocked" "$bugs"
-  rm -rf "$scratch"
   echo "$first"
+  if [ -f "$qa/set.tsv" ] && [ "$round" = 1 ]; then
+    set_rows "$qa" "$r" | while IFS=$'\t' read -r pr verdict p0 p1 blocked bugs list; do
+      log_row "$today" "$key" "$id" "$pr" "$merge" "$round" "$verdict" "$p0" "$p1" "$blocked" "$bugs"
+      echo "PR: $pr · $verdict · P0 $p0 · P1 $p1 · blocked $blocked · bugs ${list:-0}" | tee -a "$r/verdict.md"
+    done
+  else
+    log_row "$today" "$key" "$id" "$pr" "$merge" "$round" "$verdict" "$p0/$n0" "$p1/$n1" "$blocked" "$bugs"
+  fi
+  rm -rf "$scratch"
   return $status
+}
+
+set_rows() {
+  local qa=$1 r=$2
+  pr_rows "$qa" "$r/conditions.tsv" | awk -F'\t' '
+    FILENAME ~ /\/verdict\.md$/ {
+      if ($0 ~ /^BUG: /) { split($0, word, " "); k = split(word[3], id, ","); for (i = 1; i <= k; i++) bug[id[i]] = word[2] }
+      else if (split($0, cell, / *\| */) >= 8) status[cell[2]] = cell[5]
+      next
+    }
+    FILENAME ~ /\/set\.tsv$/ { url[++n] = $3; num[n] = $3; sub(/.*\//, "", num[n]); next }
+    $4 != "yes" { next }
+    {
+      total[$1, $3]++
+      if (status[$2] == "pass") pass[$1, $3]++
+      if (status[$2] == "blocked") blocked[$1]++
+      if ($2 in bug && !had[$1, bug[$2]]++) { bugs[$1]++; list[$1] = list[$1] (list[$1] == "" ? "" : ",") bug[$2] }
+      ran[$1]++
+    }
+    END {
+      for (i = 1; i <= n; i++) {
+        p = num[i]
+        v = bugs[p] ? "FAIL" : blocked[p] ? "PARTIAL" : "PASS"
+        printf "%s\t%s\t%d/%d\t%d/%d\t%d\t%d\t%s\n", url[i], v, pass[p, "P0"], total[p, "P0"], pass[p, "P1"], total[p, "P1"], blocked[p], bugs[p], list[p]
+      }
+    }' "$r/verdict.md" "$qa/set.tsv" -
 }
 
 append_new() {
@@ -543,6 +681,41 @@ log_row() {
 
 waiting_file() { echo "$FLOW_HOME/work/$1/qa-waiting.tsv"; }
 
+RUN_MINUTES=120
+
+run_file() { echo "$FLOW_HOME/work/$1/qa-running"; }
+
+run_is_fresh() { [ -n "$(find "$(run_file "$1")" -mmin "-$RUN_MINUTES" 2>/dev/null)" ]; }
+
+process_mark() { [ -z "$1" ] || LC_ALL=C TZ=UTC ps -o lstart= -p "$1" 2>/dev/null | awk -v pid="$1" 'NF { $1 = $1; print "session " pid " " $0 }'; }
+
+run_mark() { head -1 "$(run_file "$1")" 2>/dev/null; }
+
+my_mark() {
+  local mark
+  mark=$(process_mark "${CLAUDE_PID:-}")
+  echo "${mark:-session unknown}"
+}
+
+run_is_mine() { run_is_fresh "$1" && [ "$(run_mark "$1")" = "$(my_mark)" ]; }
+
+run_is_on() {
+  local mark pid
+  run_is_fresh "$1" || return 1
+  mark=$(run_mark "$1")
+  pid=$(awk '$1 == "session" && $2 ~ /^[0-9]+$/ { print $2 }' <<<"$mark")
+  [ -n "$pid" ] && [ "$(process_mark "$pid")" = "$mark" ]
+}
+
+set_file() { echo "$FLOW_HOME/work/$1/$2/qa/set.tsv"; }
+
+drop_set() {
+  local file=$1 members=$2 rest
+  [ -f "$file" ] || return 0
+  rest=$(awk -F'\t' 'FNR == NR { gone[$1, $2] = 1; next } !(($1, $2) in gone)' "$members" "$file")
+  if [ -n "$rest" ]; then printf '%s\n' "$rest" >"$file"; else rm -f "$file"; fi
+}
+
 drop_row() {
   local file=$1 id=$2 rest
   [ -f "$file" ] || return 0
@@ -560,6 +733,7 @@ cmd_wait() {
   mkdir -p "$(dirname "$file")"
   drop_row "$file" "$id"
   printf '%s\t%s\t%s\t%s\n' "$id" "$sha" "$pr" "$(date +%F)" >>"$file"
+  ! run_is_on "$key" || echo "JOINED: a QA session of $key runs and takes this row next"
 }
 
 cmd_waiting() {
@@ -568,11 +742,87 @@ cmd_waiting() {
   [ ! -f "$file" ] || cat "$file"
 }
 
-cmd_done() { drop_row "$(waiting_file "$1")" "$2"; }
+cmd_done() {
+  local members
+  members=$(set_file "$1" "$2")
+  [ ! -f "$members" ] || drop_set "$(waiting_file "$1")" "$members"
+  drop_row "$(waiting_file "$1")" "$2"
+}
+
+live_rows() {
+  local key=$1 checkout=$2 rows=$3 out id sha pr rest cmd LIVE_SHA=""
+  cmd=$(field "$key" qa.live_cmd)
+  [ -z "$cmd" ] || LIVE_SHA=$(live_sha "$cmd")
+  while IFS=$'\t' read -r id sha pr rest; do
+    [ -n "$id" ] || continue
+    out=$(LIVE_WAIT=0 cmd_live "$key" "$sha" "$checkout" </dev/null)
+    printf '%s\t%s\t%s\t%s\n' "$id" "$sha" "$pr" "$out"
+  done <<<"$rows"
+}
+
+cmd_set() {
+  local key=$1 checkout=$2 file run taken="" rows named checked fresh="" id sha pr live rest dir name qa n
+  shift 2
+  file=$(waiting_file "$key")
+  run=$(run_file "$key")
+  if run_is_mine "$key" || run_is_on "$key"; then taken=$(tail -n +2 "$run"); fi
+  rm -f "$run"
+  named=" $* "
+  for id in "$@"; do
+    [ "$id" = all ] || grep -q "^$id$(printf '\t')" "$file" 2>/dev/null || echo "NOT WAITING $id"
+  done
+  rows=$([ ! -f "$file" ] || TAKEN="$taken" awk -F'\t' -v OFS='\t' -v named="$named" '
+    BEGIN { n = split(ENVIRON["TAKEN"], line, "\n"); for (i = 1; i <= n; i++) had[line[i]] = 1; all = named == " all "; none = named == "  " }
+    { asked = all || index(named, " " $1 " "); if (!asked && !none) next }
+    !asked && ($1 " " $2) in had { next }
+    !asked && $5 != "" { print "HELD " $1 " " $3 > "/dev/stderr"; next }
+    { row[++m] = $1 OFS $2 OFS $3 OFS $5 }
+    END { for (i = m; i >= 1 && i > m - 8; i--) print row[i] }' "$file" 2>&1)
+  grep '^HELD ' <<<"$rows" || true
+  rows=$(grep -v '^HELD ' <<<"$rows" | grep .) || { echo "SET none"; return 0; }
+  { my_mark; [ -z "$taken" ] || printf '%s\n' "$taken"; awk -F'\t' '{ print $1 " " $2 }' <<<"$rows"; } >"$run"
+  checked=$(live_rows "$key" "$checkout" "$rows")
+  if ! grep -q "$(printf '\t')LIVE " <<<"$checked"; then
+    cmd_live "$key" "$(head -1 <<<"$rows" | cut -f2)" "$checkout" >/dev/null && checked=$(live_rows "$key" "$checkout" "$rows")
+  fi
+  dir="$FLOW_HOME/work/$key"
+  name="qa-set-$(date +%m%d-%H%M%S)"
+  while [ -e "$dir/$name" ]; do sleep 1; name="qa-set-$(date +%m%d-%H%M%S)"; done
+  qa="$dir/$name/qa"
+  while IFS=$'\t' read -r id sha pr live; do
+    case "$live" in LIVE*) ;; *) echo "NOT LIVE $id $pr: ${live#NOT DEPLOYED: }"; continue ;; esac
+    if [ -f "$(set_file "$key" "$id")" ] || grep -q "^qa-of:" "$dir/$id/plan.md" 2>/dev/null || awk -F'\t' -v id="$id" '$1 == id && $4 != "" { ok = 1 } END { exit !ok }' <<<"$rows"; then echo "ITEM $id $sha $pr"; continue; fi
+    n=${pr##*/}
+    if ! (cmd_diff "$qa/pr/$n" "$sha" "$pr" "$checkout") >/dev/null 2>&1; then rm -rf "$qa/pr/$n"; echo "ITEM $id $sha $pr"; continue; fi
+    rest=$(cmd_surface "$qa/pr/$n")
+    if [ $? -ne 5 ]; then
+      printf '%s\t%s\t%s\n' "$id" "$sha" "$pr" >>"$qa/set.tsv"
+      [ -s "$qa/live.txt" ] || echo "$live" >"$qa/live.txt"
+    else
+      rm -rf "$qa/pr/$n"
+      drop_row "$file" "$id"
+      echo "NOTHING $id $pr: ${rest#SURFACE none: }"
+    fi
+  done <<<"$checked"
+  n=$([ ! -f "$qa/set.tsv" ] || wc -l <"$qa/set.tsv" | tr -d ' ')
+  if [ "${n:-0}" -ge 2 ]; then
+    cat "$qa"/pr/*/diff.patch >"$qa/diff.patch"
+    sort -u "$qa"/pr/*/files.txt >"$qa/files.txt"
+    echo "SET $name $qa"
+    awk -F'\t' '{ print "  PR " $3 " " $1 }' "$qa/set.tsv"
+    return 0
+  fi
+  [ "${n:-0}" = 0 ] || awk -F'\t' '{ print "ITEM " $1 " " $2 " " $3 }' "$qa/set.tsv"
+  rm -rf "${dir:?}/$name"
+}
 
 cmd_hold() {
   local file id=$2 n
   file=$(waiting_file "$1")
+  if [ -f "$(set_file "$1" "$id")" ] && ! grep -q "^$id$(printf '\t')" "$file" 2>/dev/null; then
+    drop_set "$file" "$(set_file "$1" "$id")"
+    printf '%s\t%s\t%s\t%s\n' "$id" "$(awk '/^LIVE / { print $2; exit }' "$FLOW_HOME/work/$1/$id/qa/live.txt")" "$(head -1 "$(set_file "$1" "$id")" | cut -f3)" "$(date +%F)" >>"$file"
+  fi
   [ -f "$file" ] && n=$(awk -F'\t' -v id="$id" '$1 == id { print $5 + 1; exit }' "$file")
   [ -n "${n:-}" ] || bad "not in the waiting list: $id"
   if [ "$n" -ge 3 ]; then
@@ -588,17 +838,23 @@ cmd_hold() {
 mode=$1
 shift
 case "$mode" in
+  live|ready|size|done|hold) if run_is_mine "${2:-}"; then touch "$(run_file "$2")"; fi; if run_is_mine "${1:-}"; then touch "$(run_file "$1")"; fi ;;
+  verdict) if run_is_mine "${3:-}"; then touch "$(run_file "$3")"; fi ;;
+esac
+case "$mode" in
   live) [ $# -eq 2 ] || [ $# -eq 3 ] || usage; cmd_live "$@" ;;
   ready) [ $# -eq 1 ] || [ $# -eq 2 ] || usage; cmd_ready "$@" ;;
   diff) [ $# -eq 4 ] || usage; cmd_diff "$@" ;;
   surface) [ $# -eq 1 ] || usage; cmd_surface "$1" ;;
+  decisions) [ $# -ge 2 ] || usage; cmd_decisions "$@" ;;
   scope) [ $# -eq 1 ] || usage; cmd_scope "$1" ;;
   size) [ $# -eq 2 ] || usage; cmd_size "$@" ;;
-  conditions) [ $# -eq 1 ] || [ $# -eq 2 ] || usage; cmd_conditions "$1" 0 0 "${2:-}" ;;
+  conditions) [ $# -eq 1 ] || [ $# -eq 2 ] || usage; add_rows "$1" || exit 1; cmd_conditions "$1" 0 0 "${2:-}" && pr_gaps "$1" ;;
   rerun) [ $# -eq 2 ] || [ "${3:-}" = blocked ] || usage; cmd_rerun "$@" ;;
   bugs) [ $# -eq 2 ] || usage; cmd_bugs "$@" ;;
   verdict) [ $# -eq 5 ] || usage; cmd_verdict "$@" ;;
   wait) [ $# -eq 4 ] || usage; cmd_wait "$@" ;;
+  set) [ $# -ge 2 ] || usage; cmd_set "$@" ;;
   waiting) [ $# -eq 1 ] || usage; cmd_waiting "$1" ;;
   done) [ $# -eq 2 ] || usage; cmd_done "$@" ;;
   hold) [ $# -eq 2 ] || usage; cmd_hold "$@" ;;

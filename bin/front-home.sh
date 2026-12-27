@@ -60,7 +60,8 @@ cmd_home() {
 cmd_start() {
   local front=${1:-} takeover=0 run old home handle="${ORCA_TERMINAL_HANDLE:--}" d
   [ -n "$front" ] || usage
-  [ "${2:-}" != --takeover ] || takeover=1
+  shift
+  [ "${1:-}" != --takeover ] || takeover=1
   valid "$front"
   d="$fronts/$front"
   if [ "$takeover" = 1 ]; then
@@ -72,6 +73,7 @@ cmd_start() {
     add_log "$front" coordinator "takeover: the Run $run is bound to $handle"
     echo "takeover: $front run $run handle $handle"
     case "${old:--}" in - | "$handle") ;; *) echo "previous: $old" ;; esac
+    rights "$front"
     return 0
   fi
   [ ! -e "$d/coordinator" ] || die 1 "the front $front exists"
@@ -85,8 +87,9 @@ cmd_start() {
   printf '%s\n' "$units_header" > "$d/units.tsv"
   printf '%s\n' "$mail_header" > "$d/mail.tsv"
   printf '%s\n' "$log_header" > "$d/log.tsv"
-  printf '# Front %s\n\n## Goal\n\n## Decisions\n\n## Split\n\n## Owner questions\n\n## Hand-over\n' "$front" > "$d/front.md"
+  printf '# Front %s\n\n## Card\n\n## Goal\n\n## Decisions\n\n## Split\n\n## Owner questions\n\n## Hand-over\n' "$front" > "$d/front.md"
   echo "front $front: run $run"
+  rights "$front" "$@"
 }
 
 cmd_successor() {

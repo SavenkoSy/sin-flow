@@ -3,6 +3,9 @@ set -euo pipefail
 
 FLOW_HOME="${FLOW_HOME:-$HOME/.claude/sin-flow}"
 adapters="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/handoff"
+bin=$(dirname "$adapters")
+prof="$bin/sin-flow-profile"
+pref() { "$prof" user "$1" 2>/dev/null || true; }
 
 terminals="tmux cmux iterm ghostty warp orca"
 
@@ -52,26 +55,11 @@ check_terminal() {
   exit 0
 }
 
+usage() { echo "usage: sin-flow-handoff [--detect] [--check TERMINAL] [--probe] [--new-workspace] [--close-shell HANDLE] [--cwd DIR] [--name NAME] [--level L (the level of the stage row in the model grid)] [--model M] [--effort low|medium|high|xhigh|max] (default: sin-flow-profile model <stage> [L]) [--goal TEXT] [--front F --unit U [--place local|cloud]] (--prompt TEXT | <sin-flow:stage|stage> <path | review: PR number or URL | ingest: URL or text> [extra])"; }
+
 q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 
-pick_account() {
-  local caller=${CLAUDE_CONFIG_DIR:-$HOME/.claude} dir="$HOME/.claude/state/sessions" chosen=""
-  [ -d "$dir" ] && chosen=$({ find "$dir" -name '*.json' ! -name '*.statusline-input.json' -mtime -7 -exec cat {} + 2>/dev/null || true; } \
-    | jq -rs --arg c "$caller" --arg h "$HOME/" --argjson now "$(date -u +%s)" '
-        def soon($r): $r != null and ($r - $now) <= 1200;
-        def over: ((.limit_5h // 0) >= 90 and ($now - (.ts | fromdateiso8601)) < 18000 and (soon(.limit_5h_reset) | not)) or ((.limit_7d // 0) >= 98 and (soon(.limit_7d_reset) | not));
-        def home_sibling: startswith($h + ".claude") and (ltrimstr($h) | contains("/") | not);
-        map(select(type == "object" and .config_home != null and .ts != null and (.config_home == $c or (.config_home | home_sibling))))
-        | group_by(.config_home) | map(max_by(.ts))
-        | (map(select(.config_home == $c)) | first) as $own
-        | if $own == null or ($own | over | not) then $c
-          else (map(select(.config_home != $c and (over | not))) | min_by(.limit_7d // 0) | .config_home) // $c
-          end' 2>/dev/null) || chosen=""
-  [ -n "$chosen" ] && [ -d "$chosen" ] || chosen=$caller
-  [ "$chosen" = "$caller" ] && echo "${CLAUDE_CONFIG_DIR:-}" || echo "$chosen"
-}
-
-handoff=$("$(dirname "$adapters")/sin-flow-profile" user handoff)
+handoff=$("$prof" user handoff)
 handoff=${handoff:-auto}
 case "$handoff" in "~"/*) handoff="$HOME/${handoff#\~/}" ;; esac
 
@@ -91,6 +79,7 @@ place=""
 opts=()
 while [ $# -gt 0 ]; do
   case "$1" in
+    --help|-h) usage; exit 0 ;;
     --detect)
       is_terminal "$handoff" && echo "$handoff" || detect_report
       exit 0
@@ -111,7 +100,7 @@ if [ -n "$front" ]; then
   [ -n "$unit" ] || { echo "--front needs --unit" >&2; exit 2; }
   place=${place:-local}
   case "$place" in local | cloud) ;; *) echo "--place is local or cloud, not $place" >&2; exit 2 ;; esac
-  [ "$("$(dirname "$adapters")/sin-flow-profile" user coordinator 2>/dev/null || true)" = on ] || { echo "--front needs the option coordinator on" >&2; exit 2; }
+  [ "$(pref coordinator)" = on ] || { echo "--front needs the option coordinator on" >&2; exit 2; }
   [ "$place" != cloud ] || handoff=cloud
 fi
 if [ -n "$prompt" ]; then
@@ -122,7 +111,7 @@ if [ -n "$prompt" ]; then
   target_dir="$PWD"
   extra=""
 else
-  [ $# -ge 2 ] || { [ -n "$front" ] && [ $# -eq 1 ]; } || { echo "usage: sin-flow-handoff [--detect] [--check TERMINAL] [--probe] [--new-workspace] [--close-shell HANDLE] [--cwd DIR] [--name NAME] [--level L (the level of the stage row in the model grid)] [--model M] [--effort low|medium|high|xhigh|max] (default: sin-flow-profile model <stage> [L]) [--goal TEXT] [--front F --unit U [--place local|cloud]] (--prompt TEXT | <sin-flow:stage|stage> <path | review: PR number or URL | ingest: URL or text> [extra])" >&2; exit 2; }
+  [ $# -ge 2 ] || { [ -n "$front" ] && [ $# -eq 1 ]; } || { usage >&2; exit 2; }
   stage="sin-flow:${1#sin-flow:}"
   if { [ -n "$front" ] && { [ $# -lt 2 ] || [ ! -e "$2" ]; }; } ||
      { [ "$stage" = sin-flow:review ] && [[ "$2" =~ ^([0-9]+|https://github\.com/[^/]+/[^/]+/pull/[0-9]+/?)$ ]]; } ||
@@ -149,8 +138,7 @@ fi
 FLOW_CWD=$(cd "${cwd:-$target_dir}" && (git rev-parse --show-toplevel 2>/dev/null || pwd))
 FLOW_NAME="${name:-${stage#sin-flow:}}"
 FLOW_NAME="${FLOW_NAME:-continue-$$}"
-prof="$(dirname "$adapters")/sin-flow-profile"
-coord_home=$("$prof" user coordinator_home 2>/dev/null || true)
+coord_home=$(pref coordinator_home)
 coord_home=${coord_home/#\~\//$HOME/}
 if [ -n "$cwd" ] && [ -n "$coord_home" ] && [ -d "$coord_home" ] && [ "$(cd "$cwd" && pwd -P)" = "$(cd "$coord_home" && pwd -P)" ]; then FLOW_CWD=$(cd "$cwd" && pwd); fi
 flow_home=$(cd "$FLOW_HOME" 2>/dev/null && pwd -P || echo "$FLOW_HOME")
@@ -160,7 +148,7 @@ if [ "$(cd "$FLOW_CWD" && pwd -P)" = "$flow_home" ]; then
   repo_path=${repo_path/#\~/$HOME}
   [ -z "$repo_path" ] || [ ! -d "$repo_path" ] || FLOW_CWD=$repo_path
 fi
-if [ -n "${FLOW_FRONT:-}" ] && [ -z "$front" ] && [ "$("$prof" user coordinator 2>/dev/null || true)" = on ]; then
+if [ -n "${FLOW_FRONT:-}" ] && [ -z "$front" ] && [ "$(pref coordinator)" = on ]; then
   if [ -n "$probe" ]; then
     echo "front $FLOW_FRONT: the coordinator starts $FLOW_NAME"
     exit 0
@@ -173,7 +161,7 @@ if [ -n "${FLOW_FRONT:-}" ] && [ -z "$front" ] && [ "$("$prof" user coordinator 
     want_target=${BASH_REMATCH[2]}
     want_extra=${BASH_REMATCH[3]}
   fi
-  "$(dirname "$adapters")/sin-flow-front" want "$want_stage" "$want_target" "$want_extra" "${level:--}" "$FLOW_CWD" "$FLOW_NAME"
+  "$bin/sin-flow-front" want "$want_stage" "$want_target" "$want_extra" "${level:--}" "$FLOW_CWD" "$FLOW_NAME"
   echo "handed: the coordinator of the front $FLOW_FRONT starts $FLOW_NAME. Stop here."
   exit 0
 fi
@@ -181,20 +169,27 @@ if [ "$handoff" = cloud ]; then
   short=${stage#sin-flow:}
   [ -n "$short" ] || { [[ $prompt =~ ^/sin-flow:([a-z]+) ]] && short=${BASH_REMATCH[1]}; } || true
   cloud_key=$("$prof" key "$FLOW_CWD" 2>/dev/null || true)
-  cloud_stages=$([ -z "$cloud_key" ] || "$prof" "$cloud_key" get cloud.stages 2>/dev/null || true)
-  [ -n "$cloud_stages" ] || cloud_stages=$("$prof" user cloud_stages 2>/dev/null || true)
   if [ "${CLAUDE_CODE_REMOTE:-}" = true ]; then
     handoff=same-session
     if [ -z "$probe" ] && [ -n "$stage" ] && [[ $extra == " continue:"* ]]; then
       mkdir -p "$target_dir/cloud"
       printf '%s\t%s\t%s\t%s\n' "$stage" "$target" "${extra# }" "$level" > "$target_dir/cloud/next"
-      "$(dirname "$adapters")/sin-flow-cloud" stop || true
+      "$bin/sin-flow-cloud" stop || true
       echo "recorded: the local machine starts the next cloud session for $stage. Stop here."
       exit 0
     fi
-  elif [ "$place" = local ] || [ "${FLOW_CLOUD:-}" = off ] || [ -z "$short" ] || [[ " ${cloud_stages//,/ } " != *" $short "* ]]; then
-    [ "$place" != cloud ] || { echo "--place cloud: the stage ${short:-of the prompt} is not in cloud_stages, or FLOW_CLOUD is off" >&2; exit 2; }
-    handoff=$("$prof" user cloud_local 2>/dev/null || true)
+  else
+    where=local
+    why_local=""
+    if [ "$place" != local ] && [ "${FLOW_CLOUD:-}" != off ] && [ -n "$short" ]; then
+      IFS=$'\t' read -r where why_local < <("$bin/sin-flow-cloud" place "${cloud_key:--}" "$short" "$target" 2>/dev/null) || true
+    fi
+    [ "$where" = cloud ] || where=local
+  fi
+  if [ "${where:-}" = local ]; then
+    [ "$place" != cloud ] || { echo "--place cloud: ${why_local:-the stage ${short:-of the prompt} is not in cloud_stages, or FLOW_CLOUD is off}" >&2; exit 2; }
+    [ -z "$why_local" ] || [ -z "$("$prof" "${cloud_key:--}" get cloud.stages 2>/dev/null || true)" ] || echo "cloud: no, $why_local"
+    handoff=$(pref cloud_local)
     handoff=${handoff:-auto}
     case "$handoff" in "~"/*) handoff="$HOME/${handoff#\~/}" ;; esac
   fi
@@ -212,9 +207,9 @@ if [ "$stage" = sin-flow:ingest ] && [ -z "$probe" ] && [ "$handoff" != same-ses
    repo_key=$("$prof" key "$FLOW_CWD" 2>/dev/null); then
   base=$("$prof" "$repo_key" get repo.base 2>/dev/null || true)
   [ -n "$base" ] || base=$(git -C "$FLOW_CWD" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##')
-  prefix=$("$prof" user branch_prefix 2>/dev/null || true)
+  prefix=$(pref branch_prefix)
   ws_name="$(printf '%s' "$FLOW_NAME" | tr -cs 'A-Za-z0-9' '-' | cut -c1-40)-$(date +%m%d%H%M%S)"
-  if made=$("$(dirname "$adapters")/sin-flow-worktree" --repo "$FLOW_CWD" --name "$ws_name" --branch "${prefix:+$prefix/}task/$ws_name" --base "origin/${base:-main}" 2>&1); then
+  if made=$("$bin/sin-flow-worktree" --repo "$FLOW_CWD" --name "$ws_name" --branch "${prefix:+$prefix/}task/$ws_name" --base "origin/${base:-main}" 2>&1); then
     FLOW_CWD=$(sed -n 's/^path: //p' <<<"$made")
     [ -n "$close_shell" ] || close_shell=$(sed -n 's/^shell: //p' <<<"$made")
     [ -z "$front" ] || orca worktree set --worktree "path:$FLOW_CWD" --display-name "$front · $unit" --json >/dev/null 2>&1 || echo "workspace name not set: $FLOW_CWD" >&2
@@ -224,11 +219,17 @@ if [ "$stage" = sin-flow:ingest ] && [ -z "$probe" ] && [ "$handoff" != same-ses
 fi
 close_plain_shell() { [ -z "$close_shell" ] || orca terminal close --terminal "$close_shell" --tab >/dev/null 2>&1 || echo "close-shell: $close_shell stays open" >&2; }
 model_name="${stage#sin-flow:}"
-grid=$("$(dirname "$adapters")/sin-flow-profile" model "${model_name:-strong}" ${model_name:+"${level:-*}"} "$FLOW_CWD") || { [ -n "$model" ] || exit 2; grid=""; }
+grid=$("$prof" model "${model_name:-strong}" ${model_name:+"${level:-*}"} "$FLOW_CWD") || { [ -n "$model" ] || exit 2; grid=""; }
 FLOW_MODEL="${model:-${grid%% *}}"
 [ -n "$effort" ] || [ "$grid" = "${grid#* }" ] || effort="${grid#* }"
 case "$effort" in -) effort="" ;; ""|low|medium|high|xhigh|max) ;; *) echo "--effort must be low, medium, high, xhigh or max: $effort" >&2; exit 2 ;; esac
-FLOW_CONFIG_DIR="${FLOW_CONFIG_DIR:-$(pick_account)}"
+[[ ! ${prompt:-/$stage $target$extra} =~ ^/sin-flow:([a-z-]+)[[:space:]]*(.*)$ ]] || tab_stage=${BASH_REMATCH[1]} tab_words=${BASH_REMATCH[2]}
+account_why=""
+if [ -z "${FLOW_CONFIG_DIR:-}" ]; then
+  tab_key=$("$prof" key "$FLOW_CWD" 2>/dev/null || true)
+  IFS=$'\t' read -r FLOW_CONFIG_DIR account_why < <("$bin/sin-flow-account" pick ${tab_stage:+--stage "$tab_stage"} ${tab_key:+--key "$tab_key"} 2>/dev/null) || true
+  [ -d "$FLOW_CONFIG_DIR" ] || FLOW_CONFIG_DIR=${CLAUDE_CONFIG_DIR:-}
+fi
 case "$FLOW_CONFIG_DIR" in "~"/*) FLOW_CONFIG_DIR="$HOME/${FLOW_CONFIG_DIR#\~/}" ;; esac
 default_account=""
 if [ "${FLOW_CONFIG_DIR%/}" = "$HOME/.claude" ]; then
@@ -236,7 +237,6 @@ if [ "${FLOW_CONFIG_DIR%/}" = "$HOME/.claude" ]; then
   [ -z "${CLAUDE_CONFIG_DIR:-}" ] || default_account="env -u CLAUDE_CONFIG_DIR "
 fi
 [ -z "$FLOW_CONFIG_DIR" ] || [ -d "$FLOW_CONFIG_DIR" ] || { echo "FLOW_CONFIG_DIR=$FLOW_CONFIG_DIR is not a directory: no tab opened" >&2; exit 2; }
-pref() { "$(dirname "$adapters")/sin-flow-profile" user "$1" 2>/dev/null || true; }
 plugins_off=""
 off_ids=$(pref tab_plugins_off)
 if [ -n "$stage" ] && [ -n "${off_ids// /}" ]; then
@@ -252,6 +252,31 @@ FLOW_PROMPT="${default_account}${front_vars}${FLOW_CONFIG_DIR:+CLAUDE_CONFIG_DIR
 export FLOW_CWD FLOW_NAME FLOW_MODEL FLOW_PROMPT FLOW_CONFIG_DIR
 export FLOW_STAGE="$stage" FLOW_TARGET="$target" FLOW_EXTRA="$extra" FLOW_TASK="$prompt" FLOW_GOAL="$goal"
 line="cd $(q "$FLOW_CWD") && $FLOW_PROMPT"
+
+tab_id=$(printf '%s\n' "$target" "$prompt" | sed -n "s#.*/work/[^/ ]*/\([^/ ]*\)/.*#\1#p" | head -1)
+if [ "${tab_stage:-}" = qa ] && [ -n "$tab_words" ]; then
+  read -ra words <<<"$tab_words"
+  tab_id=$(IFS=,; printf '%s' "${words[*]:1}")
+fi
+
+register() {
+  local file="$FLOW_HOME/tabs.tsv" account=${FLOW_CONFIG_DIR:-$HOME/.claude}
+  [ -n "$1" ] || return 0
+  mkdir -p "$FLOW_HOME"
+  [ -s "$file" ] || printf 'ts\thandle\tcwd\tstage\tid\tfront\taccount\tname\n' >> "$file"
+  [ "$2" != shell ] || account=-
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$FLOW_CWD" "$2" "${tab_id:--}" "${front:--}" \
+    "$account" "$(printf '%s' "$FLOW_NAME" | tr '\t\n' '  ')" >> "$file"
+}
+
+launch() {
+  local rc=0 out
+  if [ -n "$probe" ] || [ "$(basename "$launcher")" != orca.sh ]; then "$launcher" ${args[@]+"${args[@]}"}; return; fi
+  out=$(FLOW_FRONT_OPEN=1 "$launcher" ${args[@]+"${args[@]}"}) || rc=$?
+  if [ "$place$rc" = 0 ]; then grep -v '^handle: ' <<<"$out" || true; elif [ -n "$out" ]; then echo "$out"; fi
+  [ "$rc" -eq 0 ] || return "$rc"
+  register "$(sed -n 's/^handle: //p' <<<"$out" | tail -1)" "${tab_stage:--}" || true
+}
 
 print_line() {
   local copied=""
@@ -280,7 +305,7 @@ if [ "${CLAUDE_CODE_ENTRYPOINT:-}" = claude-desktop ]; then
       "${in_front:-/}-plan-"*) exec_name="$in_front-exec-${FLOW_NAME#"$in_front"-plan-}" ;;
       *) exec_name="exec-${FLOW_NAME#plan-}" ;;
     esac
-    echo "Exec waits in its own session: $start, cwd $FLOW_CWD, name $exec_name, model $("$(dirname "$adapters")/sin-flow-profile" model exec "$FLOW_CWD" | cut -d' ' -f1), prompt \"Wait: $FLOW_NAME sends you the exec command.\""
+    echo "Exec waits in its own session: $start, cwd $FLOW_CWD, name $exec_name, model $("$prof" model exec "$FLOW_CWD" | cut -d' ' -f1), prompt \"Wait: $FLOW_NAME sends you the exec command.\""
   fi
   echo "On a turn the user typed: $start, cwd $FLOW_CWD, name $FLOW_NAME, model $FLOW_MODEL, prompt \"$next\"."
   if [ -f "$due" ]; then IFS=$'\t' read -r lcwd lnext < "$due"; rm -f "$due"; echo "Also: $start, cwd $lcwd, name learning, prompt \"$lnext\"."; fi
@@ -324,6 +349,8 @@ case "$mode" in
 esac
 [ -z "$new_ws" ] || [ -z "${terminal:-}" ] || { echo "--new-workspace: the $terminal adapter opens the tab in --cwd ($FLOW_CWD) and makes no workspace. Make it with sin-flow-worktree, then pass --cwd <its path>" >&2; exit 2; }
 
+[ -z "$close_shell" ] || [ -n "$probe" ] || register "$close_shell" shell
+
 free_pct() { memory_pressure 2>/dev/null | sed -n 's/.*free percentage: *\([0-9][0-9]*\)%.*/\1/p'; }
 floor=$(pref memory_floor)
 floor=${floor%%.*}
@@ -340,7 +367,7 @@ if [ -z "$probe" ] && [ "$handoff" != cloud ] && [ "${floor:-0}" -gt 0 ] 2>/dev/
         if mkdir "$lock" 2>/dev/null; then
           now=$(free_pct)
           if [ -z "$now" ] || [ "$now" -ge "$floor" ]; then
-            if "$launcher" ${args[@]+"${args[@]}"}; then
+            if launch; then
               close_plain_shell || true
               sleep "${FLOW_QUEUE_SETTLE:-90}"
               rmdir "$lock"
@@ -361,12 +388,14 @@ if [ -z "$probe" ] && [ "$handoff" != cloud ] && [ "${floor:-0}" -gt 0 ] 2>/dev/
 fi
 
 rc=0
-"$launcher" ${args[@]+"${args[@]}"} || rc=$?
+launch || rc=$?
 if [ "$rc" -eq 0 ]; then
   [ -n "$probe" ] || [ "$handoff" = cloud ] || { echo "opened: ${terminal:-$(basename "$launcher")} tab \"$FLOW_NAME\" in $FLOW_CWD"; close_plain_shell; }
   [ "$place" != local ] || [ -n "$probe" ] || { echo "account: ${FLOW_CONFIG_DIR:-default}"; echo "cwd: $FLOW_CWD"; }
+  [ -z "$account_why" ] || [ -n "$probe" ] || [ "$handoff" = cloud ] || echo "account-why: $account_why"
   exit 0
 fi
+[ "$handoff$rc" != cloud6 ] || exit 6
 echo "$(basename "$launcher") exited $rc: no tab opened" >&2
 print_line
 exit "$rc"

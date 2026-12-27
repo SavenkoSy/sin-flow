@@ -9,8 +9,9 @@ url=$1
 repo=${BASH_REMATCH[1]}
 n=${BASH_REMATCH[2]}
 
-pr=$(gh pr view "$url" --json author,state,reviewDecision)
+pr=$(gh pr view "$url" --json author,state,isDraft,reviewDecision)
 [ "$(jq -r .state <<<"$pr")" = OPEN ] || { echo "rerequest: none · PR not open"; exit 0; }
+[ "$(jq -r .isDraft <<<"$pr")" != true ] || { echo "rerequest: none · draft"; exit 0; }
 decision=$(jq -r .reviewDecision <<<"$pr")
 author=$(jq -r .author.login <<<"$pr")
 

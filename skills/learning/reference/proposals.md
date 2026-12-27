@@ -66,14 +66,15 @@ One proposal for each numbered entry, each with:
 - **effect**: the `scorecard.tsv` column, run-log column or digest count that must move, which way, and within how
   many runs of the stage. The next Effect check reads this line.
 - **size**: the net bytes that the proposal adds to text a stage loads on every run (its `SKILL.md`, a reference it
-  always reads, an agent), measured on the proposed copy with `wc -c`. A negative number is a cut.
+  always reads, an agent), counted from the two texts. A negative number is a cut.
 - **blocking?**: `no` for text, thresholds and order. `yes` for anything that denies a tool call, exits non-zero or
   stops a session. A `yes` proposal names the live probe that must run first: which repo, which command, and what
   output proves that it does not block the wrong caller. The probe runs only in a scratch clone of that repo.
 
 ## The proposed copy
 
-Each proposal that the mode lets this run apply is a whole file before the chat report. There is one path rule:
+The digest holds the `now` and the `proposed` text. The whole files are written after the approval. One builder writes
+all approved entries for one group of files, so no file has two copies. There is one path rule:
 
 - a file of the plugin: `D/flow-<stage>/proposed/plugin/<path below the plugin root>`.
 - a profile file or the user's copy of a script: `D/flow-<stage>/proposed/user/<path below ~/.claude/sin-flow>`.

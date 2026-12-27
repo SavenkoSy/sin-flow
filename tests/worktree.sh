@@ -121,4 +121,46 @@ out=$(PATH="$accept:$PATH" FAKE_MAIN="$repo" sin-flow-worktree --remove "$wt") |
 [ "$rc" = 0 ] && [ "$out" = "$(printf 'removed: %s\nbranch: feat' "$wt")" ] || fail "case 16: an orca removal that succeeds: rc $rc, out: $out"
 [ ! -d "$wt" ] && ! git -C "$repo" show-ref --verify --quiet refs/heads/feat || fail "case 17: a removal through orca deletes the worktree and the branch"
 
-echo "worktree: 17 cases ok"
+full="$scratch/full"
+mkdir -p "$full"
+cat > "$full/orca" <<'EOF'
+#!/bin/sh
+echo "$*" >> "$FAKE_ORCA"
+case "$1 $2" in
+  "repo list") [ "$FAKE_SHOWN" != broken ] || exit 1
+    printf '{"result": {"repos": [{"path": "/other", "externalWorktreeVisibility": "show"}, {"path": "%s", "externalWorktreeVisibility": %s}]}}\n' "$FAKE_MAIN" "$FAKE_SHOWN" ;;
+  "repo set") [ -z "${FAKE_REFUSES:-}" ] || exit 1 ;;
+  "worktree create") git -C "$FAKE_MAIN" worktree add -q "$FAKE_NEW" -b "$(basename "$FAKE_NEW")" >/dev/null
+    printf '{"result": {"worktree": {"path": "%s"}}}\n' "$FAKE_NEW" ;;
+  "terminal list") echo '{}' ;;
+esac
+EOF
+chmod +x "$full/orca"
+main=$(cd "$repo" && pwd -P)
+sets() { grep -c '^repo set' "$FAKE_ORCA" || true; }
+open_unit() { : > "$FAKE_ORCA"; PATH="$full:$PATH" FAKE_MAIN="$main" FAKE_SHOWN="$1" FAKE_NEW="$scratch/new-$2" sin-flow-worktree --repo "$repo" --name "$2" --branch "unit-$2" --base main 2>"$scratch/err"; }
+out=$(open_unit '"show"' a)
+grep -q '^state: new$' <<<"$out" && grep -qxF "repo set --repo path:$main --external-worktree-visibility hide --json" "$FAKE_ORCA" || fail "case 18: a repo that shows plain worktrees is set to hide: $out, $(cat "$FAKE_ORCA")"
+out=$(open_unit '"show"' a)
+grep -q '^state: resume$' <<<"$out" && [ "$(sets)" = 1 ] || fail "case 19: a resumed unit also sets hide: $out"
+open_unit '"hide"' b >/dev/null
+[ "$(sets)" = 0 ] || fail "case 20: a repo that hides them stays as it is"
+open_unit null c >/dev/null
+[ "$(sets)" = 0 ] || fail "case 21: a repo with no override stays as it is"
+out=$(open_unit broken d)
+grep -q '^state: new$' <<<"$out" && [ "$(sets)" = 0 ] || fail "case 22: an orca with no repo list stops nothing: $out"
+out=$(FAKE_REFUSES=1 open_unit '"show"' e)
+grep -q '^state: new$' <<<"$out" && [ ! -s "$scratch/err" ] || fail "case 23: an orca that refuses the setting stops nothing: $out"
+
+mkdir -p "$FLOW_HOME/profiles/demo"
+printf -- '---\nkey: demo\nrepo.slug: %s\nrepo.path: %s\nrepo.local_files: [".env.key", "conf/local.yml", ".env.kept"]\n---\n' "$scratch/origin" "$main" > "$FLOW_HOME/profiles/demo/profile.md"
+[ "$(sin-flow-profile key "$repo")" = demo ] || fail "case 24: the fixture has no profile key"
+mkdir -p "$repo/conf"
+echo key > "$repo/.env.key"; echo yml > "$repo/conf/local.yml"; echo main > "$repo/.env.kept"
+echo mine > "$scratch/new-a/.env.kept"
+out=$(open_unit '"hide"' a)
+grep -q '^state: resume$' <<<"$out" && [ "$(cat "$scratch/new-a/.env.key" "$scratch/new-a/conf/local.yml")" = "$(printf 'key\nyml')" ] || fail "case 24: a resumed unit gets the local files: $out"
+[ "$(grep '^copied: ' <<<"$out" | paste -sd ' ' -)" = "copied: .env.key copied: conf/local.yml" ] && [ "$(cat "$scratch/new-a/.env.kept")" = mine ] || fail "case 25: a file that exists stays: $out"
+[ -z "$(open_unit '"hide"' a | grep '^copied: ')" ] || fail "case 26: a second resume copies nothing"
+
+echo "worktree: 26 cases ok"

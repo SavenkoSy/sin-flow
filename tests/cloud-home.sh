@@ -25,7 +25,10 @@ echo "# Rule A: tag each claim" > "$conf/rules/a.md"
 echo "Write to someone@example.com for the keys" > "$conf/rules/mail.md"
 echo "# Local machine only" > "$conf/rules/skip.md"
 printf 'rules/skip.md\tabout the local machine\n' > "$FLOW_HOME/cloud/exclude.txt"
-printf '#!/bin/sh\nexec "$HOME/.claude/dep/.venv/bin/python" "$HOME/.claude/dep/tool.py"\n' > "$conf/hooks/ok.sh"
+printf '#!/bin/sh\nexec "$HOME/.claude/dep/.venv/bin/python" "$HOME/.claude/dep/tool.py" "$(dirname "$0")/near.py"\nimport shared_text\n' > "$conf/hooks/ok.sh"
+echo "print(2)" > "$conf/hooks/near.py"
+echo "print(3)" > "$conf/hooks/shared_text.py"
+echo "print(4)" > "$conf/hooks/unused.py"
 printf '#!/bin/sh\ncaffeinate -i sleep 1\n' > "$conf/hooks/mac.sh"
 printf '#!/bin/sh\necho x >> "$HOME/dev/log.txt"\n' > "$conf/hooks/outside.sh"
 echo "print(1)" > "$conf/dep/tool.py"
@@ -57,6 +60,9 @@ has "the report says why" "$report" "out rules/mail.md: holds an email address"
 no_file "a rule of exclude.txt stays out" "$gen/rules/skip.md"
 has "the report gives the reason of exclude.txt" "$report" "out rules/skip.md: about the local machine"
 is_file "a portable hook is copied" "$gen/hooks/ok.sh"
+is_file "a file that a kept hook names is copied" "$gen/hooks/near.py"
+is_file "a module that a kept hook imports is copied" "$gen/hooks/shared_text.py"
+no_file "a file that no kept hook names stays out" "$gen/hooks/unused.py"
 no_file "a hook with a local command stays out" "$gen/hooks/mac.sh"
 has "the report names the local command" "$report" "needs the local command caffeinate"
 no_file "a hook that writes outside the config folder stays out" "$gen/hooks/outside.sh"
@@ -85,6 +91,34 @@ is_file "the model grid of the user is copied" "$FLOW_HOME/cloud/models.tsv"
 has "the rules switch is recorded" "$(cat "$gen/cloud.env")" "FLOW_CLOUD_RULES=claude-md"
 
 sin-flow-cloud home --key demo --check && ok || fail "check: a fresh copy must pass"
+cp "$conf/settings.json" "$scratch/settings.keep"
+jq '.attribution = {commit: "", pr: ""}' "$scratch/settings.keep" > "$conf/settings.json"
+expect "a copy that differs is written with --fresh" "the cloud copy of the rules, the hooks and the options is new" "$(sin-flow-cloud home --key demo --fresh; echo x >> "$conf/rules/a.md"; sin-flow-cloud home --key demo --fresh)"
+expect "attribution that is off for commits is off for the session link" false "$(jq -r .attribution.sessionUrl "$gen/settings.json")"
+[ -z "$(sin-flow-cloud home --key demo --fresh)" ] && [ ! -e "$FLOW_HOME/.autosave.lock" ] && ok || fail "an equal copy prints nothing and leaves no lock"
+before=$(cd "$gen" && find . -type f -exec cksum {} + | sort)
+unchanged() { expect "$1: the good copy stays" "$before" "$(cd "$gen" && find . -type f -exec cksum {} + | sort)"; [ -z "$(find "$FLOW_HOME/cloud" -maxdepth 1 -name '.swap*')" ] && [ ! -e "$FLOW_HOME/.autosave.lock" ] && ok || fail "$1: a rest stays behind"; }
+echo '{"hooks": ' > "$conf/settings.json"
+if sin-flow-cloud home --key demo --fresh >/dev/null 2>&1; then fail "a broken settings.json must fail"; fi
+unchanged "a broken settings.json"
+cp "$scratch/settings.keep" "$conf/settings.json"
+echo "# Rule C" > "$conf/rules/c.md"
+mkdir -p "$scratch/badcp"
+real_cp=$(command -v cp)
+for bad in '*/rules/c.md*' '*/.swap*/new*'; do
+  printf '#!/bin/sh\ncase "$*" in %s) exit 1 ;; esac\nexec %s "$@"\n' "$bad" "$real_cp" > "$scratch/badcp/cp"
+  chmod +x "$scratch/badcp/cp"
+  if PATH="$scratch/badcp:$PATH" sin-flow-cloud home --key demo --fresh >/dev/null 2>&1; then fail "a failed copy of $bad must fail"; fi
+  unchanged "a failed copy of $bad"
+done
+printf '#!/bin/sh\ncase "$1" in */.swap*/new) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v mv)" > "$scratch/badcp/mv"
+chmod +x "$scratch/badcp/mv"
+rm "$scratch/badcp/cp"
+if PATH="$scratch/badcp:$PATH" sin-flow-cloud home --key demo --fresh >/dev/null 2>&1; then fail "a failed move must fail"; fi
+unchanged "a failed move"
+rm "$conf/rules/c.md"
+cp "$scratch/settings.keep" "$conf/settings.json"
+echo "# Rule A: tag each claim" > "$conf/rules/a.md"
 echo "# Rule B" > "$conf/rules/b.md"
 if sin-flow-cloud home --key demo --check; then fail "check: a new rule must make the copy stale"; fi
 ok
@@ -150,5 +184,38 @@ git -C "$scratch/vm/work/notes" add -A
 out=$(boot)
 has "bootstrap: a refused boot mark push is said in the report" "$out" "notes: the boot mark was not pushed"
 rm "$FLOW_HOME/.git/hooks/pre-receive"
+has "bootstrap: a clone with another name says which path the hooks know" "$out" "Write each note through the path $vm/sin-flow/work/"
+lacks "bootstrap: a task that runs in the cloud gets no STOP" "$out" "STOP."
+git -C "$FLOW_HOME" branch cloud/demo/12-3/t1-off
+rc=0
+out=$(boot) || rc=$?
+expect "bootstrap: a task that went back stops" 4 "$rc"
+has "bootstrap: it says so" "$out" "STOP. This task went back to the local machine."
+lacks "bootstrap: a stopped session gets no rules" "$out" "## Rules of the user"
+git -C "$FLOW_HOME" branch -q -D cloud/demo/12-3/t1-off
+mkdir -p "$vm/dep/.venv/bin"
+echo spacy > "$vm/dep/requirements.cloud.txt"
+printf '#!/bin/sh\n' > "$vm/dep/.venv/bin/python"
+chmod +x "$vm/dep/.venv/bin/python"
+has "bootstrap: an environment that the setup script made is kept" "$(boot)" "venv: dep:kept"
+cat > "$scratch/realbin/python3" <<'STUB'
+#!/bin/sh
+[ "$1 $2 $3" = "-m venv --clear" ] || exit 1
+echo "$4" >> "$(dirname "$0")/../venv.calls"
+mkdir -p "$4/bin"
+printf '#!/bin/sh\n' > "$4/bin/python"
+cp "$4/bin/python" "$4/bin/pip"
+chmod +x "$4/bin/python" "$4/bin/pip"
+STUB
+chmod +x "$scratch/realbin/python3"
+has "bootstrap: the same requirements keep the environment" "$(boot)" "venv: dep:kept"
+[ ! -f "$scratch/venv.calls" ] && ok || fail "bootstrap: the same requirements made the environment again"
+echo spacy-2 > "$vm/dep/requirements.cloud.txt"
+has "bootstrap: changed requirements make the environment again" "$(boot)" "venv: dep:ok"
+expect "bootstrap: the environment is made one time" "$vm/dep/.venv" "$(cat "$scratch/venv.calls")"
+has "bootstrap: the new environment is kept" "$(boot)" "venv: dep:kept"
+rm "$vm/dep/.venv/requirements.sum"
+printf '#!/bin/sh\nexit 1\n' > "$vm/dep/.venv/bin/python"
+has "bootstrap: an environment of the setup script that does not fit is made again" "$(boot)" "venv: dep:ok"
 
 echo "cloud-home: $cases cases ok"

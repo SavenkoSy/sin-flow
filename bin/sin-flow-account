@@ -1,0 +1,231 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+FLOW_HOME="${FLOW_HOME:-$HOME/.claude/sin-flow}"
+bin="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+prof="$bin/sin-flow-profile"
+state="$HOME/.claude/state/sessions"
+caller=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+caller=${caller%/}
+
+usage() {
+  cat >&2 <<'EOF'
+usage: sin-flow-account list
+       sin-flow-account pick [--stage STAGE] [--key PROFILE_KEY]
+       sin-flow-account wait [--stage STAGE] [--key PROFILE_KEY]
+list: one TSV row for each account: name, config folder, 5-hour percent, its reset, week percent, its reset,
+      live tabs, age of the reading in minutes, what goes unused and when. A reset is epoch seconds, an absent value is -.
+pick: <config folder>TAB<reason>. FLOW_CONFIG_DIR wins. The option account_pick sets the rule.
+wait: <minutes until an account has room, 0 for now>TAB<sentence>
+EOF
+  exit 2
+}
+
+login_file() { if [ "$1" = "$HOME/.claude" ]; then echo "$HOME/.claude.json"; else echo "$1/.claude.json"; fi; }
+
+login_id() {
+  local file
+  file=$(login_file "$1")
+  [ -f "$file" ] || { echo "$1"; return 0; }
+  jq -r '.oauthAccount | .accountUuid // .emailAddress // empty' "$file" 2>/dev/null || true
+}
+
+mtimes() {
+  if stat -c %Y / >/dev/null 2>&1; then xargs -0 stat -c '%Y %n'; else xargs -0 stat -f '%m %N'; fi
+}
+
+folders() {
+  local dir id linked
+  for dir in "$HOME/.claude" "$HOME"/.claude-* "$caller"; do
+    [ -d "$dir" ] || continue
+    [ "$dir" = "$caller" ] || [ -f "$(login_file "$dir")" ] || grep -qxF -- "$dir" "$tmp/homes" || continue
+    id=$(login_id "$dir")
+    [ -n "$id" ] || continue
+    linked=0
+    [ ! -L "$dir/projects" ] || linked=1
+    printf '%s\t%s\t%s\n' "$id" "$dir" "$linked"
+  done
+}
+
+ids_of_homes() {
+  local home id
+  sort -u "$tmp/homes" | while IFS= read -r home; do
+    [ -n "$home" ] || continue
+    id=$(login_id "$home")
+    [ -z "$id" ] || printf '%s\t%s\n' "$home" "$id"
+  done
+}
+
+readings() {
+  find "$state" -name '*.json' ! -name '*.statusline-input.json' -mtime -8 -print0 2>/dev/null > "$tmp/files" || true
+  [ -s "$tmp/files" ] || return 0
+  mtimes < "$tmp/files" > "$tmp/mtimes" 2>/dev/null || true
+  xargs -0 jq -rR 'fromjson? | objects | select(.config_home != null)
+    | [input_filename, .config_home, .limit_5h, .limit_5h_reset, .limit_7d, .limit_7d_reset] | map(. // "-") | @tsv' < "$tmp/files" 2>/dev/null \
+    | awk -F'\t' -v OFS='\t' 'NR == FNR { split($0, m, " "); at[substr($0, length(m[1]) + 2)] = m[1]; next } { print $2, at[$1] + 0, $3, $4, $5, $6 }' "$tmp/mtimes" - || true
+}
+
+cached_readings() {
+  local id dir linked
+  while IFS=$'\t' read -r id dir linked; do
+    jq -r --arg d "$dir" '
+      def epoch: if type == "string" then (sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601? // null) else null end;
+      .oauthAccount.accountUuid as $me | .cachedUsageUtilization | select(.accountUuid == $me and .fetchedAtMs != null)
+      | [$d, (.fetchedAtMs / 1000 | floor), .utilization.five_hour.utilization, (.utilization.five_hour.resets_at | epoch),
+         .utilization.seven_day.utilization, (.utilization.seven_day.resets_at | epoch)] | map(. // "-") | @tsv' "$(login_file "$dir")" 2>/dev/null || true
+  done < "$tmp/folders"
+}
+
+given_out() {
+  local file="$FLOW_HOME/tabs.tsv"
+  [ ! -f "$file" ] || awk -F'\t' -v OFS='\t' '$1 ~ /^[0-9]/ && $4 != "shell" { print "tab", $1, $7, $4 }' "$file"
+  file="$FLOW_HOME/cloud-sessions.tsv"
+  [ ! -f "$file" ] || awk -F'\t' -v OFS='\t' '$1 ~ /^[0-9]/ && $NF == "open" { print "cloud", $1, $7, $4 }' "$file"
+}
+
+home_of_name() {
+  case "$1" in
+    "" | - | default | main) echo "$HOME/.claude" ;;
+    /*) echo "${1%/}" ;;
+    *) echo "$HOME/.claude-$1" ;;
+  esac
+}
+
+gather() {
+  local kind ts account stage
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  readings > "$tmp/readings"
+  given_out | while IFS=$'\t' read -r kind ts account stage; do
+    printf '%s\t%s\t%s\t%s\n' "$kind" "$ts" "$(home_of_name "$account")" "${stage#sin-flow:}"
+  done > "$tmp/given"
+  { cut -f1 "$tmp/readings"; cut -f3 "$tmp/given"; } > "$tmp/homes"
+  folders > "$tmp/folders"
+  cut -f2 "$tmp/folders" >> "$tmp/homes"
+  ids_of_homes > "$tmp/ids"
+  cached_readings >> "$tmp/readings"
+}
+
+model='
+def num: if . == "-" or . == "" then null else (tonumber? // null) end;
+def rows($text): $text | split("\n") | map(select(. != "") | split("\t"));
+def when: if test("^[0-9]{8}T[0-9]{6}Z$") then strptime("%Y%m%dT%H%M%SZ") | mktime
+  elif test("^[0-9]+$") then tonumber else (fromdateiso8601? // 0) end;
+def size: {ingest: 1, plan: 3, qa: 3, review: 4, exec: 7, coordinator: 8, learning: 21}[.] // 4;
+def span: (. / 60 | floor) as $m | if $m < 180 then "\($m) min" elif $m < 2880 then "\($m / 60 | floor) h" else "\($m / 1440 | floor) d \($m % 1440 / 60 | floor) h" end;
+def clock: strflocaltime(if . - $now < 72000 then "%H:%M" else "%a %H:%M" end);
+def name: split("/") | last | if . == ".claude" then "main" elif startswith(".claude-") then ltrimstr(".claude-") else . end;
+def window($used; $reset; $length):
+  if $reset == null then {used: ($used // 0), left: $length, reset: null}
+  elif $reset > $now then {used: ($used // 0), left: ($reset - $now), reset: $reset}
+  else {used: 0, left: ($length - (($now - $reset) % $length)), reset: null} end;
+def newest($field): map(select(.[$field] != null)) | if length == 0 then . else (map(.[$field]) | max) as $r | map(select(.[$field] >= $r - 300)) end;
+
+(rows($ids) | map({(.[0]): .[1]}) | add // {}) as $id_of
+| (rows($readings) | map({id: $id_of[.[0]], at: (.[1] | num), u5: (.[2] | num), r5: (.[3] | num), u7: (.[4] | num), r7: (.[5] | num)}) | map(select(.id != null))) as $readings
+| (rows($given) | map({kind: .[0], at: (.[1] | when), id: $id_of[.[2]], stage: .[3]})) as $given
+| $id_of[$caller] as $me
+| ($stage | size) as $need
+| rows($folders) | map({id: .[0], dir: .[1], linked: (.[2] == "1")}) | group_by(.id)
+| map(
+    (map(select(.dir == $home + "/.claude")) + map(select(.linked)) + sort_by(.dir) | first) as $f
+    | . as $all
+    | ($readings | map(select(.id == $f.id and (.u5 != null or .u7 != null)))) as $r
+    | ($r | newest("r5")) as $five
+    | (if ($five | length) > 0 then $five else ($r | sort_by(.at) | .[-1:]) end) as $last
+    | (if ($last | map(select(.u7 != null)) | length) > 0 then $last else $r end | map(select(.u7 != null))) as $seen
+    | (($seen | newest("r7")) as $w | if ($w | length) > 0 then $w else $seen end) as $week
+    | window($last | map(.u5 // 0) | max; $last[0].r5; 18000) as $h
+    | window($week | map(.u7) | max; $week[0].r7; 604800) as $d
+    | ($given | map(select(.id == $f.id))) as $g
+    | ($g | map(select($now - .at < 900))) as $fresh
+    | (($live[$f.id] // 0) + ($g | map(select(.kind == "cloud" and $now - .at < 21600)) | length)) as $tabs
+    | (($fresh | map(.stage | size) | add // 0) + 2 * ([$tabs - ($fresh | length), 0] | max)) as $taken
+    | {id: $f.id, dir: (if $f.id == $me then $caller else $f.dir end), name: ($f.dir | name), names: ($all | map(.dir | name)),
+       known: ($r | length > 0), h: $h, d: $d, tabs: $tabs,
+       age: ($r | map(.at) | max // null | if . == null then null else ([($now - .) / 60, 0] | max | floor) end),
+       free5: (100 - $h.used - $taken), free7: (100 - $d.used - $taken / 6)}
+    | .need5 = ([$need, 4 * .h.left / 3600] | min)
+    | .need7 = ([$need / 6 + 2, 4 * .d.left / 3600 / 6] | min)
+    | .fits = (.known and .free5 >= .need5 and .free7 >= .need7)
+    | .over = ((.h.used >= 90 and .h.left > 1200) or (.d.used >= 98 and .d.left > 1200))
+    | .pace = (([.free7, 0] | max) / ([.d.left, 3600] | max) * (1 + ([.free5, 0] | max) / 200 * (1 - .h.left / 18000)))
+    | .free_at = (if .free7 < .need7 then $now + .d.left else $now + .h.left end)
+    | .slots = ([.free5 / 7, .free7 / (7 / 6), 100] | min | [., 0] | max | floor))
+'
+
+run() {
+  local mode=$1 stage=${2:-} allowed=${3:-} rule=${4:-limit} live
+  live=$(find "$state" -name '*.json' ! -name '*.statusline-input.json' -mmin -15 -print0 2>/dev/null \
+    | xargs -0 jq -rR 'fromjson? | objects | .config_home // empty' 2>/dev/null \
+    | awk -F'\t' 'NR == FNR { id[$1] = $2; next } ($0 in id) { n[id[$0]]++ } END { for (i in n) print i "\t" n[i] }' "$tmp/ids" - \
+    | jq -Rn '[inputs | split("\t") | {(.[0]): (.[1] | tonumber)}] | add // {}') || live='{}'
+  jq -nr --rawfile ids "$tmp/ids" --rawfile readings "$tmp/readings" --rawfile given "$tmp/given" --rawfile folders "$tmp/folders" \
+    --argjson live "${live:-"{}"}" --argjson now "$(date +%s)" --arg stage "${stage#sin-flow:}" --arg caller "$caller" --arg home "$HOME" \
+    --arg allowed "$allowed" --arg rule "$rule" "$model $mode"
+}
+
+list_mode='| sort_by(.dir) | .[] | [.name, .dir,
+  (if .known then (.h.used | round) else "-" end), (.h.reset // "-"), (if .known then (.d.used | round) else "-" end), (.d.reset // "-"), .tabs, (.age // "-"),
+  (if .known | not then "no reading yet"
+   else "\(100 - .h.used | round) % \(if .h.reset == null then "of a 5-hour window that is not open yet" else "goes at \(.h.reset | clock) (\(.h.left / 60 | floor) min)" end), \(100 - .d.used | round) % of the week goes in \(.d.left | span), room for \(.slots) exec tabs" end)] | @tsv'
+
+choose='| ($allowed | split("[ ,]+"; "") | map(select(. != ""))) as $names
+  | . as $all
+  | (if ($names | length) == 0 then . else map(select(.names | any(. as $n | $names | index($n)))) end) as $open
+  | ($open | map(select(.id == $me)) | first) as $own
+  | def named: if ($names | length) == 0 then "" else " (the profile allows \($names | join(", ")))" end;
+    def room: "\(.name): \(100 - .d.used | round) % of the week goes in \(.d.left | span) and \(100 - .h.used | round) % of the 5-hour window \(if .h.reset == null then "is not started" else "goes in \(.h.left | span)" end)";
+'
+pick_mode="$choose"'
+  if ($open | length) == 0 then [$caller, (if ($names | length) == 0 then "the account of the caller, no account is signed in" else "the account of the caller, none of \($names | join(", ")) is signed in" end)]
+  elif $rule == "limit" then
+    if $own != null and ($own.over | not) then [$caller, "the account of the caller, it is under its limits\(named)"]
+    else ($open | map(select(.id != $me and .known and (.over | not))) | min_by(.d.used)) as $other
+      | if $other != null then [$other.dir, "\($other | room)\(named)"]
+        elif $own != null then [$caller, "the account of the caller, no other account has room\(named)"]
+        else [$open[0].dir, "\($open[0].name)\(named)"] end end
+  elif ($open | any(.known) | not) then ($own // $open[0]) | [.dir, "\(.name), no account has a reading yet\(named)"]
+  else ($open | map(select(.fits)) | max_by(.pace)) as $best
+    | if $best != null then [$best.dir, "\($best | room)\(named)"]
+      else ($open | map(select(.known | not)) | first) as $new
+        | if $new != null then [$new.dir, "\($new.name) has no reading yet, and each other account is full\(named)"]
+          else ($open | min_by(.free_at)) | [.dir, "each account is full, \(.name) has room first, at \(.free_at | clock) (in \(.free_at - $now | span))\(named)"] end end
+  end | @tsv'
+wait_mode="$choose"'
+  if ($open | length) == 0 or ($open | any(.fits or (.known | not))) then [0, "an account has room now\(named)"]
+  else ($open | min_by(.free_at)) | [((.free_at - $now) / 60 | ceil), "\(.name) has room at \(.free_at | clock)\(named)"] end | @tsv'
+
+command=${1:-}
+[ -z "$command" ] || shift
+stage=""
+key=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --stage) stage=${2-}; shift $(( $# > 1 ? 2 : 1 )) ;;
+    --key) key=${2-}; shift $(( $# > 1 ? 2 : 1 )) ;;
+    *) usage ;;
+  esac
+done
+
+case "$command" in
+  list)
+    gather
+    run "$list_mode"
+    ;;
+  pick | wait)
+    if [ -n "${FLOW_CONFIG_DIR:-}" ]; then
+      if [ "$command" = pick ]; then printf '%s\tnamed by the caller\n' "$FLOW_CONFIG_DIR"; else printf '0\tthe caller named the account\n'; fi
+      exit 0
+    fi
+    [ -n "$key" ] || key=$("$prof" key "$PWD" 2>/dev/null || true)
+    allowed=$([ -z "$key" ] || "$prof" "$key" get accounts 2>/dev/null || true)
+    rule=$("$prof" user account_pick 2>/dev/null || true)
+    if [ "$command" = pick ]; then mode=$pick_mode; else mode=$wait_mode; fi
+    out=$(gather 2>/dev/null && run "$mode" "$stage" "$allowed" "${rule:-limit}" 2>/dev/null) || out=""
+    if [ -n "$out" ]; then printf '%s\n' "$out"
+    elif [ "$command" = pick ]; then printf '%s\tthe account of the caller, the usage numbers are not readable\n' "$caller"
+    else printf '0\tthe usage numbers are not readable\n'; fi
+    ;;
+  *) usage ;;
+esac
