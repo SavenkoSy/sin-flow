@@ -10,7 +10,7 @@
     {
       "name": "sin-flow",
       "source": "./",
-      "description": "Ticket-to-PR flow for a live codebase: setup, sync, ingest, plan, exec, qa, review, learning and coordinator stages with their agents, hooks and CLIs."
+      "description": "One message in, merged and tested work out. A coordinator runs research, plan, code, review and QA agents in parallel on a live codebase."
     }
   ]
 }
