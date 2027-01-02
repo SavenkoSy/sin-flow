@@ -65,7 +65,7 @@ tree_of() { git rev-parse --verify -q "$1^{tree}"; }
 own_diff() {
   local from
   from=$(git merge-base "$1" "origin/$base" 2>/dev/null) || from=$(git merge-base "$1" "$base" 2>/dev/null) || return 1
-  git diff --no-renames --binary --full-index "$from" "$1" 2>/dev/null | sed -E '/^index /d; s/^@@ .*/@@/' | git hash-object --stdin
+  git diff --no-renames --no-textconv --binary --full-index "$from" "$1" 2>/dev/null | sed -E '/^index /d; s/^@@ .*/@@/' | git hash-object --stdin
 }
 
 at_head() {
@@ -89,7 +89,7 @@ look_of() {
   hits "$scratch/tests" "$scratch/ui_paths" >"$scratch/ui_tests"
   grep -vxFf "$scratch/ui_tests" "$scratch/ui_paths" >"$scratch/screens" || true
   if [ -s "$scratch/screens" ]; then
-    git -c core.quotePath=false diff --no-renames --no-ext-diff --no-color -U1000000 "$fork" HEAD | "$here/look.pl" "$scratch/screens" >"$scratch/look" || look=visible
+    git -c core.quotePath=false diff --no-renames --no-ext-diff --no-textconv --no-color -U1000000 "$fork" HEAD | "$here/look.pl" "$scratch/screens" >"$scratch/look" || look=visible
     class_of text >"$scratch/text"
     hits "$scratch/text" "$scratch/screens" >"$scratch/no_page"
     awk -F'\t' -v OFS='\t' 'FILENAME == ARGV[1] { text[$0] = 1; next } $1 == "logic" && $2 in text { $1 = "visible"; $3 = "a text that no page shot shows: " $3 } 1' \

@@ -135,16 +135,27 @@ if [ "$mode" = custom ]; then
   exit 0
 fi
 
-create() {
-  orca worktree create --repo "path:$repo" --name "$name" --base-branch "$base" --setup skip --no-parent --json
+create() { orca worktree create --repo "$1" --name "$name" --base-branch "$base" --setup skip --no-parent --json 2>&1; }
+orca_failed() {
+  local why
+  why=$(jq -r '.error.message // .error.code // empty' <<<"$2" 2>/dev/null) || why=""
+  echo "$1: ${why:-${2:-no text}}" >&2
+  exit 1
 }
-out=$(create 2>&1) || {
-  case "$out" in *repo_not_found*) orca repo add --path "$repo" --json >/dev/null; out=$(create) ;; *) echo "$out" >&2; exit 1 ;; esac
+out=$(create "path:$repo") || {
+  case "$out" in *repo_not_found*) ;; *) orca_failed "orca worktree create" "$out" ;; esac
+  out=$(orca repo add --path "$repo" --json 2>&1) || orca_failed "orca repo add" "$out"
+  id=$(jq -r '.result.repo.id // empty' <<<"$out" 2>/dev/null) || id=""
+  [ -n "$id" ] || orca_failed "orca repo add gave no id of the repo" "$out"
+  out=$(create "id:$id") || orca_failed "orca worktree create" "$out"
 }
-path=$(jq -r '.result.worktree.path' <<<"$out")
-[ -n "$path" ] && [ "$path" != null ] || { echo "orca worktree create returned no path: $out" >&2; exit 1; }
+path=$(jq -r '.result.worktree.path // empty' <<<"$out" 2>/dev/null) || path=""
+[ -n "$path" ] || { echo "orca worktree create returned no path: $out" >&2; exit 1; }
 git -C "$path" branch -m "$branch"
 hide_plain_worktrees
 copy_local_files "$path"
-shell=$(orca terminal list --worktree "path:$path" --json | jq -r '.. | objects | select(has("handle") and (has("agentIdentity") | not)) | .handle' | head -1)
+shell=$(orca terminal list --worktree "path:$path" --json | jq -r '.. | objects | select(has("handle") and (has("agentIdentity") | not)) | .handle' | head -1) || {
+  shell=""
+  echo "orca terminal list: no answer, so the first shell of $path has no name here" >&2
+}
 printf 'mode: orca\npath: %s\nstate: new\nshell: %s\n' "$path" "$shell"

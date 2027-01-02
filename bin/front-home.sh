@@ -28,16 +28,17 @@ of_origin() {
 }
 
 open_coordinator() {
-  local front=$1 cwd=$2 prompt=$3 grid effort label rc=0
+  local front=$1 cwd=$2 prompt=$3 want=${4:-} grid label rc=0
   grid=$("$prof" model coordinator "*" "$PWD") || die 2 "no model for the coordinator: $grid"
   read -r model effort <<<"$grid"
+  [ -z "$want" ] || effort=$want
   label=$(of_origin "$front" label)
   local name="coordinator-$front"
   [ -z "$(coord_home)" ] || name="${label:+$label }$front"
   local hargs=(--cwd "$cwd" --name "$name" --model "$model")
   case "${effort:--}" in - | "") ;; *) hargs+=(--effort "$effort") ;; esac
   hargs+=(--prompt "$prompt")
-  pin_account "$front"
+  if [ -n "${5:-}" ]; then export FLOW_CONFIG_DIR="$5"; else pin_account "$front"; fi
   out=$(FLOW_WORKSPACE=$(of_origin "$front" workspace) sin-flow-handoff "${hargs[@]}" 2>&1) || rc=$?
   printf '%s\n' "$out"
   [ "$rc" -eq 0 ] || exit 4
@@ -45,7 +46,7 @@ open_coordinator() {
 
 cmd_home() {
   [ $# -eq 1 ] || usage
-  local front=$1 home model out
+  local front=$1 home model effort out
   valid "$front"
   home=$(coord_home)
   if [ -z "$home" ] || [ "$(pref handoff)" = same-session ] || at_home "$home"; then echo "home: here"; return 0; fi
@@ -92,11 +93,45 @@ cmd_start() {
   rights "$front" "$@"
 }
 
+account_folder() {
+  local dir="$HOME/.claude-$1"
+  [ "$1" != main ] || dir="$HOME/.claude"
+  [ -d "$dir" ] || die 1 "no account folder $dir"
+  printf '%s' "$dir"
+}
+
+cmd_account() {
+  [ $# -ge 1 ] && [ $# -le 2 ] || usage
+  local front=$1 name=${2:-} pin dir
+  need_front "$front"
+  pin="$fronts/$front/account"
+  if [ -n "$name" ]; then
+    only_coord "$front"
+    if [ "$name" = - ]; then
+      rm -f "$pin"
+    else
+      dir=$(account_folder "$name") || exit 1
+      printf '%s\n' "$dir" > "$pin"
+    fi
+    add_log "$front" coordinator "account: $name"
+  fi
+  if [ -f "$pin" ]; then echo "account: $(account_name "$(cat "$pin")")"; else echo "account: not set, each new tab takes the account that sin-flow-account pick names"; fi
+}
+
 cmd_successor() {
-  [ $# -eq 1 ] || usage
-  local front=$1 cwd model out
+  [ $# -ge 1 ] && [ $# -le 3 ] || usage
+  local front=$1 cwd model effort out one name="" dir="" want=""
+  shift
   need_front "$front"
   only_coord "$front"
+  for one in "$@"; do
+    case "$one" in
+      low | medium | high | xhigh | max) want=$one ;;
+      *) [ -z "$name" ] || usage; name=$one ;;
+    esac
+  done
+  [ -z "$name" ] || dir=$(account_folder "$name") || exit 1
+  [ -n "$want" ] || case "${CLAUDE_EFFORT:-}" in low | medium | high | xhigh | max) want=$CLAUDE_EFFORT ;; esac
   cwd=$(coord_home)
   if [ -n "$cwd" ]; then
     need_home "$cwd"
@@ -105,6 +140,7 @@ cmd_successor() {
     cwd=$(cat "$fronts/$front/origin" 2>/dev/null || true)
     [ -d "$cwd" ] || cwd=$PWD
   fi
-  open_coordinator "$front" "$cwd" "/sin-flow:coordinator $front continue:"
-  add_log "$front" coordinator "successor: $model"
+  open_coordinator "$front" "$cwd" "/sin-flow:coordinator $front continue:" "$want" "$dir"
+  [ -z "$name" ] || echo "account: $name, for the coordinator only"
+  add_log "$front" coordinator "successor: $model, effort ${effort:--}${name:+, account $name}"
 }

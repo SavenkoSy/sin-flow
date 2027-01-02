@@ -2,6 +2,8 @@
 
 1. **Gate.** Cadence not `wave` → `sin-flow:shipper` `gate`, `label: final`; red handled as the wave gate.
 2. **Commit.** `sin-flow:shipper` `local`: branch and commit, no push.
+   **A release PR** (its base is not the profile base): when `git diff --quiet origin/<profile base> HEAD` exits 0, ledger
+   `final-review: same tree as the base` and skip steps 3 to 6.
 3. **Package.** `bash ${CLAUDE_PLUGIN_ROOT}/skills/review/reference/build-package.sh exec <base> <workspace>/final-review
    --intent <plan path> --notes <workspace>/progress.md --depth <thorough when the profile folder has review-team.md,
    else quick>`. It prints only `<pkg>`; exit 3 is the round cap of step 6, any other non-zero exit is a broken call — fix it, and build each package with this script. Check
@@ -24,7 +26,4 @@
    manifest.env> …-<round> --depth quick --round <round>`), no extra reviewers; stop when verify keeps no row step 5
    does not settle, at most 3 rounds: ledger `final-review round <k>` before each package. Exit 3 with `round cap:`
    is the end of the loop, not a stop of the run: ledger each row still open as `final-review open: K<n> — <claim>`,
-   then go on to step 7 and the ship. With neither → one scoped re-review before the gate.
-7. **Pre-ship reviewer** — when `review.preship_agent` is set: after step 6, dispatch that `subagent_type` once (grid
-   role `preship`) with `<pkg>/diff.patch`, the plan path and one ask: review this diff as you review this team's PRs.
-   Its points go through step 5, then step 6. The type is not available → ledger `preship: <type> not available`.
+   then go on to the ship. With neither → one scoped re-review before the gate.

@@ -14,6 +14,7 @@ printf '%s\n' "$*" >> "$CASE/calls"
 case "$1 $2" in
   "pr view") cat "$CASE/pr.json" ;;
   "api --paginate") jq -r "$5" "$CASE/reviews.json" ;;
+  "repo view") [ -n "${DEFAULT:-}" ] || exit 1; printf '%s\n' "$DEFAULT" ;;
   "api -X") printf '%s\n' "$*" > "$CASE/posted" ;;
   *) exit 1 ;;
 esac
@@ -23,6 +24,9 @@ cat > "$scratch/bin/sin-flow-profile" <<'EOF'
 case "$1 $2 $3" in
   "key  ") echo demo ;;
   "demo get review.request") [ -n "${REQUEST:-}" ] && printf '%s\n' "$REQUEST" ;;
+  "demo get repo.base") [ -n "${BASE:-}" ] && printf '%s\n' "$BASE" ;;
+  "demo get repo.slug") [ -n "${SLUG:-}" ] && printf '%s\n' "$SLUG" ;;
+  "demo section Inferred") [ -z "${INFERRED:-}" ] || printf '## Inferred\nbase: %s (gh repo view); last 20\n' "$INFERRED" ;;
   "demo get review.ignored_approvers") [ -n "${IGNORED:-}" ] && printf '%s\n' "$IGNORED" ;;
   *) exit 1 ;;
 esac
@@ -37,7 +41,7 @@ new_case() {
 }
 
 run_case() {
-  jq -n --arg d "$1" '{author: {login: "me"}, state: "OPEN", reviewDecision: $d}' > "$CASE/pr.json"
+  jq -n --arg d "$1" --arg b "${PR_BASE:-}" --arg h "${PR_HEAD:-feat/x}" --arg o "${PR_OID:-}" '{author: {login: "me"}, state: "OPEN", reviewDecision: $d} + (if $b == "" then {} else {baseRefName: $b, headRefName: $h, headRefOid: $o} end)' > "$CASE/pr.json"
   shift
   printf '%s\n' "$@" | jq -s . > "$CASE/reviews.json"
   PATH="$scratch/bin:$PATH" "$root/bin/sin-flow-rerequest" https://github.com/o/r/pull/7
@@ -82,4 +86,52 @@ new_case
 out=$(IGNORED="cursor[bot]" REQUEST="boss, lead" run_case REVIEW_REQUIRED "$lead_commented")
 [ "$out" = "rerequest: boss,lead" ] || fail "case 6: a PR that is not approved: got $out"
 
-echo "ok: 6 cases"
+release() {
+  local want=$1 name=$2
+  shift 2
+  new_case
+  out=$(export "$@"; run_case REVIEW_REQUIRED "$lead_commented")
+  [ "$out" = "$want" ] || fail "$name: want [$want], got [$out]"
+  case "$want" in *none*) [ ! -e "$CASE/posted" ] || fail "$name: a POST" ;; *) [ -e "$CASE/posted" ] || fail "$name: no POST" ;; esac
+}
+none="rerequest: none · release PR"
+asks="rerequest: lead"
+release "$none" "case 7: a release PR" PR_BASE=main BASE=stage PR_HEAD=stage
+release "$none" "case 8: the base of the Inferred section" PR_BASE=main INFERRED=stage PR_HEAD=stage
+release "$none" "case 9: the default branch" PR_BASE=main DEFAULT=stage PR_HEAD=stage
+release "$asks" "case 10: the base of the profile" PR_BASE=stage BASE=stage
+release "$asks" "case 11: a stacked PR" PR_BASE=feat/one BASE=stage
+release "$asks" "case 12: no base is known" PR_BASE=main
+
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+git init -q --bare "$scratch/origin.git"
+git init -q -b main "$scratch/repo"
+cd "$scratch/repo"
+git remote add origin "$scratch/origin.git"
+commit() { echo "$1" >> "$1"; git add "$1"; git commit -q -m "$1"; }
+commit app
+git checkout -q -b stage
+commit one
+commit two
+git checkout -q -b feat/one
+commit three
+git checkout -q -b feat/two
+commit four
+git checkout -q -b hotfix main
+commit hot
+git checkout -q -b release/1 main
+git cherry-pick stage >/dev/null
+git push -q origin main stage feat/one
+git push -q origin release/1:refs/pull/7/head
+of() { git rev-parse "$1"; }
+release "$none" "case 13: a release branch with picks of stage" PR_BASE=main BASE=stage SLUG=o/r PR_HEAD=release/1 "PR_OID=$(of release/1)"
+release "$asks" "case 14: a hotfix" PR_BASE=main BASE=stage SLUG=o/r PR_HEAD=hotfix "PR_OID=$(of hotfix)"
+release "$asks" "case 15: a stacked PR after the merge of its parent" PR_BASE=feat/one BASE=stage SLUG=o/r PR_HEAD=feat/two "PR_OID=$(of feat/two)"
+release "$asks" "case 16: the checkout of another repo" PR_BASE=main BASE=stage SLUG=o/else PR_HEAD=release/1 "PR_OID=$(of release/1)"
+oid=$(of release/1)
+git clone -q "$scratch/origin.git" "$scratch/clone" 2>/dev/null
+cd "$scratch/clone"
+release "$none" "case 17: a head that is not in the checkout" PR_BASE=main BASE=stage SLUG=o/r PR_HEAD=release/1 "PR_OID=$oid"
+release "$asks" "case 18: a head that nobody can read" PR_BASE=main BASE=stage SLUG=o/r PR_HEAD=gone PR_OID=1111111111111111111111111111111111111111
+
+echo "ok: 18 cases"

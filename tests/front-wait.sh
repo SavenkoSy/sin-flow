@@ -77,6 +77,14 @@ has "case 2: a row that inbox printed is no news" "$out" "no news"
 sets fw u1 state live pr -
 printf '{"ok":true,"result":{"terminals":[]}}' > "$FAKE/terminal-list.json"
 run co wait fw
+has "case 2: a tab that only the list does not have is no news" "$out" "no news"
+printf '{"ok":false,"error":{"code":"runtime_error","message":"busy"}}' > "$FAKE/terminal-show.json"
+echo 1 > "$FAKE/terminal-show.rc"
+run co wait fw
+has "case 2: a busy Orca is no dead tab" "$out" "no news"
+printf '{"ok":false,"error":{"code":"terminal_not_found","message":"no such tab"}}' > "$FAKE/terminal-show.json"
+echo 1 > "$FAKE/terminal-show.rc"
+run co wait fw
 has "case 2: a dead tab" "$out" "$(printf 'tab u1\tgone')"
 (FLOW_FRONT_WAIT_MAX=20 co wait fw > "$scratch/w1" 2>&1 & echo $! > "$scratch/w1.pid")
 for i in $(seq 1 100); do [ ! -f "$FLOW_HOME/fronts/fw/.wait-s1.pid" ] || break; sleep 0.1; done
@@ -148,6 +156,11 @@ eq "case 5: a ready PR" "$(cellof fn u1 state) $(cellof fn u1 pr)" "pr https://g
 sets fn u1 state live
 worker fn u1 report blocked "ui https://github.com/a/b/pull/7" >/dev/null
 eq "case 5: a blocked report with a PR" "$(cellof fn u1 state)" pr
+worker fn u1 report done "the two comments have an answer" >/dev/null
+eq "case 5: a later report with no link keeps the PR in sight" "$(cellof fn u1 state)" pr
+sets fn u1 state live
+worker fn u1 report done "the two comments have an answer" >/dev/null
+eq "case 5: the same after a new tab" "$(cellof fn u1 state) $(cellof fn u1 pr)" "pr https://github.com/a/b/pull/7"
 worker fn u1 report done "merged abcdef1234 https://github.com/a/b/pull/7" >/dev/null
 eq "case 5: merged" "$(cellof fn u1 state)" merged
 worker fn u1 report done "one more line" >/dev/null

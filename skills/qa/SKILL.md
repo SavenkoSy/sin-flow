@@ -61,7 +61,7 @@ Give the names of `CHECK` these values. Then run § Order of `CHECK` for the ite
 
 - **A set**: `ROOT` is `<set>` and the round is 1. The script wrote `QA/live.txt`, `QA/diff.patch` and `QA/files.txt`, thus
   step 1 starts at `ready` and step 2 at `QA/ticket.md`. That file holds the ticket of each PR below a line `# PR <number>`.
-  The `<id>` and the `<PR url>` of step 6 are `<set>` and `set`.
+  In steps 2, 3 and 6, `<id>` is `<set>`, and `<sha>` and `<PR url>` are `set`.
 - **A row that `hold` kept** (its fifth column in the waiting list is a number) keeps its scope and its conditions: run step 1, then
   `sin-flow-qa rerun QA <k> blocked`, then step 4 with the ids of its `RERUN` lines, and go on from step 5.
 - **The plan** is `~/.claude/sin-flow/work/<KEY>/<id>/plan.md`. Read only the header lines `ticket:`, `source:`,
@@ -81,16 +81,14 @@ A `stop` in `CHECK` stops the item, not this session. Go to the next item.
 | result of the item | what to do with its row |
 |---|---|
 | a stop in step 1, 3 or 4, or exit 2 of `sin-flow-qa` | keep the row |
-| nothing to check (exit 5 in step 2 or 3) | `sin-flow-qa done <KEY> <id>` |
+| nothing to check (exit 5 in step 2 or 3) | the command of step 2 removed it |
 | `PARTIAL` where a `P0` row, or each row, of `verdict.md` is `blocked` with a note that names a missing input or an environment fault | `sin-flow-qa hold <KEY> <id>`. Exit 1 means it removed the row after the third blocked round |
 | `PASS` or another `PARTIAL` | `sin-flow-qa done <KEY> <id>` |
 | `FAIL` in round 1 or 2 | step 10 of `CHECK` to its end, then `sin-flow-qa done <KEY> <id>` |
+| `FAIL` where an open plan already holds each bug | name that plan. A row that waits for an input or a permission → `sin-flow-qa hold <KEY> <id>`, else `sin-flow-qa done <KEY> <id>` |
 | `FAIL` in round 3 | step 11 of `CHECK`, then `sin-flow-qa done <KEY> <id>` |
 
 For a set, `<id>` is `<set>`: `done` removes the row of each PR, and `hold` keeps the set as one row.
-
-The fix PR comes back to the waiting list as the next round, as § Hand-off from exec of `CHECK` says. With
-`qa.check: manual`, the user starts that `/sin-flow:qa`.
 
 A note that names a missing input or an environment fault is `environment: <reason>` (also a source that
 `sin-flow-qa ready` prints as `off:`), `not run`, or a note of the

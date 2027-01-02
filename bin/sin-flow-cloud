@@ -638,13 +638,15 @@ cmd_task() {
 }
 
 push_branch() {
-  local cwd=$1 key=$2 branch=$3 base remote local_sha
+  local cwd=$1 key=$2 branch=$3 base remote
   base=$(field "$key" repo.base)
-  [ -n "$base" ] || base=$(git -C "$cwd" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##' || true)
-  local_sha=$(git -C "$cwd" rev-parse HEAD)
+  [ -n "$base" ] || base=$(git -C "$cwd" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)
   remote=$(git -C "$cwd" ls-remote origin "refs/heads/$branch" 2>/dev/null | cut -f1)
-  [ "$remote" != "$local_sha" ] || return 0
-  [ "$branch" != "$base" ] || fail 3 "the base branch $branch has commits that are not on GitHub. Start from a work branch"
+  [ "$remote" != "$(git -C "$cwd" rev-parse HEAD)" ] || return 0
+  if [ "$branch" = "${base#origin/}" ]; then
+    git -C "$cwd" fetch -q origin "$branch" 2>/dev/null && git -C "$cwd" merge-base --is-ancestor HEAD "$remote" && return 0
+    fail 3 "the base branch $branch has commits that are not on GitHub. Start from a work branch"
+  fi
   git -C "$cwd" push -q -u origin "$branch" >/dev/null 2>&1 || fail 3 "the branch $branch was not pushed. Run git -C $cwd push origin $branch"
 }
 

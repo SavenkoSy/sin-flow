@@ -8,6 +8,7 @@ tool=$(jq -r '.tool_name // empty' <<<"$input" 2>/dev/null) || exit 0
 [ "$tool" = Bash ] || exit 0
 source "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/segments.sh" 2>/dev/null || exit 0
 source "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/stage.sh" 2>/dev/null || exit 0
+source "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/size-rules.sh" 2>/dev/null || exit 0
 cwd=$(jq -r '.cwd // empty' <<<"$input" 2>/dev/null)
 sid=$(jq -r '.session_id // empty' <<<"$input" 2>/dev/null)
 tp=$(jq -r '.transcript_path // empty' <<<"$input" 2>/dev/null)
@@ -15,7 +16,6 @@ agent_type=$(jq -r '.agent_type // empty' <<<"$input" 2>/dev/null)
 text=$(jq -r '.tool_input.command // empty' <<<"$input" 2>/dev/null | heredoc_free)
 [ -n "$text" ] || exit 0
 
-default_skips='package-lock.json pnpm-lock.yaml *.lock *.generated.* *.min.js *.min.css *.snap db/schema.rb drizzle/meta/* */drizzle/meta/* vendor/* dist/* docs/* */docs/*'
 qv=$'"[^"]*"|\'[^\']*\'|[^ ]+'
 cd_re="^cd +($qv)\$"
 gdir_re="^-C +($qv) +"
@@ -83,51 +83,6 @@ parse_commit() {
       *) paths+=("$tok") ;;
     esac
   done
-}
-
-is_binary() {
-  [ "$(head -c 8000 "$1" 2>/dev/null | wc -c)" != "$(head -c 8000 "$1" 2>/dev/null | LC_ALL=C tr -d '\000' | wc -c)" ]
-}
-
-skipped() {
-  local path=$1 glob
-  for glob in $skips; do
-    case "$glob" in
-      */*) [[ $path == $glob ]] && return 0 ;;
-      *) [[ ${path##*/} == $glob ]] && return 0 ;;
-    esac
-  done
-  return 1
-}
-
-above_limit() {
-  local size
-  size=$(git -C "$cdir" cat-file -s "$1" 2>/dev/null) && [ "$size" -gt "$limit" ]
-}
-
-renamed_from_large() {
-  local mode=$1 path=$2 base status old new index="" found=1
-  if [ "$mode" = new ]; then
-    index=$(mktemp) || return 1
-    cp "$(git -C "$cdir" rev-parse --absolute-git-dir)/index" "$index" 2>/dev/null
-    GIT_INDEX_FILE=$index git -C "$top" --literal-pathspecs add -N -- "$path" 2>/dev/null
-  fi
-  for base in HEAD MERGE_HEAD; do
-    while IFS= read -r -d '' status && IFS= read -r -d '' old && IFS= read -r -d '' new; do
-      [ "$new" = "$path" ] || continue
-      ! above_limit "$base:$old" || found=0
-    done < <(
-      [ -z "$index" ] || export GIT_INDEX_FILE=$index
-      git -C "$top" diff -M --diff-filter=R --name-status -z "$base" 2>/dev/null
-      git -C "$top" diff --cached -M --diff-filter=R --name-status -z "$base" 2>/dev/null
-    )
-  done
-  [ -z "$index" ] || rm -f "$index"
-  return $found
-}
-
-was_large() {
-  above_limit "HEAD:$2" || above_limit "MERGE_HEAD:$2" || renamed_from_large "$1" "$2"
 }
 
 scan() {
@@ -296,13 +251,7 @@ while IFS= read -r -u 3 seg; do
   fi
   cdir=$gdir
   [ -d "$cdir" ] || continue
-  key=$(cd "$cdir" && "$profile" key 2>/dev/null) || continue
-  [ -n "$key" ] || continue
-  limit=$(cd "$cdir" && "$profile" "$key" get size.limit 2>/dev/null)
-  [[ $limit =~ ^[1-9][0-9]*$ ]] || continue
-  extra=$(cd "$cdir" && "$profile" "$key" get size.skip 2>/dev/null)
-  skips="$default_skips $(unquote "$extra")"
-  top=$(git -C "$cdir" rev-parse --show-toplevel 2>/dev/null) || continue
+  size_keys "$cdir" || continue
   parse_commit "$grest"
   count=0 names="" lines="" seen=""
   for ((n = 0; n < ${#add_segs[@]}; n++)); do

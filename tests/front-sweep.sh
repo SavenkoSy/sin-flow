@@ -100,6 +100,29 @@ case_done
 fresh; pr MERGED; profile "ci.after_merge: on"; sweep
 eq "checks after the merge with no QA stage" "$(count "handoff --cwd $APP --name exec-gh-1 sin-flow:exec $work/plan.md continue: the checks after the merge PR: $url")" 1
 case_done
+fresh; profile "ui.after_merge: the list of homes"; pr MERGED '{"changedFiles": 2, "files": [{"path": "docs/a.md"}, {"path": "spec/models/a_spec.rb"}]}'; sweep
+eq "only tests and docs: no session" "$(count 'handoff ')" 0
+has "only tests and docs: the ledger" "$(cat "$work/progress.md")" "after the merge: tests and docs only"
+has "only tests and docs: the merge is noted" "$(cat "$work/progress.md")" "Plan gh-1: merged feedface"
+merged "only tests and docs"
+fresh; profile $'ci.after_merge: on\nui.after_merge: the list of homes'; pr MERGED '{"changedFiles": 1, "files": [{"path": "spec/models/a_spec.rb"}]}'; sweep
+eq "only tests, and the profile asks for the runs of the merge" "$(count "handoff --cwd $APP --name exec-gh-1 sin-flow:exec $work/plan.md continue: the checks after the merge PR: $url")" 1
+for path in app/models/a.rb .github/workflows/ci.yml; do
+  fresh; profile "ui.after_merge: the list of homes"; pr MERGED "{\"changedFiles\": 2, \"files\": [{\"path\": \"docs/a.md\"}, {\"path\": \"$path\"}]}"; sweep
+  eq "a change of $path has its checks" "$(count "handoff --cwd $APP --name exec-gh-1")" 1
+done
+case_done
+fresh; sweep; clear; profile "review.ignored_approvers: helper, robot"
+pr OPEN "$(jq -cn --arg t "$(ago 1)" '{reviews: [{author: {login: "robot[bot]"}, state: "APPROVED", body: "looks good", submittedAt: $t}]}')"; sweep
+eq "an approval that does not count is no news" "$(count 'handoff ')" 0
+pr OPEN "$(jq -cn --arg t "$(ago 1)" '{reviews: [{author: {login: "robot[bot]"}, state: "COMMENTED", body: "a fault", submittedAt: $t}]}')"; sweep
+eq "its comment is news" "$(count "handoff --cwd $wt --name exec-gh-1")" 1
+case_done
+fresh; pr MERGED; echo mine > "$APP/mine"; git -C "$APP" add mine; git clone -q "$origin" "$scratch/other$n" 2>/dev/null; echo up > "$scratch/other$n/up"; git -C "$scratch/other$n" add up; git -C "$scratch/other$n" commit -qm up; git -C "$scratch/other$n" push -q origin main; sweep
+[ -f "$APP/up" ] || fail "a change in the main checkout stops its update"
+eq "the change stays" "$(git -C "$APP" status --porcelain)" "A  mine"
+git -C "$APP" rm -qf mine
+case_done
 fresh; pr MERGED; echo "Plan gh-1: merged feedfac" >> "$work/progress.md"; profile "qa.check: on"; sweep
 eq "exec did the steps itself" "$(count 'qa wait ')" 0
 merged "exec did the steps itself"

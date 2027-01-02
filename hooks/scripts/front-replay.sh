@@ -4,6 +4,7 @@ set -u
 command -v jq >/dev/null 2>&1 || exit 0
 [ "$("${CLAUDE_PLUGIN_ROOT}/bin/sin-flow-profile" user coordinator 2>/dev/null)" = on ] || exit 0
 input=$(cat)
+[ -z "$(jq -r '.agent_id // empty' <<<"$input")" ] || exit 0
 sid=$(jq -r '.session_id // empty' <<<"$input")
 source=$(jq -r '.source // empty' <<<"$input")
 if [ "$(jq -r '.hook_event_name // empty' <<<"$input")" = PreCompact ]; then
@@ -28,7 +29,7 @@ who=$("${CLAUDE_PLUGIN_ROOT}/bin/sin-flow-front" whoami 2>/dev/null)
 read -r role front a b c <<<"$who"
 case "$role" in
   coordinator)
-    msg="You are the coordinator of the front $front. Your state is in $a. Read \`front.md\`, then run \`sin-flow-front status $front\` and \`sin-flow-front inbox $front\` before your next action. You do not write code and you do not investigate. Only you open and close the tabs of this front. Do not ask the owner a question that \`front.md\` answers."
+    msg="You are the coordinator of the front $front. Your state is in $a. Read ${CLAUDE_PLUGIN_ROOT}/skills/coordinator/SKILL.md again, because it can be newer than the text that you hold. Read \`front.md\`, then run \`sin-flow-front status $front\` and \`sin-flow-front inbox $front\` before your next action. You do not write code. A long investigation goes to a unit or a subagent, and a fact for the owner you read yourself. Only you open and close the tabs of this front. Do not ask the owner a question that \`front.md\` answers."
     ;;
   worker)
     msg="You are the unit $a of the front $front, in the stage $b. Read ${CLAUDE_PLUGIN_ROOT}/skills/coordinator/reference/worker.md again. Send each question with \`sin-flow-front ask\`, never to the user. Do not open a tab. Your seed or plan holds the decided points: do not ask them again."

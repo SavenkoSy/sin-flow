@@ -17,3 +17,18 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get remove -y tmux
       - run: bash tests/run-all.sh
+  tests-bash-3:
+    runs-on: macos-latest
+    timeout-minutes: 5
+    env:
+      GIT_AUTHOR_NAME: t
+      GIT_AUTHOR_EMAIL: t@t
+      GIT_COMMITTER_NAME: t
+      GIT_COMMITTER_EMAIL: t@t
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          export PATH="/bin:$PATH"
+          bash --version | grep -F 'version 3.2'
+          printf '%s\n' handoff-prompt handoff-limits front-handoff front-view front-home worktree |
+            xargs -P 3 -I{} bash "tests/{}.sh"

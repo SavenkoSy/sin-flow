@@ -13,6 +13,12 @@ good reviewer-write sin-flow:reviewer Write "$(file_in /pkg/findings/code.md)"
 good reviewer-write reviewer Write "$(file_in /pkg/verdict.md)"
 good reviewer-write reviewer Write "$(file_in /pkg/settle.md)"
 good reviewer-write reviewer Write "$(file_in /pkg/findings/verify.md)"
+for dir in "$scratch/plain" /tmp/sin-flow-none /private/tmp/sin-flow-none "${TMPDIR:-/tmp}"; do good reviewer-write reviewer Write "$(file_in "$dir/probe.rb")"; done
+good reviewer-write reviewer Write "$(file_in probe.rb)" "$scratch/plain"
+bad reviewer-write reviewer Write "$(file_in "$scratch/plain/../repo/a.rb")"
+bad reviewer-write reviewer Write "$(file_in /tmp/../etc/probe.rb)"
+bad reviewer-write reviewer Write "$(file_in /tmpfoo/probe.rb)"
+bad reviewer-write reviewer Write "$(file_in probe.rb)" "$repo"
 
 bad board-writes board Bash "$(bash_in 'git commit -m x')"
 bad board-writes sin-flow:board Bash "$(bash_in 'git -C /w push origin feat')"

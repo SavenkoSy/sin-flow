@@ -13,7 +13,7 @@ plugin="$scratch/plugin"
 repo="$scratch/repo"
 elsewhere="$scratch/elsewhere"
 mkdir -p "$plugin/hooks/scripts" "$plugin/bin" "$scratch/home" "$scratch/flow" "$elsewhere" "$scratch/nojq"
-cp "$root/hooks/scripts/size-guard.sh" "$root/hooks/scripts/segments.sh" "$root/hooks/scripts/stage.sh" "$plugin/hooks/scripts/"
+cp "$root"/hooks/scripts/size-{guard,rules,note}.sh "$root/hooks/scripts/segments.sh" "$root/hooks/scripts/stage.sh" "$plugin/hooks/scripts/"
 cat > "$plugin/bin/sin-flow-profile" <<'STUB'
 #!/usr/bin/env bash
 if [ "$1" = key ]; then

@@ -75,13 +75,22 @@ update_base() {
   local main=$1 base=$2
   if [ "$(git -C "$main" branch --show-current)" != "$base" ]; then
     git -C "$main" fetch -q origin "$base:$base"
-  elif [ -z "$(git -C "$main" status --porcelain --untracked-files=no)" ]; then
-    git -C "$main" pull -q --ff-only origin "$base"
+  else
+    git -C "$main" fetch -q origin "$base" && git -C "$main" merge -q --ff-only "origin/$base"
   fi >/dev/null 2>&1 </dev/null || true
 }
 
+only_tests_and_docs() {
+  local json dir="$work/after" rc=0
+  json=$(fgh pr view "$1" --json files,changedFiles 2>/dev/null) || return 1
+  mkdir -p "$dir"
+  pr_files "$1" "$json" > "$dir/files.txt" && [ -s "$dir/files.txt" ] && ! grep -qE "$ci_re" "$dir/files.txt" || return 1
+  sin-flow-qa surface "$dir" >/dev/null 2>&1 || rc=$?
+  [ "$rc" = 5 ]
+}
+
 finish_plan() {
-  local json=$1 main=$2 ledger plan sha link check base head oid used out
+  local json=$1 main=$2 ledger plan sha link check ci base head oid used out
   ledger="$FLOW_HOME/work/$key/$id/progress.md"
   plan="$FLOW_HOME/work/$key/$id/plan.md"
   sha=$(jq -r '.mergeCommit.oid // empty' <<<"$json")
@@ -97,8 +106,10 @@ finish_plan() {
         [ "$check" = manual ] || [[ $out == JOINED:* ]] || has_coordinator || qa_ids+="$key"$'\t'"$main"$'\n'
       fi ;;
     *)
-      if [ -n "$("$prof" "$key" get ui.sweep 2>/dev/null)$("$prof" "$key" get ui.after_merge 2>/dev/null)" ] || [ "$("$prof" "$key" get ci.after_merge 2>/dev/null)" = on ]; then
-        start_exec "$main" "the checks after the merge" "$link" || return 1
+      ci=$("$prof" "$key" get ci.after_merge 2>/dev/null || true)
+      if [ "$ci" = on ] || [ -n "$("$prof" "$key" get ui.sweep 2>/dev/null)$("$prof" "$key" get ui.after_merge 2>/dev/null)" ]; then
+        if [ "$ci" != on ] && only_tests_and_docs "$link"; then printf 'after the merge: tests and docs only\n' >> "$ledger"
+        else start_exec "$main" "the checks after the merge" "$link" || return 1; fi
       fi ;;
   esac
   printf 'Plan %s: merged %s\n' "$id" "$sha" >> "$ledger"

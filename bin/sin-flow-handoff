@@ -227,7 +227,10 @@ case "$effort" in -) effort="" ;; ""|low|medium|high|xhigh|max) ;; *) echo "--ef
 account_why=""
 if [ -z "${FLOW_CONFIG_DIR:-}" ]; then
   tab_key=$("$prof" key "$FLOW_CWD" 2>/dev/null || true)
-  IFS=$'\t' read -r FLOW_CONFIG_DIR account_why < <("$bin/sin-flow-account" pick ${tab_stage:+--stage "$tab_stage"} ${tab_key:+--key "$tab_key"} 2>/dev/null) || true
+  pick_rc=0
+  picked=$("$bin/sin-flow-account" pick ${tab_stage:+--stage "$tab_stage"} ${tab_key:+--key "$tab_key"} 2>/dev/null) || pick_rc=$?
+  IFS=$'\t' read -r FLOW_CONFIG_DIR account_why <<<"$picked" || true
+  [ "$pick_rc" -eq 0 ] || [ "$handoff" = cloud ] || echo "account-why: pick failed (exit $pick_rc), the account of the caller" >&2
   [ -d "$FLOW_CONFIG_DIR" ] || FLOW_CONFIG_DIR=${CLAUDE_CONFIG_DIR:-}
 fi
 case "$FLOW_CONFIG_DIR" in "~"/*) FLOW_CONFIG_DIR="$HOME/${FLOW_CONFIG_DIR#\~/}" ;; esac

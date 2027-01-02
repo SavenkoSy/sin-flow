@@ -1,6 +1,6 @@
 questions_header=$'q\tts\tunit\tmail\tshort\ttext\tstate\tanswer'
 places_header=$'unit\tplace\twhy\taccount\taccount_why\tts'
-front_words='Now|running|From you|Next|Done|nothing|Goal|First|Then|Not now|What can break it|Changed from your words|merge'
+front_words='Now|running|From you|Next|Done|nothing|Goal|First|Then|Not now|What can break it|Changed from your words|merge|Decide|My pick|Checked|Not checked|one number, or none and what to change|is approved and green. Please merge it'
 words_read=""
 
 label() {
@@ -54,7 +54,10 @@ place_of() { [ ! -f "$fronts/$1/places.tsv" ] || tget "$1" places.tsv "$2" "$3";
 place_unit() {
   local front=$1 unit=$2 key=$3 stage=$4 plan=$5 where why
   [ -f "$plan" ] || plan=""
-  IFS=$'\t' read -r where why < <(sin-flow-cloud place "$key" "$stage" ${plan:+"$plan"} 2>/dev/null || true) || true
+  case "$(uget "$front" "$unit" after)" in
+    pick:*) where=local why="the look that the user picks can be a file on this machine" ;;
+    *) IFS=$'\t' read -r where why < <(sin-flow-cloud place "$key" "$stage" ${plan:+"$plan"} 2>/dev/null || true) || true ;;
+  esac
   case "$where" in local | cloud) ;; *) where=local why="sin-flow-cloud gave no place" ;; esac
   uset "$front" "$unit" place "$where"
   place_note "$front" "$unit" place "$where" why "$why"
@@ -104,35 +107,84 @@ cmd_card() {
   rights "$front"
 }
 
+open_questions() {
+  [ ! -f "$fronts/$1/questions.tsv" ] || awk -F'\t' -v to="$2" '
+    NR > 1 && $7 == "open" {
+      gsub(/\\n/, "\n", $6); gsub(/\\t/, "\t", $6)
+      unit = $3 == "-" ? "" : ($3 ~ /^pick:/ ? "" : "unit ") "`" $3 "`, "
+      if (to == "file") { sub(/^u/, "U", unit); printf "\n## %s · %s\n\n%sasked %s\n\n%s\n", $1, $5, unit, $2, $6 }
+      else if (to == "coordinator") printf "\nopen question %s: %sasked %s\n\n**%s**\n\n%s\n", $1, unit, $2, $5, $6
+      else printf "\n**%s**\n\n%s\n", $5, $6
+    }' "$fronts/$1/questions.tsv"
+}
 render_questions() {
   local d="$fronts/$1"
   need_table "$1" questions.tsv "$questions_header"
-  awk -F'\t' -v front="$1" '
-    NR > 1 && $7 == "open" { n++; gsub(/\\n/, "\n", $6); gsub(/\\t/, "\t", $6); body = body "\n## " $1 " · " $5 "\n\n" ($3 == "-" ? "" : "Unit `" $3 "`, ") "asked " $2 "\n\n" $6 "\n" }
-    END { print "# Open questions of " front ": " n + 0; printf "%s", body }' "$d/questions.tsv" > "$d/questions.md.tmp.$$"
+  { echo "# Open questions of $1: $(asked "$1" | wc -l | tr -d ' ')"; open_questions "$1" file; } > "$d/questions.md.tmp.$$"
   mv "$d/questions.md.tmp.$$" "$d/questions.md"
 }
 
-cmd_question() {
-  [ $# -eq 4 ] || [ $# -eq 5 ] || usage
-  local front=$1 unit=$2 n=- short text q
+question_block() {
+  local front=$1 part value about="" decide="" pick="" checked="" options="" open="" count=0 faults
+  shift
+  faults=$(
+    while [ $# -gt 1 ]; do printf '%s\t%s\n' "${1#--}" "$(one_line "$2")"; shift 2; done |
+      jq -rRn -L "$bin" --arg units "$(awk 'NR > 1 { print $1 }' FS='\t' "$fronts/$front/units.tsv")" \
+        'include "front-say"; [inputs | split("\t") | {part: .[0], text: (.[1] // "")}] | question_faults($units | split("\n"))'
+  ) || die 1 "the parts of the question are not readable"
+  [ -z "$faults" ] || { printf 'not asked, repair these parts:\n%s\n' "$faults" >&2; exit 2; }
+  while [ $# -gt 1 ]; do
+    part=$1 value=$(one_line "$2")
+    shift 2
+    case "$part" in
+      --option) count=$((count + 1)); options+="$count. $value"$'\n' ;;
+      --open) open+="- **$(label 17)**: $value"$'\n' ;;
+      *) printf -v "${part#--}" '%s' "$value" ;;
+    esac
+  done
+  text=$(printf '%s\n\n**%s**: %s\n\n%s\n- **%s**: %s\n- **%s**: %s\n%s' "$about" "$(label 14)" "$decide" "$options" "$(label 15)" "$pick" "$(label 16)" "$checked" "$open")
+}
+
+in_quotes() { printf '"%s"' "$(one_line "$1" | sed 's/[\\"$`]/\\&/g')"; }
+needs_parts() {
+  local front=$1 unit=$2 n=""
   shift 2
-  if [ $# -eq 3 ]; then n=$1; shift; fi
-  short=$(one_line "$1") text=$2
+  if [ $# -eq 3 ] || [[ $1 =~ ^[0-9]+$ ]]; then n="$1 "; shift; fi
+  die 2 "not asked, a question has parts now. Fill each <...>: sin-flow-front question $front $unit $n$(in_quotes "$1") --about $(in_quotes "${2:-<what the user of the product sees, and why it matters now>}")" \
+    '--decide "<what he decides, in one sentence>" --option "<one way: what it changes>" --option "<the other way: what it changes>" --pick "<your option, and why>" --checked "<the read that can prove your pick wrong, its scope and its result>"'
+}
+
+cmd_question() {
+  local words=() front unit n=- short text="" q i
+  while [ $# -gt 0 ]; do
+    case "$1" in --about | --decide | --option | --pick | --checked | --open) break ;; *) words+=("$1"); shift ;; esac
+  done
+  case "$#:${#words[@]}" in 0:[45] | [1-9]*:[34]) ;; *) usage ;; esac
+  front=${words[0]} unit=${words[1]} i=2
   need_front "$front"
   only_coord "$front"
+  [ $# -gt 0 ] || needs_parts "${words[@]}"
+  if [ "${#words[@]}" -eq 4 ]; then n=${words[2]}; i=3; fi
+  short=$(one_line "${words[$i]}")
+  for ((i = 1; i <= $#; i += 2)); do
+    case "${!i}" in --about | --decide | --option | --pick | --checked | --open) ;; *) usage ;; esac
+    [ "$i" -lt $# ] || usage
+  done
   [ "$unit" = - ] || need_unit "$front" "$unit"
   [ "$n" = - ] || [ -n "$(tget "$front" mail.tsv "$n" n)" ] || die 1 "no mail row $n"
   [ -n "$short" ] && [ ${#short} -le 40 ] || die 2 "the short name of a question has 1 to 40 characters: '$short'"
+  question_block "$front" "$@"
   need_table "$front" questions.tsv "$questions_header"
   lock "$front"
-  q="q$(awk 'END { print NR }' "$fronts/$front/questions.tsv")"
+  q=$(next_question "$front")
   append "$front" questions.tsv "$(row "$q" "$(now)" "$unit" "$n" "$short" "$text" open -)"
   render_questions "$front"
   unlock
   echo "$q: $short · $fronts/$front/questions.md"
+  printf 'Send the owner this block as it is:\n\n**%s**\n\n%s\n' "$short" "$text"
 }
 
+next_question() { awk 'END { print "q" NR }' "$fronts/$1/questions.tsv"; }
 close_question() {
   tsv_set "$1" questions.tsv "$2" state answered answer "$3"
   render_questions "$1"
@@ -141,9 +193,9 @@ decide() { section_add "$1" Decisions "- $(date -u '+%Y-%m-%d %H:%M') UTC. The o
 
 open_prs() { awk -F'\t' -v want="${2:-ready}" 'NR == FNR { state[$1] = $12; next } $2 == want && state[$1] !~ /^(merged|done|closed|planned)$/ { print $1 }' "$fronts/$1/units.tsv" "$fronts/$1/prs.tsv" 2>/dev/null || true; }
 next_units() {
-  awk -F'\t' '
+  awk -F'\t' -v got=" $(picked_names "$1" | tr '\n' ' ')" '
     NR == FNR { state[$1] = $12; next }
-    FNR > 1 && $12 == "planned" && ($10 == "-" || state[$10] ~ /^(merged|done|closed)$/) { print $1 }' "$fronts/$1/units.tsv" "$fronts/$1/units.tsv"
+    FNR > 1 && $12 == "planned" && ($10 == "-" || state[$10] ~ /^(merged|done|closed)$/ || index(got, " " $10 " ")) { print $1 }' "$fronts/$1/units.tsv" "$fronts/$1/units.tsv"
 }
 names() { awk -v max="$1" 'NF { n++; if (n <= max) s = s (n > 1 ? ", " : "") $0 } END { if (n) printf "%s%s", s, (n > max ? " +" n - max : "") }'; }
 running() { awk -F'\t' 'NR > 1 && $12 ~ /^(live|starting)$/ { s = $4; sub(/^sin-flow:/, "", s); print $1 " " s }' "$fronts/$1/units.tsv"; }
@@ -178,4 +230,5 @@ status_short() {
   printf '%s: %s\n' "$(label 1)" "$(counted "$(at_work "$front")" 6)"
   printf '%s: %s\n' "$(label 4)" "$(what_next "$front" 3)"
   printf '%s: %s%s\n' "$(label 3)" "$(counted "$(asked "$front")" 6)" "$([ -z "$(asked "$front")" ] || echo " · $d/questions.md")"
+  open_questions "$front" owner
 }

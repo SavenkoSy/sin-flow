@@ -21,6 +21,7 @@ case "$1 $2" in
       if [ -f "$GH/pr.$n.$k" ]; then jq -s '.[0] * .[1]' "$GH/pr.$n" "$GH/pr.$n.$k" > "$GH/t" && mv "$GH/t" "$GH/pr.$n"; fi
     fi
     jq -r "$expr" "$GH/pr.$n" ;;
+  "pr list") cat "$GH/based" 2>/dev/null || echo '[]' ;;
   "pr ready") jq '.isDraft = false | .mergeStateStatus = "CLEAN"' "$GH/pr.$n" > "$GH/t" && mv "$GH/t" "$GH/pr.$n" ;;
   "pr merge")
     [ ! -f "$GH/refuse.$n" ] || { echo "GraphQL: not mergeable" >&2; exit 1; }

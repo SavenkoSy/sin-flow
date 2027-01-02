@@ -38,6 +38,22 @@ expect_eq "the first gate ends green" "green" "$(cat "$one/out")"
 expect_eq "two gates run one after the other" "one-in one-out two-in two-out" "$(paste -sd ' ' - <"$order")"
 expect_eq "the log says that the gate waits" "1" "$(grep -c '^sin-flow: this gate waits for a slot (gate of repo since [0-9:]*, pid [0-9]*). In a Bash call, use run_in_background\.' "$two/gate.log")"
 expect_eq "the seconds leave out the wait" "1" "$(sed -n 's/^=== secs \([0-9]*\) ===$/\1/p' "$two/gate.log" | awk '{print ($1 <= 1)}')"
+git clone -q "$scratch/repo" "$scratch/clone" 2>/dev/null
+mkdir -p "$scratch/fast"
+printf '#!/bin/sh\nexit 0\n' > "$scratch/fast/sleep"
+chmod +x "$scratch/fast/sleep"
+echo "touch $scratch/held; while [ ! -e $scratch/release ]; do /bin/sleep 0.1; done; echo '1 passed'" > "$one/hold.commands"
+bash "$gate" run "$one/gate-hold.log" "$one/hold.commands" >/dev/null &
+first=$!
+for _ in $(seq 1 100); do [ -e "$scratch/held" ] && break; sleep 0.1; done
+(cd "$scratch/clone" && exec bash "$gate" run "$two/gate-queued.log" "$two/fast.commands" >/dev/null) &
+second=$!
+for _ in $(seq 1 100); do grep -q 'waits for a slot' "$two/gate-queued.log" 2>/dev/null && break; sleep 0.1; done
+expect_eq "a gate writes its log before its turn" "1 0" "$(grep -c '^commands:' "$two/gate-queued.log") $(grep -c '^=== exit' "$two/gate-queued.log")"
+expect_eq "the wait for a gate in the queue is no error" $'running\n4' "$(rc=0; PATH="$scratch/fast:$PATH" bash "$gate" wait "$two/gate-queued.log" || rc=$?; echo "$rc")"
+touch "$scratch/release"
+wait "$first" "$second"
+expect_eq "the gate of the queue ends green" "green" "$(bash "$gate" wait "$two/gate-queued.log")"
 echo 'exit 7' > "$two/seven.commands"
 expect_eq "the exit code of the command comes through" "red: exit 7 (exit 7)" "$(bash "$gate" run "$two/gate-7.log" "$two/seven.commands" || true)"
 echo 'kill -9 $PPID' > "$two/dies.commands"

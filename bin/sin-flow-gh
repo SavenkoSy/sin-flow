@@ -8,6 +8,12 @@ if [ -z "$mode" ]; then
   [ "${CLAUDE_CODE_REMOTE:-}" != true ] || mode=rest
 fi
 [ "${1:-}" != --mode ] || { echo "$mode"; exit 0; }
+if [ "${1:-} ${2:-}" = "pr create" ]; then
+  here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+  . "$here/gh-base.sh"
+  release_base "$here" "$@"
+  set -- "${gh_args[@]}"
+fi
 [ "$mode" = rest ] || exec "$real" "$@"
 
 group=${1:-}

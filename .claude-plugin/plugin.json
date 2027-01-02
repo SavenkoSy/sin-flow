@@ -261,7 +261,7 @@
     "front_words": {
       "type": "string",
       "title": "Words of the start card and the live line",
-      "description": "The words that the coordinator scripts print for you, in your language, separated by |, in this order: Now|running|From you|Next|Done|nothing|Goal|First|Then|Not now|What can break it|Changed from your words|merge. An empty place or no value: the English word."
+      "description": "The words that the coordinator scripts print for you, in your language, separated by |, in this order: Now|running|From you|Next|Done|nothing|Goal|First|Then|Not now|What can break it|Changed from your words|merge|Decide|My pick|Checked|Not checked|one number, or none and what to change|is approved and green. Please merge it. An empty place or no value: the English word."
     },
     "codex_model_front": {
       "type": "string",

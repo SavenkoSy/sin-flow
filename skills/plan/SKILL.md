@@ -93,6 +93,9 @@ after its merge. Write the base branch in the header in place of "start after th
 branch: the `plan` cell, then its `branch:` line. Write it in the header as `base: <that branch> @ <sha>`. If
 the branch is only local, use the local ref, not `origin/`.
 
+**The profile base is `stage`** → each fix starts there, an urgent one too. The PR into production is a release after
+that merge. When time is short, propose to hold the job or to repair the data later.
+
 **Waiting unit and own checkout.** A unit that waits for a PR of another repo, or a run with no named worktree: read `${CLAUDE_PLUGIN_ROOT}/skills/plan/reference/branches.md` and follow it.
 
 **Read the seed.** It always carries the header (`profile:`, `repo:`, `base:`, `exit:`, `status:`, `branch:`,
@@ -104,8 +107,7 @@ the units and file clusters. A seed from ingest or an epic intake may also carry
 
 - **Locked decisions are binding.** Copied verbatim into the plan, cited where a change follows from
   one. Each stays final.
-- **An `## Evidence` entry with query text, numbers, date and base SHA is a measurement.** Spot-check
-  one number (Step 5); re-measure in full only if it disagrees or the base moved past its files.
+- **An `## Evidence` entry is a measurement.** Step 5 says how to use it again.
 - **`## Open decisions`** become Rulings lines (Step 6).
 
 An epic seed is the user's word; read it once. Check whether an adjacent batch the seed names has
@@ -207,9 +209,9 @@ that leaves a dev database as it is. Upstream mode: the commands
 read names, else plain `<title>`. The PR title lists every id that
 **ships code**, ascending — only a ticket that ships code enters it. Migrations commit last.
 
-**Rulings** — every point you decided, one list item each in the template's shape. An open decision
-the seed left: `ingest-miss: <quoted line> → <the call> (rejected: <alternative>)`, reversible option
-taken. Exec goes on with either.
+**Rulings** — every point you decided, one list item each in the template's shape. A decision that
+the seed leaves open and gives to nobody: `ingest-miss: <quoted line> → <the call> (rejected: <alternative>)`, reversible
+option taken. Exec goes on with either. A decision that the seed gives to the plan is a `Ruling:`.
 
 **UI rows.** The profile has `ui.visual_check`: read `${CLAUDE_PLUGIN_ROOT}/skills/plan/reference/rows.md` § Step 6 — UI rows and follow it.
 
@@ -226,14 +228,16 @@ returns, with `file:line`: every seed unit without a section or a verdicts row; 
 a dependency; every method, constant, keyword or i18n key a `Change` calls but neither creates nor
 finds defined; every file a change touches that is not in its owned row; every value two sections
 state differently; every unit missing `Every copy` or `Every writer`; every claim about existing
-behaviour or data with no `file:line`, query or evidence path behind it; every analogue that a `Change` copies and that breaks a `## Never` line. Fix each hit in the plan,
+behaviour or data with no `file:line`, query or evidence path behind it; every analogue that a `Change` copies and that breaks a `## Never` line; for
+each `Change`, one state that the code can hold and that gives a wrong result (an empty or null value, a changed owner,
+a second run, a row that another job writes at the same time). Fix each hit in the plan,
 not in the check. Re-mirror if the plan changed.
 
 ## Step 8 — Disposition the no-code tickets, now
 
 GitHub tracker, not upstream mode: read `${CLAUDE_PLUGIN_ROOT}/skills/plan/reference/finish.md` § Step 8 and follow it.
 
-A local tracker: the disposition is the unit's row in the plan (`no code — <why>`).
+A local tracker or upstream mode: the disposition is the unit's row in the plan (`no code — <why>`).
 
 ## Step 9 — Report, in the chat language
 
@@ -251,5 +255,3 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/plan/reference/finish.md` § Step 10 and foll
 ## What this skill never does
 
 - File follow-up issues or write a deferred-work file.
-- Write a change for a ticket it did not measure.
-- Let an agent's report stand where a probe contradicts it.

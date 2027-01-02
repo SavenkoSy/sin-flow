@@ -66,7 +66,6 @@ fix * sonnet high
 fix mid sonnet high
 fix hard opus high
 fix strong opus high
-preship * opus high
 audit * sonnet low
 adversarial * sonnet medium
 visual * sonnet medium
