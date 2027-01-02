@@ -20,7 +20,8 @@ unit — issue number, prefixed ticket, or the profile's local id such as `N-M`)
 - `local` / `commit`: `title`, one paragraph on what changed and why (only the caller knows the why —
   build the message from it, not from the diff alone), optional `FILES`, optional `type`
   (`bug | task | story`), optional `trailer` (upstream mode only). `commit` only: optional `shots`.
-- `ship`: optional `title`, optional `body_file`, optional `base`, optional `draft` (`true` adds `--draft`), optional
+- `ship`: optional `title`, optional `body_file`, optional `base`, optional `word` (the words of the user for a PR that
+  skips stage: add `--word "<word>"` to `sin-flow-gh pr create`), optional `draft` (`true` adds `--draft`), optional
   `shots` (one line for each screenshot: `<absolute path> · <what the image shows>`).
 
 ## Step 0 — resolve the profile and the user layer (every mode)
@@ -198,7 +199,7 @@ the branch is ahead of `<push-remote>` → skip steps 4–6, run the green check
    `--milestone '<milestone>'` when `tracker.board` is set and the GitHub issue `<N>` has one
    (`sin-flow-gh issue view <N> -R <repo.slug> --json milestone`);
    title = the convention subject. Then run `git log --format=%s origin/<base>..HEAD | grep -oE '\[[A-Z]+-[0-9]+\]' |
-   sort -u -t- -k2n | tr -d '\n'`. When it prints more than one id, the title starts with that text. The caller's
+   sort -u -t- -k2n | tr -d '\n'`. When it prints more than one id, the title starts with that text. A release PR keeps the title of the caller. The caller's
    text follows without its own `[<ID>]`. `--assignee` fails → `sin-flow-gh pr edit <url> --add-assignee @me`. Then
    `sin-flow-rerequest <url>` in the checkout: it requests the profile's `review.request`. A failure there is a `NOTE`, and the run goes on.
    `shots` given → § Screens step 2 adds its flags to `sin-flow-gh pr create`.

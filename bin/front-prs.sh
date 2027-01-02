@@ -1,4 +1,4 @@
-prs_header=$'unit\tverdict\twhy\tkey\tpr\thead\tbase\tsize\ttalk'
+prs_header=$'unit\tverdict\twhy\tkey\tpr\thead\tbase\tsize\ttalk\ttitle'
 migration_re='(^|/)(migrations?|migrate|drizzle)/|(^|/)db/(structure\.sql|schema\.rb)$'
 ci_re='^\.github/(workflows|actions)/|^\.circleci/|^\.gitlab-ci|^\.?azure-pipelines|(^|/)Jenkinsfile$'
 gh_me=""
@@ -113,7 +113,9 @@ rights_of() {
   IFS=$'\t' read -r word source < <(repo_word "$front" "$key") || true
   branch=${word%%[[:space:]]*}
   case "$branch" in
-    "") echo "$key: the owner merges, base ${base:-unknown}. No standing word. ASK him before he goes"; return 0 ;;
+    "")
+      if [ -n "$(field_of "$key" merge.by)" ] && read_me && quote=$(merger_of "$key") && [ -n "$quote" ]; then echo "$key: $quote merges, base ${base:-unknown}, as the profile says. A reminder to that person needs the yes of the owner"; return 0; fi
+      echo "$key: the owner merges, base ${base:-unknown}. No standing word. ASK him before he goes"; return 0 ;;
     none)
       printf '%s: the owner merges, base %s. STOPPED: he took his word back%s. A newer word of his starts it: sin-flow-front word %s repo %s %s "<his words>"\n' "$key" "${base:-unknown}" "${source:+ at ${source# }}" "$front" "$key" "${base:-<branch>}"
       [ -z "$(field_of "$key" coordinator.merge)" ] || echo "$key: \`profile\` in place of the branch starts the word of the profile again, in each front"
@@ -144,7 +146,6 @@ rights() {
   [ -n "$keys" ] || return 0
   ! command -v claude >/dev/null 2>&1 || auto_rules=$(claude auto-mode config </dev/null 2>/dev/null) || auto_rules=""
   for key in $keys; do rights_of "$front" "$key"; done
-  [ -z "$auto_rules" ] || echo "The permission check has no dry run. Test it now: run \`sin-flow-front merge $front\` in this session."
 }
 cmd_rights() { [ $# -ge 1 ] || usage; need_front "$1"; rights "$@"; }
 
@@ -206,8 +207,25 @@ no_review() {
   [ "$decision" = APPROVED ] || [ "$yes" != - ] || [ -z "$(field_of "$key" review.request)" ] || echo "no review yet"
 }
 
+read_me() { [ -n "$gh_me" ] || gh_me=$(fgh api user --jq .login 2>/dev/null) || gh_me=""; }
+merger_of() {
+  local who
+  who=$(field_of "$1" merge.by)
+  [ "$(tr 'A-Z' 'a-z' <<<"$who")" = "$(tr 'A-Z' 'a-z' <<<"$gh_me")" ] || printf '%s' "$who"
+}
+merger_waits() {
+  local who=$1 at got
+  [ "$5" != true ] || { printf 'work\tit is a draft, so %s cannot merge it\n' "$who"; return 0; }
+  at=$(jq -r --arg who "$who" "($opinions_jq) as \$o | [\$o[] | select(.state == \"APPROVED\" and .submittedAt != null)] as \$yes
+    | ([\$yes[] | select((.author.login | ascii_downcase) == (\$who | ascii_downcase)) | .submittedAt] | max)
+      // (if .reviewDecision == \"APPROVED\" then [\$yes[].submittedAt] | max else null end) // \"\"" <<<"$4")
+  [ -n "$at" ] || { printf 'waits\t%s merges here and has not approved it yet\n' "$who"; return 0; }
+  got=$(fit "$2" "$3" "$4" "$who merges, approved $at")
+  case "$got" in ready*) printf 'waits%s\n' "${got#ready}" ;; *) printf '%s\n' "$got" ;; esac
+}
+
 verdict() {
-  local front=$1 unit=$2 key=$3 url=$4 state=$5 pr=$6 r base head author red run draft review no yes decision reasons mine=0 drafted=0 his="" own=""
+  local front=$1 unit=$2 key=$3 url=$4 state=$5 pr=$6 r base head author red run draft review no yes decision reasons mine=0 drafted=0 his="" own="" IFS=$' \t\n'
   IFS=$'\t' read -r r base head author red run draft review no yes < <(facts_of "$pr") || { printf 'unread\tgh gave no PR\n'; return 0; }
   case "$r" in MERGED) printf 'merged\t%s\n' "$(jq -r '.mergeCommit.oid // "-"' <<<"$pr")"; return 0 ;; CLOSED) printf 'closed\tclosed with no merge\n'; return 0 ;; esac
   [ "$(jq -r .mergeStateStatus <<<"$pr")" != DIRTY ] || { printf 'work\ta conflict with %s\n' "$base"; return 0; }
@@ -218,9 +236,13 @@ verdict() {
   ! pr_word "$front" "$unit" "$head" "$base" || mine=1
   r=$(no_review "$key" "$review" "$yes")
   [ -z "$r" ] || [ "$mine:$review" = 1:- ] || { printf 'runs\t%s\n' "$r"; return 0; }
-  [ "$state" = pr ] || { printf 'runs\tthe worker did not report it as ready\n'; return 0; }
+  [ "$state" = pr ] || [ "$mine" = 1 ] || { printf 'runs\tthe worker did not report it as ready\n'; return 0; }
   if [ "$mine" = 0 ]; then
-    [ "$(word_base "$front" "$key")" = "$base" ] || { printf 'his\tno standing word for a merge into %s\n' "$base"; return 0; }
+    if [ "$(word_base "$front" "$key")" != "$base" ]; then
+      r=$(merger_of "$key")
+      if [ -n "$r" ] && [ "$author" = "$gh_me" ]; then merger_waits "$r" "$key" "$url" "$pr" "$draft"; else printf 'his\tno standing word for a merge into %s\n' "$base"; fi
+      return 0
+    fi
     [ "$author" = "$gh_me" ] || { printf 'his\ta PR of %s\n' "$author"; return 0; }
   fi
   IFS=$'\t' read -r decision reasons < <(awk -F'\t' -v u="$url" -v h="$head" '$3 == u && $4 == h { r = $6 "\t" $7 } END { if (r != "") print r }' "$FLOW_HOME/automerge.tsv" 2>/dev/null) || true
@@ -249,7 +271,7 @@ verdict() {
 read_prs() {
   local front=$1 dir=${2:-} unit key url state pr v why out="$fronts/$1/prs.tsv"
   printf '%s\n' "$prs_header" > "$out.tmp.$$"
-  [ -n "$gh_me" ] || gh_me=$(fgh api user --jq .login 2>/dev/null) || gh_me=""
+  read_me
   while IFS=$'\t' read -r unit key url state; do
     [ -n "$unit" ] || continue
     v="" why=""
@@ -258,7 +280,7 @@ read_prs() {
     if [ -n "$dir" ] && [ "$v" = ready ] && ! pr_files "$url" "$pr" > "$dir/$unit.files"; then v=unread why="gh gave no list of its files"; fi
     row "$unit" "$v" "$why" "$key" "$url" "$(jq -r '.headRefOid // "-"' <<<"$pr" 2>/dev/null)" "$(jq -r '.baseRefName // "-"' <<<"$pr" 2>/dev/null)" \
       "$(jq -r '(.additions // 0) + (.deletions // 0)' <<<"$pr" 2>/dev/null)" \
-      "$(jq -r '.author.login as $me | [.reviews[]?, .comments[]? | select(.author.login != $me)] | length' <<<"$pr" 2>/dev/null)" >> "$out.tmp.$$"
+      "$(jq -r '.author.login as $me | [.reviews[]?, .comments[]? | select(.author.login != $me)] | length' <<<"$pr" 2>/dev/null)" "$(jq -r '.title // "-"' <<<"$pr" 2>/dev/null)" >> "$out.tmp.$$"
     if [ "$v" = merged ]; then
       after_merge "$front" "$key" "$unit" "$url" "$why" > /dev/null
       [ "$need_qa" = 0 ] || : > "$fronts/$front/.qa-$key"

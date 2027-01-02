@@ -25,6 +25,9 @@ wait_pid=""
 . "$bin/front-close.sh"
 . "$bin/front-home.sh"
 . "$bin/front-view.sh"
+. "$bin/front-pick.sh"
+. "$bin/front-talk.sh"
+. "$bin/front-card.sh"
 . "$bin/front-wait.sh"
 . "$bin/front-prs.sh"
 . "$bin/front-base.sh"
@@ -34,24 +37,28 @@ usage_text() {
   cat <<'EOF'
 usage: sin-flow-front home <front>
        sin-flow-front start <front> [<key>... | --takeover]
-       sin-flow-front add <front> <unit> <key> <id|-> <stage> <cwd> <auto|local|cloud> <after|-> <files|-> [target...]
+       sin-flow-front add <front> <unit> <key> <id|-> <stage> <cwd> <auto|local|cloud> <after|pick:name|-> <files|-> [target...]
        sin-flow-front card <front> [<goal> <first and why> <then> <not now> <what can break it> <changed from his words>]
        sin-flow-front open <front> [<unit>]          (no unit: each unit that can start)
        sin-flow-front wait <front>                   (ends when there is news)
        sin-flow-front inbox <front>
        sin-flow-front next <front> <n>
-       sin-flow-front question <front> <unit|-> [<n>] <short name> <text>
-       sin-flow-front answer <front> <n|q1> ledger|owner <text>
+       sin-flow-front question <front> <unit|-> [<n>] <short name> --about <text> --decide <text>
+           --option <text> (two or three times) --pick <text> --checked <text> [--open <text>]...
+       sin-flow-front pick <front> <name> <question> <file|url>...   (what he picks with his eyes)
+       sin-flow-front answer <front> <n|q1> ledger|owner [--took <number|none>] <text>   (--took: a pick)
        sin-flow-front steer <front> <unit> <text>
+       sin-flow-front tell <front> <other front> <text>
        sin-flow-front merge <front> [--dry | --repair <unit>]   (--repair: the one PR that repairs a red base)
        sin-flow-front word <front> repo <key> <branch|none|profile> <his words> [human-path]
        sin-flow-front word <front> pr <unit> <his words>
        sin-flow-front settle <front> <unit> gate|review <what you checked>
        sin-flow-front rights <front> [<key>...]
-       sin-flow-front adopt|set|seen|log|close|successor|codex|take <front> ...
+       sin-flow-front successor <front> [<account>] [<effort>]   (moves the coordinator only)
+       sin-flow-front adopt|set|seen|log|close|codex|take <front> ...
        sin-flow-front status [<front>] [--short | --counts | --changed]
        sin-flow-front sweep [--dry]
-       sin-flow-front account <front> [<name>|-]
+       sin-flow-front account <front> [<name>|-]      (the account of the units)
        sin-flow-front whois <key> <id>
        sin-flow-front whoami
        sin-flow-front ask <text>                     (a worker)
@@ -287,14 +294,6 @@ need_cloud() {
 
 words() { [ "$1" = - ] || { local w; read -ra w <<<"$1"; printf '%s\n' "${w[@]}"; }; }
 
-write_brief() {
-  local front=$1 unit=$2 stage=$3 target=$4 extra=$5 args
-  args=$(printf '%s %s' "$(words "$target" | tr '\n' ' ')" "$(words "$extra" | tr '\n' ' ')" | sed 's/^ *//; s/ *$//')
-  brief="$fronts/$front/briefs/$unit-$stage.txt"
-  printf 'Start the skill `sin-flow:%s` with the Skill tool. Arguments: `%s`. You work under the coordinator of the front `%s` as the unit `%s`. Read `%s/skills/coordinator/reference/worker.md` first and follow it.\n' \
-    "$stage" "${args:-none}" "$front" "$unit" "$plugin" > "$brief"
-}
-
 cmd_add() {
   [ $# -ge 9 ] || usage
   local front=$1 unit=$2 key=$3 id=$4 stage=$5 cwd=$6 place=$7 after=$8 files=$9 target
@@ -303,7 +302,7 @@ cmd_add() {
   need_front "$front"
   valid "$unit"
   case "$place" in auto | local | cloud) ;; *) die 2 "place is auto, local or cloud, not $place" ;; esac
-  [ "$after" = - ] || valid "$after"
+  [ "$after" = - ] || valid "${after#pick:}"
   [ -z "$(uget "$front" "$unit" unit)" ] || die 1 "the unit $unit exists in $front"
   append "$front" units.tsv "$(row "$unit" "$key" "$id" "$stage" "$target" - - "$cwd" "${place/auto/local}" "$after" "$files" planned - - - - - - - "$(now)")"
   if [ "$place" = auto ]; then place_unit "$front" "$unit" "$key" "${stage#sin-flow:}" "$target"
@@ -313,6 +312,7 @@ cmd_add() {
 }
 
 waits() { echo "waits: $1"; exit 3; }
+tab_only_next() { printf '. next: sin-flow-front close %s %s, then sin-flow-front set %s %s state planned, then sin-flow-front open %s %s' "$1" "$2" "$1" "$2" "$1" "$2"; }
 
 open_all() {
   local front=$1 unit out rc
@@ -351,11 +351,12 @@ cmd_open() {
   d="$fronts/$front"
   lock "$front"
   state=$(uget "$front" "$unit" state)
-  [ "$state" = planned ] || waits "$unit is $state, not planned"
+  [ "$state" = planned ] || waits "$unit is $state, not planned$([ "$state" != tab-only ] || tab_only_next "$front" "$unit")"
   after=$(uget "$front" "$unit" after)
-  if [ "$after" != - ]; then
+  if [ -n "$(waits_for "$front" "$after")" ]; then
+    case "$after" in pick:*) waits "$(waits_for "$front" "$after")$([ -n "$(pick_row "$front" "${after#pick:}")" ] || echo ". Nobody asked him yet: sin-flow-front pick $front ${after#pick:}")" ;; esac
     astate=$(uget "$front" "$after" state)
-    case "$astate" in merged | done | closed) ;; *) waits "after $after: ${astate:-no such unit}" ;; esac
+    waits "after $after: ${astate:-no such unit}"
   fi
   place=$(uget "$front" "$unit" place)
   stage=$(uget "$front" "$unit" stage); stage=${stage#sin-flow:}
@@ -394,6 +395,7 @@ cmd_open() {
     if [ "$rc" -eq 0 ]; then
       printf '%s\n' "$out"
       uset "$front" "$unit" state live title "$name"
+      claim_cards "$front" "$unit" || true
       return 0
     fi
     grep -E '^(RETURNED |--place cloud: )' <<<"$out" || { printf '%s\n' "$out"; exit 4; }
@@ -423,6 +425,8 @@ cmd_open() {
         uset "$front" "$unit" handle "$h" dispatch "$(orca_field .result.dispatchId)" task "$(orca_field .result.taskId)" account "$acct" cwd "$hcwd" title "$name" state live
         out=$(sed -n 's/^account-why: //p' <<<"$out" | tail -1)
         echo "opened: $unit in $h${acct:+ · $(account_name "$acct")}${out:+, $out}"
+        late_given "$front"
+        claim_cards "$front" "$unit" || true
         return 0
       fi
     fi
@@ -434,7 +438,7 @@ cmd_open() {
     open_args
   done
   uset "$front" "$unit" state tab-only handle "$h" account "$acct" cwd "$hcwd" title "$name"
-  echo "tab-only: $out"
+  echo "tab-only: $out$(tab_only_next "$front" "$unit")"
   exit 4
 }
 
@@ -508,7 +512,7 @@ load_terms() {
 
 status_front() {
   local front=$1 counts=$2 d="$fronts/$1" unit key id stage target extra level cwd place after files state handle dispatch task session account pr title ts
-  local tab waits crow cstate sess line astate n h2 acct
+  local tab waits crow cstate sess line n h2 acct
   printf 'unit\tkey\tstage\tplace\taccount\tstate\tpr\ttab\twaits\n'
   while IFS=$'\t' read -r unit key id stage target extra level cwd place after files state handle dispatch task session account pr title ts; do
     tab=-
@@ -531,11 +535,7 @@ status_front() {
         if [ -n "$h2" ]; then uset "$front" "$unit" handle "$h2"; tab=live; else tab=gone; fi
       fi
     fi
-    waits=""
-    if [ "$after" != - ]; then
-      astate=$(uget "$front" "$after" state)
-      case "$astate" in merged | done | closed) ;; *) waits=$after ;; esac
-    fi
+    waits=$(waits_for "$front" "$after")
     if [ "$place" = cloud ] && [ "$state" = blocked ]; then
       line=$(grep -E "^Plan $id: blocked" "$FLOW_HOME/work/$key/$id/progress.md" 2>/dev/null | tail -1 || true)
       if [ -n "$line" ]; then
@@ -592,111 +592,6 @@ cmd_status() {
     done
   fi
   [ "$terms_state" != down ] || echo "orca: no answer"
-}
-
-cmd_inbox() {
-  [ $# -eq 1 ] || usage
-  need_front "$1"
-  local d="$fronts/$1" rows
-  rows=$(awk -F'\t' -v OFS='\t' '
-    NR == FNR { state[$1] = $12; next }
-    FNR == 1 { h = $0; next }
-    $9 == "open" || ($9 == "answered-unsent" && state[$3] != "closed") { if (h != "") { print h; h = "" } gsub(/\\t/, " | ", $5); print }' "$d/units.tsv" "$d/mail.tsv")
-  [ -n "$rows" ] || return 0
-  printf '%s\n' "$rows"
-  [ -z "${CLAUDE_CODE_SESSION_ID:-}" ] || awk -F'\t' 'NR > 1 && $9 == "open" { print $1 }' <<<"$rows" > "$d/.seen-$CLAUDE_CODE_SESSION_ID"
-}
-
-send_unit() {
-  local front=$1 unit=$2 dispatch
-  dispatch=$(uget "$front" "$unit" dispatch)
-  if [ "${dispatch:--}" = - ]; then send_error="no dispatch for $unit"; return 1; fi
-  run_orca orchestration send --to "dispatch:$dispatch" --subject "$3" --body "$4" || { send_error=$(orca_msg); return 1; }
-  dispatch=$(orca_field .result.dispatchId)
-  [ -z "$dispatch" ] || uset "$front" "$unit" dispatch "$dispatch" task "$(orca_field .result.taskId)"
-}
-
-cmd_answer() {
-  [ $# -ge 4 ] || usage
-  local front=$1 n=$2 who=$3 text unit oid q="" short ok=0 send_error=""
-  shift 3
-  text="$*"
-  need_front "$front"
-  only_coord "$front"
-  case "$who" in ledger | owner) ;; *) die 2 "answered_by is ledger or owner, not $who" ;; esac
-  if [[ $n =~ ^q[0-9]+$ ]]; then
-    q=$n
-    n=$([ ! -f "$fronts/$front/questions.tsv" ] || tget "$front" questions.tsv "$q" mail)
-    [ -n "$n" ] || die 1 "no question $q"
-  fi
-  [ -n "$q" ] || q=$([ ! -f "$fronts/$front/questions.tsv" ] || awk -F'\t' -v n="$n" 'NR > 1 && $4 == n && $7 == "open" { print $1; exit }' "$fronts/$front/questions.tsv")
-  short=""
-  [ -z "$q" ] || short=$(tget "$front" questions.tsv "$q" short)
-  if [ "$n" = - ]; then
-    [ "$who" != owner ] || decide "$front" "$short" "$text"
-    close_question "$front" "$q" "$text"
-    echo "answered $q"
-    return 0
-  fi
-  unit=$(tget "$front" mail.tsv "$n" unit)
-  [ -n "$unit" ] || die 1 "no mail row $n"
-  oid=$(tget "$front" mail.tsv "$n" orca)
-  tsv_set "$front" mail.tsv "$n" answer "$text" answered_by "$who" state answered-unsent
-  [ "$who" != owner ] || decide "$front" "${short:-$unit $n}" "$text"
-  [ -z "$q" ] || close_question "$front" "$q" "$text"
-  if [ "$oid" != unsent ] && [ "$oid" != - ]; then
-    if run_orca orchestration reply --id "$oid" --body "$text"; then ok=1; else send_error=$(orca_msg); fi
-  fi
-  [ "$ok" = 1 ] || ! send_unit "$front" "$unit" "answer $n" "$text" || ok=1
-  if [ "$ok" = 1 ]; then
-    tsv_set "$front" mail.tsv "$n" state answered
-    echo "answered $n"
-  else
-    echo "answered-unsent $n: $send_error"
-  fi
-}
-
-cmd_steer() {
-  [ $# -ge 3 ] || usage
-  local front=$1 unit=$2 session handle send_error="" seen=0
-  shift 2
-  need_front "$front"
-  only_coord "$front"
-  need_unit "$front" "$unit"
-  if [ "$(uget "$front" "$unit" place)" = cloud ]; then
-    need_cloud "$front" "$unit"
-    sin-flow-cloud steer "$session" "$*"
-  else
-    handle=$(uget "$front" "$unit" handle)
-    [ "$handle" = - ] && seen=1 || agent_seen "$handle" || seen=$?
-    if [ "$seen" = 1 ]; then
-      uset "$front" "$unit" state planned extra "continue: $*" handle - dispatch - task -
-      echo "$unit has no tab now, its next tab gets this text. next: sin-flow-front open $front $unit"
-    else
-      send_unit "$front" "$unit" "from the coordinator" "$*" || { echo "not sent: $send_error"; exit 4; }
-      echo "sent: $unit"
-    fi
-  fi
-  add_log "$front" coordinator "steer $unit: $*"
-}
-
-cmd_account() {
-  [ $# -ge 1 ] && [ $# -le 2 ] || usage
-  local front=$1 name=${2:-} pin
-  need_front "$front"
-  pin="$fronts/$front/account"
-  if [ -n "$name" ]; then
-    only_coord "$front"
-    if [ "$name" = - ]; then
-      rm -f "$pin"
-    else
-      [ "$name" = main ] && name="$HOME/.claude" || name="$HOME/.claude-$name"
-      [ -d "$name" ] || die 1 "no account folder $name"
-      printf '%s\n' "$name" > "$pin"
-    fi
-    add_log "$front" coordinator "account: ${2}"
-  fi
-  if [ -f "$pin" ]; then echo "account: $(account_name "$(cat "$pin")")"; else echo "account: not set, each tab uses the account of the caller"; fi
 }
 
 cmd_codex() {
@@ -835,7 +730,7 @@ esac
 
 case "$cmd" in
   status | whoami) ;;
-  home | start | add | card | wait | next | question | merge | word | settle | rights | open | adopt | set | seen | log | inbox | answer | steer | close | account | successor | codex | take | whois | ask | report | want | sweep) gate ;;
+  home | start | add | card | pick | tell | wait | next | question | merge | word | settle | rights | open | adopt | set | seen | log | inbox | answer | steer | close | account | successor | codex | take | whois | ask | report | want | sweep) gate ;;
   *) usage ;;
 esac
 
@@ -847,6 +742,8 @@ case "$cmd" in
   wait) cmd_wait "$@" ;;
   next) cmd_next "$@" ;;
   question) cmd_question "$@" ;;
+  pick) cmd_pick "$@" ;;
+  tell) cmd_tell "$@" ;;
   merge) cmd_merge "$@" ;;
   word) cmd_word "$@" ;;
   settle) cmd_settle "$@" ;;

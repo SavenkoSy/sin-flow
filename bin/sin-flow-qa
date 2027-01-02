@@ -9,6 +9,8 @@ CONDITIONS_HEADER="$CONDITIONS_OLD"$'\tquote'
 DOC_PATH='(^|/)docs/.*\.(md|txt)$|(^|/)\.(github|claude|cursor)/|(^|/)[A-Z][A-Z_-]*\.md$'
 SCOPE_LINES=('# QA scope:' 'ticket:' 'pr:' 'merge:' 'surfaces:' '## Acceptance criteria' '## Changed' '## Features' '## Known bugs' '## Rulings' '## Open')
 
+. "$BIN/qa-row.sh"
+
 usage() {
   cat >&2 <<'EOF'
 usage: sin-flow-qa live <key> <merge sha> [<checkout>]
@@ -27,6 +29,7 @@ usage: sin-flow-qa live <key> <merge sha> [<checkout>]
        sin-flow-qa set <key> <checkout> [all | <id>...]
        sin-flow-qa done <key> <id>
        sin-flow-qa hold <key> <id>
+       sin-flow-qa nothing <key> <id> <merge sha> <pr url>
 EOF
   exit 2
 }
@@ -199,7 +202,7 @@ cmd_decisions() {
       awk '
         /^## / { part = ($0 ~ /^## (Decisions|Rulings|Boundaries)/); next }
         part && $0 != "" { print; next }
-        /^[-* ]*Ruling:/ { print }' "$file"
+        /^[-* ]*(Ruling[^:]*:|New order of the owner|Owner [(0-9])/ && !/Ruling needed/ { print }' "$file"
     done
   done | while IFS= read -r line; do
     grep -qxF -- "$line" "$qa/decisions.md" 2>/dev/null || printf '%s\n' "$line" >>"$qa/decisions.md"
@@ -724,11 +727,8 @@ drop_row() {
 }
 
 cmd_wait() {
-  local key=$1 id=$2 sha=$3 pr=$4 file arg
-  for arg in "$key" "$id" "$sha" "$pr"; do
-    case "$arg" in ''|*[[:space:]]*) bad "an empty value or a value with a space: '$arg'" ;; esac
-  done
-  case "$key" in */*|.*) bad "not a profile key: $key" ;; esac
+  local key=$1 id=$2 sha=$3 pr=$4 file
+  plain_row "$@"
   file=$(waiting_file "$key")
   mkdir -p "$(dirname "$file")"
   drop_row "$file" "$id"
@@ -740,13 +740,6 @@ cmd_waiting() {
   local file
   file=$(waiting_file "$1")
   [ ! -f "$file" ] || cat "$file"
-}
-
-cmd_done() {
-  local members
-  members=$(set_file "$1" "$2")
-  [ ! -f "$members" ] || drop_set "$(waiting_file "$1")" "$members"
-  drop_row "$(waiting_file "$1")" "$2"
 }
 
 live_rows() {
@@ -800,7 +793,7 @@ cmd_set() {
       [ -s "$qa/live.txt" ] || echo "$live" >"$qa/live.txt"
     else
       rm -rf "$qa/pr/$n"
-      drop_row "$file" "$id"
+      cmd_nothing "$key" "$id" "$sha" "$pr"
       echo "NOTHING $id $pr: ${rest#SURFACE none: }"
     fi
   done <<<"$checked"
@@ -816,29 +809,11 @@ cmd_set() {
   rm -rf "${dir:?}/$name"
 }
 
-cmd_hold() {
-  local file id=$2 n
-  file=$(waiting_file "$1")
-  if [ -f "$(set_file "$1" "$id")" ] && ! grep -q "^$id$(printf '\t')" "$file" 2>/dev/null; then
-    drop_set "$file" "$(set_file "$1" "$id")"
-    printf '%s\t%s\t%s\t%s\n' "$id" "$(awk '/^LIVE / { print $2; exit }' "$FLOW_HOME/work/$1/$id/qa/live.txt")" "$(head -1 "$(set_file "$1" "$id")" | cut -f3)" "$(date +%F)" >>"$file"
-  fi
-  [ -f "$file" ] && n=$(awk -F'\t' -v id="$id" '$1 == id { print $5 + 1; exit }' "$file")
-  [ -n "${n:-}" ] || bad "not in the waiting list: $id"
-  if [ "$n" -ge 3 ]; then
-    drop_row "$file" "$id"
-    echo "removed: $id, blocked in $n rounds"
-    return 1
-  fi
-  awk -F'\t' -v OFS='\t' -v id="$id" -v n="$n" '$1 == id { $5 = n } 1' "$file" >"$file.tmp" && mv "$file.tmp" "$file"
-  echo "held: $id, blocked in $n of 3 rounds"
-}
-
 [ $# -ge 1 ] || usage
 mode=$1
 shift
 case "$mode" in
-  live|ready|size|done|hold) if run_is_mine "${2:-}"; then touch "$(run_file "$2")"; fi; if run_is_mine "${1:-}"; then touch "$(run_file "$1")"; fi ;;
+  live|ready|size|done|hold|nothing) if run_is_mine "${2:-}"; then touch "$(run_file "$2")"; fi; if run_is_mine "${1:-}"; then touch "$(run_file "$1")"; fi ;;
   verdict) if run_is_mine "${3:-}"; then touch "$(run_file "$3")"; fi ;;
 esac
 case "$mode" in
@@ -858,5 +833,6 @@ case "$mode" in
   waiting) [ $# -eq 1 ] || usage; cmd_waiting "$1" ;;
   done) [ $# -eq 2 ] || usage; cmd_done "$@" ;;
   hold) [ $# -eq 2 ] || usage; cmd_hold "$@" ;;
+  nothing) [ $# -eq 4 ] || usage; cmd_nothing "$@" ;;
   *) usage ;;
 esac

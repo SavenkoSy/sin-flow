@@ -303,7 +303,7 @@ check="$root/skills/exec/reference/qa-check.md"
 grep -qF 'sin-flow-handoff --cwd CHECKOUT --name qa-<key> --prompt "/sin-flow:qa <key>"' "$check" || fail "case 42: qa-check.md lost the QA hand-off command"
 grep -qF 'continue in this session' "$check" || fail "case 43: qa-check.md lost the fallback of the QA hand-off"
 grep -qF '§ Hand-off from exec' "$root/skills/exec/SKILL.md" || fail "case 44: exec does not read the QA hand-off section"
-grep -qF '§ Hand-off from exec' "$root/skills/qa/SKILL.md" || fail "case 45: the QA stage does not name the QA hand-off section"
+grep -qF 'same five steps' "$check" || fail "case 45: qa-check.md does not say how a fix plan comes back to QA"
 
 fresh_home print
 git -C "$FLOW_HOME" init -q
@@ -329,4 +329,29 @@ out=$(sin-flow-handoff --help 2>/dev/null) || rc=$?
 expect_eq "case 49 rc" 0 "$rc"
 case "$out" in "usage: sin-flow-handoff "*"--close-shell HANDLE"*) ;; *) fail "case 49: got $out" ;; esac
 
-echo "ok: 49 cases"
+saved_home=$HOME
+usage_homes 99 20
+mkdir -p "$FLOW_HOME/work/k/gh-1" "$FLOW_HOME/profiles/k"
+git -C "$FLOW_HOME" init -q
+printf -- '---\nkey: k\nrepo.path: %s\n---\n' "$plain" > "$FLOW_HOME/profiles/k/profile.md"
+touch "$FLOW_HOME/work/k/gh-1/plan.md"
+out=$(sin-flow-handoff --probe --cwd "$plain" sin-flow:plan "$plain/x.md" 2>&1)
+expect_eq "case 50 a stage reaches the account choice" "$other $other" "$(account_of <<<"$out")"
+case "$out" in *"pick failed"*) fail "case 50: got $out" ;; esac
+git -C "$plain" init -q
+git -C "$plain" remote add origin https://github.com/acme/k.git
+printf -- '---\nkey: k\nrepo.slug: acme/k\nrepo.path: %s\naccounts: %s\n---\n' "$plain" "$(basename "$CLAUDE_CONFIG_DIR")" > "$FLOW_HOME/profiles/k/profile.md"
+expect_eq "case 51 the fixture has a key" k "$(sin-flow-profile key "$plain")"
+want=$(sin-flow-account pick --stage plan --key k | cut -f1)
+out=$(sin-flow-handoff --probe --cwd "$plain" sin-flow:plan "$plain/x.md" | account_of)
+expect_eq "case 51 the tab takes the account that pick names" "$want $want" "$out"
+
+mkdir -p "$scratch/broken"
+cp -R "$root/bin" "$root/.claude-plugin" "$root/examples" "$scratch/broken/"
+printf '#!/bin/sh\necho "usage: sin-flow-account" >&2\nexit 2\n' > "$scratch/broken/bin/sin-flow-account"
+out=$("$scratch/broken/bin/sin-flow-handoff" --probe --cwd "$plain" sin-flow:plan "$plain/x.md" 2>"$scratch/err" | account_of)
+expect_eq "case 52 a failed pick keeps the caller" "$CLAUDE_CONFIG_DIR $CLAUDE_CONFIG_DIR" "$out"
+expect_eq "case 52 a failed pick is one line" "account-why: pick failed (exit 2), the account of the caller" "$(cat "$scratch/err")"
+HOME=$saved_home
+
+echo "ok: 52 cases"

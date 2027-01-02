@@ -53,8 +53,9 @@ profile key and the paths that its step names.
    When it holds no criterion for this PR (a parent feature), append the `What` lines of the PR body. With
    `ticket: none` it is the request that the header `source:` lines name, word for word.
    `sin-flow-qa diff QA <sha> <the PR: url of the ledger> CHECKOUT` writes `QA/diff.patch` and `QA/files.txt`. Then
-   run `sin-flow-qa surface QA`. Exit 5 → **nothing to check**: the PR changes only tests, docs or CI. Ledger
-   `QA r<k>: nothing to check, <the line>`, one line to the user, and the item ends with no agent. Exit 0 → dispatch
+   run `sin-flow-qa surface QA`. Exit 5 → **nothing to check**: the PR changes only tests, docs or CI. Run
+   `sin-flow-qa nothing <key> <id> <sha> <PR url>`, ledger `QA r<k>: nothing to check, <the line>`, one line to the user,
+   and the item ends with no agent. Exit 0 → dispatch
    `qa-scope` with `CHECKOUT`, `PROFILE` and `MAP`. Run `sin-flow-qa scope QA`. A `SCOPE` problem line → one more
    dispatch with the lines. Run `sin-flow-qa size QA <key>` and ledger its line.
 3. **Conditions, round 1 only.** Run `sin-flow-qa decisions QA <work folder of the plan>`, with one folder for each PR of a
@@ -68,7 +69,8 @@ profile key and the paths that its step names.
 4. **Run.** `mkdir -p QA/r<k>`. A row with `run` `yes` and the surface `api` or `db` → run `sin-flow-qa ready <key>
    CHECKOUT` again. Exit 4 → ledger `QA r<k>: not ready`, one line to the user with its reason, stop. Ledger each `off:` line and
    put it in each dispatch of this step, with this rule: a condition that needs a source that is off is `blocked` with the note
-   `environment: <source> is off, <reason>`, and each other condition runs. Dispatch
+   `environment: <source> is off, <reason>`, and each other condition runs. Each dispatch of steps 4 and 5 names one shared
+   folder in the scratchpad of this session for copies of big data. Dispatch
    `qa-executor-api` and `qa-executor-ui` in one message, each only when its surface has a row with `run` `yes`. More than 20 rows of one surface → parts of 20 rows or fewer, one
    dispatch for each with its ids and a part number `<p>`, and rows that change the same record stay in one part. The API server is `qa.api_server`, then `ui.after_merge`, then `ui.server`.
    The UI server is `ui.after_merge`, then `ui.server`. The UI dispatch carries the path of `visual-check.md` and the
@@ -95,7 +97,9 @@ profile key and the paths that its step names.
    in a new `sin-flow-qa ready` stays blocked), run `sin-flow-qa rerun QA <k> blocked` and dispatch the executor of each `RERUN` line one time with its
    ids. Then do steps 5 and 6 again, one time. Then one line with each reason still blocked and each `GUARD` line
    of `QA/r<k>/verdict.md`. A `noted` row is a browser line that is not a bug. It does not make a round PARTIAL.
-10. **FAIL** (exit 1) in round 1 or 2 → a fix PR at once. Write no comment and no `Reopened` status. Write the plan
+10. **FAIL** (exit 1) in round 1 or 2 → a fix PR at once, also in a sensitive path: exec marks that PR, and the
+    approval waits on the PR. A bug that an open plan already holds gets no second plan: name that plan to the user.
+    Write no comment and no `Reopened` status. Write the plan
     `~/.claude/sin-flow/work/<key>/<ROOT>-qa<k>/plan.md` as `skills/ingest/reference/exits.md` § Exit `hotfix` says:
     the header of this plan with `exit: hotfix`, a new `branch:`, `qa-of: <ROOT>` and `qa-round: <k>`, then its one
     block. `## Tasks` names each `QA/r<k>/bugs/B<n>.md` as the case to reproduce. `## Boundaries` says: keep

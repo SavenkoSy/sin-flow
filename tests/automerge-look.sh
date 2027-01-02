@@ -344,4 +344,12 @@ one_reason "pictures of a visible change" ui
 [ "$(cat "$CASE/work/look.tsv")" = "ui	home list	the list has a new title	$CASE/work/screens/x-before/chromium-home-list-390-before.png	$CASE/work/screens/x/chromium-home-list-390.png" ] ||
   fail "the question has not the two pictures: $(cat "$CASE/work/look.tsv")"
 
+screen_case src/components/card.tsx 'const a = 1' 'const b = 1'
+git checkout -q feat/x
+look_is "a code change of a screen" logic
+git config diff.broken.textconv /usr/bin/false
+mkdir -p .git/info
+echo '*.tsx diff=broken' > .git/info/attributes
+look_is "a code change of a screen with a text filter that fails" logic
+
 echo "ok: $cases cases"

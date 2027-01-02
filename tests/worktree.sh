@@ -163,4 +163,37 @@ grep -q '^state: resume$' <<<"$out" && [ "$(cat "$scratch/new-a/.env.key" "$scra
 [ "$(grep '^copied: ' <<<"$out" | paste -sd ' ' -)" = "copied: .env.key copied: conf/local.yml" ] && [ "$(cat "$scratch/new-a/.env.kept")" = mine ] || fail "case 25: a file that exists stays: $out"
 [ -z "$(open_unit '"hide"' a | grep '^copied: ')" ] || fail "case 26: a second resume copies nothing"
 
-echo "worktree: 26 cases ok"
+moved="$scratch/moved"
+mkdir -p "$moved"
+cat > "$moved/orca" <<'EOF'
+#!/bin/sh
+echo "$*" >> "$FAKE_ORCA"
+case "$1 $2 $4" in
+  "worktree create path:"*) echo '{"ok": false, "error": {"code": "repo_not_found", "message": "no repo at this path"}}'; exit 1 ;;
+  "repo add "*) [ "$FAKE_STEP" != add ] || { echo '{"ok": false, "error": {"message": "the folder is locked"}}'; exit 1; }
+    [ "$FAKE_STEP" != noid ] || { echo '{"ok": true, "result": {}}'; exit 0; }
+    echo '{"ok": true, "result": {"repo": {"id": "r-7", "path": "/old/name"}}}' ;;
+  "worktree create id:r-7") [ "$FAKE_STEP" != create ] || { echo '{"ok": false, "error": {"message": "the disk is full"}}'; exit 1; }
+    git -C "$FAKE_MAIN" worktree add -q "$FAKE_NEW" -b "$(basename "$FAKE_NEW")" >/dev/null
+    printf '{"result": {"worktree": {"path": "%s"}}}\n' "$FAKE_NEW" ;;
+  "terminal list "*) [ "$FAKE_STEP" != shell ] || exit 1; echo '{}' ;;
+esac
+EOF
+chmod +x "$moved/orca"
+moved_unit() { : > "$FAKE_ORCA"; rc=0; out=$(PATH="$moved:$PATH" FAKE_STEP="$1" FAKE_MAIN="$main" FAKE_NEW="$scratch/moved-$2" sin-flow-worktree --repo "$repo" --name "$2" --branch "unit-$2" --base main 2>"$scratch/err") || rc=$?; }
+moved_unit ok m1
+[ "$rc" = 0 ] && grep -q '^state: new$' <<<"$out" && grep -q '^worktree create --repo id:r-7 --name m1 ' "$FAKE_ORCA" || fail "case 27: a repo that Orca knows by an old path is used by its id: rc $rc, $out, $(cat "$FAKE_ORCA" "$scratch/err")"
+n=28
+while IFS='|' read -r step words; do
+  moved_unit "$step" "m$n"
+  [ "$rc" = 1 ] && [ -z "$out" ] && grep -qF "$words" "$scratch/err" || fail "case $n: the failure of $step prints its cause: rc $rc, out [$out], err [$(cat "$scratch/err")]"
+  n=$((n + 1))
+done <<'EOF'
+add|orca repo add: the folder is locked
+noid|orca repo add gave no id of the repo
+create|orca worktree create: the disk is full
+EOF
+moved_unit shell m31
+[ "$rc" = 0 ] && grep -q '^shell: $' <<<"$out" && grep -qF "orca terminal list" "$scratch/err" || fail "case 31: no list of the shells stops nothing and is told: rc $rc, $out, $(cat "$scratch/err")"
+
+echo "worktree: 31 cases ok"

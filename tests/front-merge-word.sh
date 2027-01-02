@@ -51,7 +51,7 @@ run co rights fm
 has "case 5: who, where and by which rule" "$out" 'demo: this coordinator merges into stage, by his word in the profile demo: "always, until I say stop"'
 has "case 5: GitHub is asked" "$out" "GitHub allows squash"
 has "case 5: the auto mode rule" "$out" 'the auto mode rule "Owner Word" names it'
-has "case 5: the honest test" "$out" 'run `sin-flow-front merge fm` in this session'
+lacks "case 5: no test run of a merge" "$out" 'Test it now'
 printf '%s' '{"allow":["Other: x"]}' > "$FAKE/auto.json"
 echo '{"viewerPermission":"READ","squashMergeAllowed":true}' > "$GH/repo"
 run co rights fm

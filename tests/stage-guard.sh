@@ -124,6 +124,8 @@ good1 exec-agent-kind exec Agent "general-purpose" $R
 good1 exec-agent-kind plan Agent "general-purpose"
 
 bad exec-main-git exec Bash "git commit -m x"
+for c in "git reset" "git reset -q" "git reset --quiet" "git -C /p reset -q" "git reset -q 2>&1" "git reset > /dev/null 2>&1" "git add a.rb && git reset -q && git status"; do good1 exec-main-git exec Bash "$c"; done
+for c in "git reset HEAD~1" "git reset -q HEAD~1" "git reset --hard" "git reset -q --hard" "git reset a.rb" "git reset --mixed origin/main" "git reset > log HEAD~1" "git reset -q && git commit -m x"; do bad1 exec-main-git exec Bash "$c"; done
 for c in "git push origin feat" "git reset --soft HEAD~1" "git rebase origin/main" "git -C /p tag v1" "sin-flow-gh pr create --title x" "gh pr create --title x"; do bad1 exec-main-git exec Bash "$c"; done
 good exec-main-git exec Bash "git commit -m x" agent_id=a1
 good1 exec-main-git exec Bash "git tag --list 'v*' && git tag -l"
@@ -315,13 +317,34 @@ reason() {
   cases=$((cases + 1))
   case "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$out")" in "$1"*) ;; *) fail "small edit reason: want [$1], got [$out]" ;; esac
 }
-small pass 10 10
-small deny 11 10
+small pass 11 10
+small deny 12 10
 reason 'The exec session changes only 10 lines or fewer itself, with one `Edit` and no `replace_all`.'
 small deny 1 0
 reason 'The exec session edits no repo file.'
 small deny 1 10 Write
-small deny 1 10 Edit 11
+small deny 1 10 Edit 12
 small deny 1 10 Edit 1 true
+
+changed() {
+  local want=$1 max=$2 old=$3 new=$4 got=pass
+  out=$(jq -cn --arg p "$plain/app/a.rb" --arg o "$old" --arg n "$new" --arg cwd "$plain" '{session_id: "s1", tool_name: "Edit", cwd: $cwd, tool_input: {file_path: $p, old_string: $o, new_string: $n}}' \
+    | env HOME="$home" CLAUDE_PLUGIN_ROOT="$plugin" EDIT_LINES="$max" bash "$plugin/hooks/scripts/stage-guard.sh")
+  [ -z "$out" ] || got=deny
+  cases=$((cases + 1))
+  [ "$got" = "$want" ] || fail "changed lines, limit $max: want $want, got $got for [$old] to [$new]"
+}
+twelve=$(seq 1 12)
+changed pass 1 "$twelve" "${twelve/7/seven}"
+changed pass 1 "$twelve"$'\n' "${twelve/7/seven}"
+changed pass 2 "$twelve" "${twelve/7/7$'\n'7b$'\n'7c}"
+changed deny 1 "$twelve" "${twelve/7/7$'\n'7b$'\n'7c}"
+changed deny 5 "$twelve" "$(sed '3s/$/x/; 8s/$/x/' <<<"$twelve")"
+changed pass 6 "$twelve" "$(sed '3s/$/x/; 8s/$/x/' <<<"$twelve")"
+changed pass 1 $'a\na\na' $'a\na'
+changed deny 1 $'a\na\na' a
+changed pass 1 "$twelve" "$(sed 12d <<<"$twelve")"
+changed deny 2 "" $'1\n2\n3'
+changed deny 0 "$twelve" "${twelve/7/seven}"
 
 echo "ok: $cases runs"

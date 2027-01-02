@@ -25,6 +25,8 @@ Read `sin-flow-profile <key> section Measure` for the measurement route.
 - Before a row is `blocked`, look for its input: another account, record or state through the sources of the profile.
   When none exists, make it with the writes that the line above allows. Still no input → `blocked`. `note` says
   what is missing, where you looked, and the time when it comes, if you know it.
+- Start a script that loads a big copy of data with `sin-flow-turn <command>`, in the background, and wait for its end.
+  Use the copy in the shared folder of the dispatch when it is there, and delete none.
 - Compare the result with the `expected` cell only. Mark a row `pass` only from the result of its run.
 
 Write `r<k>/results-api.tsv`, tab-separated, with the header `id status evidence note`. `status` is `pass`, `fail` or

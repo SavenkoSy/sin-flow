@@ -31,6 +31,16 @@ in_checkout() {
   git -C "${d:-/}" rev-parse --show-toplevel >/dev/null 2>&1
 }
 
+temp_file() {
+  local p=$1 tmp=${TMPDIR:-/tmp}
+  case "$p" in /*) ;; *) p=$cwd/$p ;; esac
+  case "$p" in
+    */../*) return 1 ;;
+    "${tmp%/}"/*|/tmp/*|/private/tmp/*) ! in_checkout "$p" ;;
+    *) return 1 ;;
+  esac
+}
+
 forbidden_names() {
   case "$agent" in
     qa-executor-api|qa-executor-ui) echo "conditions.tsv" ;;
@@ -54,6 +64,7 @@ file_rules() {
       [ "$tool" = Write ] || return 0
       [[ $path =~ /(context|verdict|settle)\.md$ ]] && return 0
       [[ $path =~ /findings/[^/]+\.md$ ]] && return 0
+      temp_file "$path" && return 0
       deny reviewer-write "$path" "A reviewer writes only its one file in the package: context.md, findings/<lens>.md, verdict.md or settle.md. The path $path is not one of them. Write your result to the file of your lens in the package and go on."
       ;;
     board)
@@ -170,6 +181,7 @@ if [ "$tool" = Bash ]; then
       shipper)
         reason='This command rewrites history, merges a pull request or reads stdin. Make the change as a new commit on top of the branch. Use `git restore --staged <path>` to unstage a path. Give each command its input from a file. Then go on with your mode. The caller merges.'
         if [[ $cmd =~ $re_push ]]; then
+          [[ $cmd != *' --force-with-lease'* ]] || reason+=' A push with lease after a rebase goes to `sin-flow:implementer`, grid role `rebase`.'
           if [[ $cmd =~ (^|\ )(-[a-zA-Z]*f[a-zA-Z]*|--force|--force-with-lease(=[^\ ]+)?|--force-if-includes)(\ |$) ]] || [[ $cmd =~ \ \+[^\ ] ]]; then
             deny git-roles "$cmd" "$reason"
           fi
@@ -191,7 +203,7 @@ if [ "$tool" = Bash ]; then
         [[ $cmd =~ ^git(\ -C\ [^\ ]+)?\ stash\ (list|show)(\ |$) ]] && return 0
         [[ $cmd =~ ^git(\ -C\ [^\ ]+)?\ stash(\ |$) ]] && deny git-roles "$cmd" "$reason"
         if [[ $cmd =~ ^git(\ -C\ [^\ ]+)?\ (reset(\ |$)|checkout\ .*\ --\ ) ]]; then
-          nothing_to_lose "$(git_dir "$cmd")" "$cmd" || deny git-roles "$cmd" "$reason"
+          keeps_files "$(git_dir "$cmd")" "$cmd" || nothing_to_lose "$(git_dir "$cmd")" "$cmd" || deny git-roles "$cmd" "$reason"
         fi
         ;;
     esac
@@ -201,6 +213,11 @@ if [ "$tool" = Bash ]; then
   unpushed_head() {
     ! is_base "$(git -C "$1" branch --show-current 2>/dev/null)" \
       && [ -n "$(git -C "$1" rev-list -1 HEAD --not --remotes 2>/dev/null)" ]
+  }
+
+  keeps_files() {
+    [[ $2 =~ ^git(\ -C\ [^\ ]+)?\ reset(\ |$) ]] && ! [[ $2 =~ \ --(h|me|k) ]] \
+      && ! is_base "$(git -C "$1" branch --show-current 2>/dev/null)"
   }
 
   nothing_to_lose() {
@@ -217,7 +234,6 @@ if [ "$tool" = Bash ]; then
     local d=$1 args tok target=""
     [[ $2 =~ ^git(\ -C\ [^\ ]+)?\ reset\ (.*)$ ]] || return 0
     args=${BASH_REMATCH[2]}
-    [[ " $args " != *" -- "* ]] || return 0
     for tok in $args; do
       case "$tok" in
         -*) ;;
@@ -226,7 +242,7 @@ if [ "$tool" = Bash ]; then
       esac
     done
     [ -n "$target" ] || return 0
-    git -C "$d" rev-parse -q --verify "$target^{commit}" >/dev/null 2>&1 || { [ -e "$d/$target" ]; return; }
+    git -C "$d" rev-parse -q --verify "$target^{commit}" >/dev/null 2>&1 || return 1
     [ -z "$(git -C "$d" rev-list -1 "$target..HEAD" --not --remotes 2>/dev/null)" ]
   }
 

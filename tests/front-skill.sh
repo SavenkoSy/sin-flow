@@ -57,12 +57,26 @@ start=$(section 1)
 for entry in '`continue:` in the arguments' 'The front exists and `continue:` is absent'; do
   has_in "the resume path goes to the wake steps" "$(grep -F -- "$entry" <<<"$start")" 'go to the wake steps of section 4'
 done
+questions=$(section 5)
+has_in "a question goes out as the block of the command" "$questions" 'Send the owner that block as it is, one time.'
+for part in about decide option pick checked open; do has_in "a question has parts" "$questions" "\`--$part\`"; grep -qF -- "--$part" "$root/bin/front-view.sh" && ok || fail "the question command has no --$part"; done
+has_in "the read that can prove it wrong" "$questions" 'run the read that can prove it wrong'
+has_in "a move of the coordinator alone" "$(section 10)" 'He names one for the coordinator → `sin-flow-front successor <front> <account> [<effort>]`.'
+
 in_order "$start" 'fronts/<front>/request.md' 'sin-flow-front home <front>' 'Run `sin-flow-front start <front> <profile key>...`' 'Read the `CLAUDE.md` of that folder one time'
 has_in "the opened home stops this session" "$start" '`home: opened` → tell the user in one line where the coordinator runs, and stop.'
 has_in "the previous tab closes only when it is idle" "$start" 'When it shows that the tab is idle, run `orca terminal close --terminal <handle> --tab`.'
 
 split=$(section 2)
-in_order "$split" 'sin-flow-front add' 'sin-flow-front card <front>' 'Wait for one go-ahead' 'sin-flow-front merge <front>'
+in_order "$split" 'sin-flow-front add' 'can no check fail the wrong option' 'sin-flow-front card <front>' 'Wait for one go-ahead'
+case "$split" in *'sin-flow-front merge'*) fail "section 2 runs a merge with nothing ready" ;; *) ok ;; esac
+has_in "a pick is drawn" "$split" 'sin-flow-front pick <front> <name> "<question>" <file or URL>...'
+has_in "a deadline does not skip a pick" "$split" 'A deadline does not skip it.'
+has_in "each other case is no pick" "$split" 'In each other case you decide.'
+has_in "the answer on a pick" "$questions" '`--took <number|none>` for a pick'
+has_in "a reminder needs his yes" "$(section 7)" 'Only his yes sends it.'
+has_in "a word to another front" "$(section 7)" 'sin-flow-front tell <front> <other front> "<text>"'
+has_in "a ticket of a colleague" "$(section 4)" '`held:` → a colleague has the ticket: ask the owner.'
 has_in "the card names each difference from his words" "$split" 'names each point where the plan is different from what the owner said'
 has_in "a question changes no order" "$(section 3)" 'A question of the owner gets an answer and changes nothing in the order.'
 has_in "his word needs a quote" "$(section 3)" 'need his quote and the time'
@@ -73,7 +87,7 @@ has_in "the state in four lines" "$loop" 'sin-flow-front status <front> --short'
 case "$(cat "$skill")" in *'sleep 1200'*) fail "SKILL.md still starts a timer" ;; *) ok ;; esac
 
 next_stage=$(section 6)
-has_in "one command for the next stage" "$next_stage" 'sin-flow-front next <front> <n>'
+has_in "one command for the next stage" "$next_stage" 'sin-flow-front next <front> <n>` at once, also when a question of that unit is open'
 case "$next_stage" in *'sin-flow-front answer'* | *'sin-flow-front set'*) fail "section 6 does by hand what the script does" ;; *) ok ;; esac
 has "$worker" 'sin-flow-handoff <the arguments of the stage> && sin-flow-front report done "$(cat <file>)"'
 has "$worker" 'sin-flow-front report done --task <id> --dispatch <id> "<the message>"'
@@ -90,7 +104,8 @@ has "$worker" 'Exec calls no merge'
 has "$worker" 'sin-flow-front report done "ready <PR url>"'
 grep -qF 'merge.sh' "$worker" && fail "worker.md still merges" || ok
 
-has_in "section 8 names tab-only" "$(section 8)" 'A unit in the state `tab-only` → run `sin-flow-front close <front> <unit>`, set the state `planned`'
+has "$worker" 'sin-flow-front ask "<fact> · no answer needed"'
+has "$worker" 'sin-flow-front report note "<what it is>: <absolute path>"'
 has_in "a refused call is told" "$(section 9)" 'Send it in no other form.'
 has_in "no question about the account" "$(section 10)" 'Do not ask the owner for an account.'
 
@@ -100,7 +115,7 @@ has "$team_loop" 'the `qa.check: manual` line of `reference/after-pr.md` § Solo
 grep -qF '`qa.check: manual` → `sin-flow-qa wait <key> <id> <sha> <PR url>`' "$root/skills/exec/reference/after-pr.md" && ok || fail "after-pr.md misses the manual wait line that team-loop.md names"
 
 front="$root/bin/sin-flow-front"
-coord_subs=" home start add card open wait next question merge word settle rights adopt set seen log status inbox answer steer close account successor codex take whois sweep "
+coord_subs=" home start add card open wait next question pick tell merge word settle rights adopt set seen log status inbox answer steer close account successor codex take whois sweep "
 worker_subs=" ask report want whoami "
 for sub in $(grep -ohE 'sin-flow-front [a-z]+' "$skill" | awk '{print $2}' | sort -u); do
   case "$coord_subs" in *" $sub "*) ok ;; *) fail "SKILL.md names sin-flow-front $sub, not a coordinator subcommand" ;; esac

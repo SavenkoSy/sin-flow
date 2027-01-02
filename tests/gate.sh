@@ -211,4 +211,24 @@ ln -s "$notes_work/plan.md" docs/link.md
 expect_eq "a link into the notes is a hit" "L1 docs/link.md" "$(notes docs/link.md)"
 expect_eq "a new path that a glob names is a hit" "L1 docs/rules.md" "$(STUB_GLOBS='docs/*.md' notes docs/rules.md)"
 
+echo probe > docs/new.md
+mkdir -p "$notes_work/final-review-2/tree/docs" "$notes_work/final-review/findings"
+cp docs/new.md "$notes_work/final-review-2/tree/docs/new.md"
+expect_eq "a copy of the repo in a review tree is no note" "" "$(notes docs/new.md)"
+cp docs/new.md "$notes_work/final-review/findings/code.md"
+expect_eq "a note of the review beside the tree is a hit" "L1 docs/new.md" "$(notes docs/new.md)"
+
+mkdir -p "$scratch/fast" "$scratch/waits"
+printf '#!/bin/sh\necho "$1" >> "%s/naps"\n' "$scratch/waits" > "$scratch/fast/sleep"
+chmod +x "$scratch/fast/sleep"
+fast_wait() { rm -f "$scratch/waits/naps"; (exec 2>&1; PATH="$scratch/fast:$PATH" bash "$gate" wait "$@") || echo "exit $?"; }
+naps() { awk '{ n += $1 } END { print n + 0 }' "$scratch/waits/naps" 2>/dev/null || echo 0; }
+none="$scratch/waits/none.log"
+expect_eq "a log that no gate writes" "red: no gate writes $none, run the gate again|exit 1" "$(fast_wait "$none" | paste -sd'|' -)"
+expect_eq "the wait for it is 30 seconds" 30 "$(naps)"
+expect_eq "a name that starts with a dash prints the usage" "usage: sin-flow-gate run <log> <commands-file>|exit 2" "$(fast_wait --help | sed -n '1p;$p' | paste -sd'|' -)"
+expect_eq "the usage needs no wait" 0 "$(naps)"
+echo "commands:" > "$none"
+expect_eq "a log with no gate behind it" "red: the gate died before its end, run it again|exit 1" "$(fast_wait "$none" | paste -sd'|' -)"
+
 echo "ok: $cases cases"

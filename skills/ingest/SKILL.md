@@ -221,7 +221,8 @@ another account, the terminal that the `handoff` option names).
 
 The exact procedure per exit — ticket map, worktree, seed and one-block plan format, mirror to the
 issue (never in upstream mode), hand-off command and its exit codes, the support recipe, the reply draft, the finding — is
-in `reference/exits.md`. Read the section for the chosen exit, and only it, before acting.
+in `reference/exits.md` (plan, hotfix, epic) or `reference/exits-no-code.md` (data-fix, answer, investigation).
+Read only the file and the section of the chosen exit before acting.
 
 The `epic` source has its own front (scope from the backlog, one analyst per story, dispositions,
 then one question per turn) and ends in the `plan` exit for the whole batch:

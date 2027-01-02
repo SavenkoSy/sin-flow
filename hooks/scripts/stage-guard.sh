@@ -148,7 +148,7 @@ segment_rules() {
     deny coordinator-type "$s" 'A worker tab takes input as Orca mail. Send the word with `sin-flow-front steer <front> <unit> "<text>"`, or answer the question with `sin-flow-front answer <front> <n> ledger "<text>"`. Then go on with the loop.'
   fi
 
-  if [ -z "$agent_id" ] && { m "$s" "^$GIT +(commit|push|reset|rebase)( |\$)" || { m "$s" "^$GIT +tag +[^ ]" && ! m "$s" ' (-l|--list)( |$)'; } || m "$s" "^$GH +pr +create( |\$)"; } && in_stage exec; then
+  if [ -z "$agent_id" ] && ! m "$s" "^$GIT +reset( +(-q|--quiet))?( *[0-9]*>(&[0-9]|>? *[^ >]+))*\$" && { m "$s" "^$GIT +(commit|push|reset|rebase)( |\$)" || { m "$s" "^$GIT +tag +[^ ]" && ! m "$s" ' (-l|--list)( |$)'; } || m "$s" "^$GH +pr +create( |\$)"; } && in_stage exec; then
     deny exec-main-git "$s" 'The exec session runs no commit, tag, push, reset, rebase or PR create itself. Dispatch the `sin-flow:shipper` agent in mode `local`, `commit` or `ship` with this step. A rebase, a reset or a push with lease goes to `sin-flow:implementer` (grid role `rebase`). Then read the return block and go on.'
   fi
 
@@ -215,7 +215,12 @@ small_edit() {
   case "$edit_max" in ''|*[!0-9]*) edit_max=0 ;; esac
   [ "$tool" = Edit ] && [ "$edit_max" -gt 0 ] || return 1
   [ "$(jq -r '.tool_input.replace_all' <<<"$input" 2>/dev/null)" != true ] || return 1
-  lines=$(jq -r '[(.tool_input.old_string, .tool_input.new_string) // "" | rtrimstr("\n") | split("\n") | length] | max' <<<"$input" 2>/dev/null)
+  lines=$(jq -r '
+    def body: . // "" | rtrimstr("\n") | split("\n");
+    def same($a; $b): ([$a, $b | length] | min) as $n | first(range(0; $n + 1) as $i | select($i == $n or $a[$i] != $b[$i]) | $i);
+    (.tool_input.old_string | body) as $a | (.tool_input.new_string | body) as $b
+    | same($a; $b) as $h | same($a[$h:] | reverse; $b[$h:] | reverse) as $t
+    | [$a, $b | length - $h - $t] | max' <<<"$input" 2>/dev/null)
   [ "${lines:-999}" -le "$edit_max" ]
 }
 

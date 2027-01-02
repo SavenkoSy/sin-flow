@@ -17,7 +17,6 @@ implementer	fix-3	strong	high
 fix	*	mid	high
 fix	hard	strong	high
 fix	strong	strong	high
-preship	*	strong	high
 audit	*	mid	low
 adversarial	*	mid	medium
 visual	*	mid	medium

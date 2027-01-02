@@ -22,10 +22,8 @@ merged || gh pr merge "$pr" "--$method" --match-head-commit "$head" || { echo "P
 merged || { echo "PR $pr NOT merged — nothing deleted"; exit 1; }
 if [ "$(git branch --show-current)" != "$base" ]; then
   git fetch origin "$base:$base" || echo "$base not updated: git fetch origin $base:$base failed"
-elif [ -n "$(git status --porcelain --untracked-files=no)" ]; then
-  echo "$base not updated: the main checkout has local changes"
 else
-  git pull --ff-only origin "$base" || echo "$base not updated: git pull --ff-only origin $base failed"
+  { git fetch origin "$base" && git merge --ff-only "origin/$base"; } || echo "$base not updated: fast-forward to origin/$base failed"
 fi
 used=$(gh pr list --base "$branch" --state all --limit 1 --json number -q length) || used=unknown
 if [ "$fork" != false ]; then

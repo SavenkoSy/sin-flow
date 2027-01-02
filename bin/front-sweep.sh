@@ -157,12 +157,14 @@ pr_not_ready() {
 }
 
 pr_news() {
-  local json=$1 since=$2 dir=$3 key=$4 bots counts
+  local json=$1 since=$2 dir=$3 key=$4 bots counts ignored
   bots=$("$prof" "$key" get review.deploy_bots 2>/dev/null | tr ',' ' ' || true)
-  counts=$(jq -r --argjson since "$since" --arg bots "$bots" '
+  ignored=$("$prof" "$key" get review.ignored_approvers 2>/dev/null | tr ',' ' ' || true)
+  counts=$(jq -r --argjson since "$since" --arg bots "$bots" --arg ignored "$ignored" '
     .author.login as $me
     | ($bots | split(" ") | map(select(. != "") | sub("\\[bot\\]$"; ""))) as $skip
-    | [(.reviews[]? | {who: .author.login, at: .submittedAt, plain: (.state == "APPROVED" and (.body // "") == "")}),
+    | ($ignored | split(" ") | map(select(. != "") | sub("\\[bot\\]$"; ""))) as $no_yes
+    | [(.reviews[]? | select(.state != "APPROVED" or ((.author.login // "") | sub("\\[bot\\]$"; "") | IN($no_yes[]) | not)) | {who: .author.login, at: .submittedAt, plain: (.state == "APPROVED" and (.body // "") == "")}),
        (.comments[]? | {who: .author.login, at: .createdAt, plain: false})]
     | map(select(.who != $me and (((.who // "") | sub("\\[bot\\]$"; "") | IN($skip[])) | not) and .at != null and (.at | fromdateiso8601) > $since))
     | "\(map(select(.plain | not)) | length) \(length)"' <<<"$json") || return 1

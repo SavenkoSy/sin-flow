@@ -41,6 +41,7 @@ printf '\033[32mCreated cloud session: Demo task\033[0m\nView: https://claude.ai
 [ "${FAKE_CLOUD:-ok}" != linger ] || exec sleep 30
 EOF
 printf '#!/usr/bin/env bash\nexit 1\n' > "$scratch/stub/memory_pressure"
+printf '#!/bin/sh\ncat >/dev/null\n' > "$scratch/stub/pbcopy"
 chmod +x "$scratch/stub/"*
 . "$root/tests/cloud-lib.sh"
 no_real_claude "$scratch/tools"
@@ -243,6 +244,24 @@ options '{"handoff":"cloud","cloud_stages":"exec qa","cloud_max_live":0}'
 out=$(run --name qa-12-3 --prompt "/sin-flow:qa demo 12-3")
 has "a prompt hand-off of a cloud stage starts in the cloud" "$out" "started: cloud session"
 has "its prompt names the skill" "$(git -C "$scratch/notes.git" show "main:$(tail -1 "$FLOW_HOME/cloud-sessions.tsv" | cut -f12)")" "Invoke the skill sin-flow:qa with the Skill tool, argument: demo 12-3"
+
+profile $'repo.base: main\n'
+git clone -q "$scratch/product.git" "$scratch/other" -b main
+echo next > "$scratch/other/next.txt"
+git -C "$scratch/other" add next.txt
+git -C "$scratch/other" commit -q -m next
+git -C "$scratch/other" push -q origin main
+git -C "$product" checkout -q main
+: > "$CALLS"
+has "a base branch that is only behind starts from GitHub" "$(again --name exec-12-3 exec "$plan")" "started: cloud session"
+echo own > "$product/own.txt"
+git -C "$product" add own.txt
+git -C "$product" commit -q -m own
+: > "$CALLS"
+has "a base branch with its own commit starts nothing" "$(again --name exec-12-3 exec "$plan" || true)" "the base branch main has commits that are not on GitHub. Start from a work branch"
+[ ! -s "$CALLS" ] && ok || fail "a base branch with its own commit started a session"
+git -C "$product" checkout -q feat/12-3
+profile ""
 
 options '{"handoff":"cloud"}'
 : > "$CALLS"

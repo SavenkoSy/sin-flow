@@ -20,7 +20,7 @@ A multi-ticket plan goes to every ticket's issue.
 
 ## Step 8 — Disposition the no-code tickets, now
 
-**Do it** — only when the tracker is GitHub issues and not in upstream mode — there the disposition is the unit's row in the plan. Per no-code ticket:
+**Do it.** Per no-code ticket:
 
 - **comment the evidence** — the measurement verbatim, the mechanism, an executable re-verify, and
   any by-design behaviour that looks like a bug. Unproven reason it no longer reproduces → say it is

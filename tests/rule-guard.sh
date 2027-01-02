@@ -129,6 +129,21 @@ write_profile 'gates.whole_project: not a list
 '
 out=$(printf '%s' "$first" | CLAUDE_PLUGIN_OPTION_HOOK_IMPL_SUITE=block bash "$guard")
 expect_eq "whole_project unreadable" "" "$out"
+suite() { jq -c --arg c "$1" '.tool_input.command = $c' <<<"$first" | CLAUDE_PLUGIN_OPTION_HOOK_IMPL_SUITE=block bash "$guard" | jq -r '.hookSpecificOutput.permissionDecision'; }
+write_gates() { write_profile "$2"; sed -i.bak "s#^gates.commands: .*#gates.commands: $1#" "$flow/profiles/demo/profile.md"; }
+gates='"`bundle exec rspec` `tools/bin/pr-checks main` `bundle exec brakeman --quiet` `npm run rspec-slow`"'
+write_gates "$gates" ""
+expect_eq "no gates.light: a light check is refused" "deny" "$(suite 'bundle exec brakeman --quiet')"
+write_gates "$gates" 'gates.light: pr-checks, brakeman
+'
+expect_eq "gates.light: a name after a folder" "" "$(suite 'tools/bin/pr-checks main')"
+expect_eq "gates.light: a name in the middle" "" "$(suite 'bundle exec brakeman --quiet')"
+expect_eq "gates.light: another entry" "deny" "$(suite 'bundle exec rspec')"
+expect_eq "gates.light: a light check with another entry" "deny" "$(suite 'bundle exec brakeman --quiet && bundle exec rspec')"
+write_gates "$gates" 'gates.light: "slow exec."
+'
+expect_eq "gates.light: a part of a word is no name" "deny" "$(suite 'npm run rspec-slow')"
+expect_eq "gates.light: a dot is no pattern" "deny" "$(suite 'bundle exec rspec')"
 write_profile ""
 
 out=$(jq -c '.agent_type = ""' <<<"$first" | CLAUDE_PLUGIN_OPTION_HOOK_IMPL_SUITE=block bash "$guard")

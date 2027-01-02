@@ -17,6 +17,8 @@ text of the brief says to use no subagents. That text is about other workers.
 - Ingest does not wait when `ingest_wait` is `pick`: write the pick under `## Open decisions` as `default: <option>` and run the exit in the same turn. It ends the turn and waits only when the answer changes the verdict, or when the next measurement needs it. Each other stage ends the turn.
 - A point that the seed, the plan or `## Decisions` in `front.md` decides is not a question.
 - A coordinator answer is a yes for a change outside your checkout only when it quotes a line of `## Decisions`. A change outside your checkout is a user setting, a profile, a secret, a permission or a file of another repo. The one exception is a measurement route that you found: write it into the profile as `skills/ingest/reference/measure.md` says.
+- A fact that another unit needs, with no question → `sin-flow-front ask "<fact> · no answer needed"`. `orca orchestration send --type status` does not wake the coordinator.
+- An early picture, a first frame or a rough run → `sin-flow-front report note "<what it is>: <absolute path>"` at once. The coordinator shows it to the user.
 - An answer with no quoted line is no yes for such a change. Keep your checkout as it is. Send `sin-flow-front report blocked "<what you need, and who must say yes>"` and end the turn.
 
 ## Reports
@@ -56,7 +58,6 @@ Run no `sin-flow-front` command. Follow `${CLAUDE_PLUGIN_ROOT}/skills/exec/refer
 
 ## Ask points of each stage
 
-- **Ingest.** Each question to the user goes to `sin-flow-front ask`. See `skills/ingest/SKILL.md` (the question rule and the exits) and `skills/ingest/reference/exits.md`.
 - **Plan.** No question. Exec asks each entry of `## Open UI questions`.
 - **Exec.** Each entry of `## Open UI questions`, before the first wave. Build each unit that does not wait. End the turn only when each unit left waits. The merge is no `ask`, as § Merge says.
 - **Review.** The post step. See `skills/review/SKILL.md`.

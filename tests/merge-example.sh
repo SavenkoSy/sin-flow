@@ -72,4 +72,26 @@ says "a local commit" "local branch kept: feat has a commit that PR 7 does not h
 [ -n "$(local_one)" ] && [ -d "$scratch/wt" ] || fail "a local commit is gone"
 cases=$((cases + 1))
 
+ahead() {
+  git -C "$app" reset -q --hard HEAD
+  printf 'one\n' > "$app/$1"
+  printf 'one\n' > "$app/other"
+  git -C "$app" add -A
+  git -C "$app" commit -q -m files
+  git -C "$app" push -q origin main 2>/dev/null
+  git clone -q "$ORIGIN" "$scratch/mate"
+  printf 'two\n' > "$scratch/mate/$1"
+  git -C "$scratch/mate" commit -q -am upstream
+  git -C "$scratch/mate" push -q origin main 2>/dev/null
+}
+fresh; ahead notes; printf 'mine\n' > "$app/other"; go
+[ "$rc" = 0 ] && [ "$(cat "$app/notes" "$app/other" | paste -sd ' ' -)" = "two mine" ] || fail "a local change in another file: exit $rc [$out]"
+case "$out" in *"main not updated"*) fail "a local change in another file stops the update: [$out]" ;; esac
+cases=$((cases + 1))
+
+fresh; ahead notes; printf 'mine\n' > "$app/notes"; go
+says "a local change in the same file" "main not updated: fast-forward to origin/main failed"
+[ "$rc" = 0 ] && [ "$(cat "$app/notes")" = mine ] && [ -z "$(remote)" ] || fail "a local change in the same file: exit $rc [$out]"
+cases=$((cases + 1))
+
 echo "merge-example: $cases cases ok"

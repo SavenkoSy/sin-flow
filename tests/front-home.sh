@@ -157,4 +157,41 @@ run env ORCA_WORKTREE_ID="r1::$home::workspace:w9" bash -c 'cd "$1" && sin-flow-
 eq "case 8: a shell that left the home is at home" "$out" "home: here"
 case_done
 
+reset
+runrun
+plain
+unset FLOW_CONFIG_DIR
+mkdir -p "$HOME/.claude-third"
+printf '#!/usr/bin/env bash\nprintf "handoff dir=%%s %%s\\n" "${FLOW_CONFIG_DIR#"$HOME"/}" "$*" >> "$CALLS"\necho "opened: tab"\nexit "$(cat "$FAKE/handoff.rc" 2>/dev/null || echo 0)"\n' > "$scratch/stub/sin-flow-handoff"
+mk front-i
+clear
+co successor front-i >/dev/null
+eq "case 9: no account leaves the choice to the hand-off" "$(count "handoff dir= --cwd")" 1
+CLAUDE_EFFORT=xhigh co successor front-i >/dev/null
+eq "case 9: the effort of the tab wins over the grid" "$(count "--model sonnet --effort xhigh --prompt")" 1
+clear
+run env CLAUDE_EFFORT=xhigh ORCA_TERMINAL_HANDLE=term_coord sin-flow-front successor front-i third medium
+eq "case 9: an account and an effort" "$rc $(count "handoff dir=.claude-third --cwd") $(count "--effort medium --prompt")" "0 1 1"
+has "case 9: it says who moves" "$out" "account: third, for the coordinator only"
+[ ! -e "$(dir front-i)/account" ] || fail "case 9: the account of the coordinator became the account of the units"
+has "case 9: the log" "$(tail -1 "$(dir front-i)/log.tsv")" "successor: sonnet, effort medium, account third"
+clear
+co successor front-i low >/dev/null
+eq "case 9: an effort alone" "$(count "handoff dir= --cwd") $(count "--effort low")" "1 1"
+co account front-i third >/dev/null
+clear
+co successor front-i >/dev/null
+eq "case 9: the account of the front holds for its coordinator" "$(count "handoff dir=.claude-third --cwd")" 1
+co successor front-i main >/dev/null
+eq "case 9: a named account wins, and the units keep theirs" "$(count "handoff dir=.claude --cwd") $(cat "$(dir front-i)/account")" "1 $HOME/.claude-third"
+clear
+run co successor front-i nobody
+eq "case 9: an unknown account exits 1" "$rc $(calls)" "1 0"
+has "case 9: its folder" "$out" "no account folder $HOME/.claude-nobody"
+run co successor front-i third main
+eq "case 9: two accounts exit 2" "$rc $(calls)" "2 0"
+CLAUDE_EFFORT=auto co successor front-i >/dev/null
+eq "case 9: an effort with no flag gives the grid" "$(count "--effort high")" 1
+case_done
+
 echo "front-home: $cases cases ok"

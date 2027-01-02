@@ -319,9 +319,14 @@ cmd_verdict() {
 
 cmd_wait() {
   local log=$1 waited=0 pid
+  case "$log" in -*) usage ;; esac
   while [ ! -f "$log.tail" ] && [ "$waited" -lt 540 ]; do
     pid=$(cat "$(dirname "$log")/gate.pid" 2>/dev/null)
-    if [ "$waited" -gt 0 ] && [ -n "$pid" ] && ! gate_alive "$pid" && [ ! -f "$log.tail" ]; then
+    if [ "$waited" -ge 30 ] && [ ! -e "$log" ]; then
+      echo "red: no gate writes $log, run the gate again"
+      return 1
+    fi
+    if [ "$waited" -gt 0 ] && { [ -n "$pid" ] || [ -e "$log" ]; } && ! gate_alive "$pid" && [ ! -f "$log.tail" ]; then
       echo "red: the gate died before its end, run it again"
       return 1
     fi
@@ -352,7 +357,7 @@ cmd_notes() {
   }
   copy_of_note() {
     [ -f "$1" ] && ! ordered "$1" || return 1
-    [ -n "$hashes" ] || hashes=$(find "$work" -type f ! -path '*/.git/*' \( -name '*.md' -o -name '*.tsv' -o -name '*.log' -o -name '*.txt' -o -name '*.commands' -o -name '*.patch' \) -exec grep -Il . {} + 2>/dev/null | tr '\n' '\0' | xargs -0 git hash-object 2>/dev/null | sort -u)
+    [ -n "$hashes" ] || hashes=$(find "$work" -type f ! -path '*/.git/*' ! -path '*/final-review*/tree/*' \( -name '*.md' -o -name '*.tsv' -o -name '*.log' -o -name '*.txt' -o -name '*.commands' -o -name '*.patch' \) -exec grep -Il . {} + 2>/dev/null | tr '\n' '\0' | xargs -0 git hash-object 2>/dev/null | sort -u)
     grep -qxF "$(git hash-object "$1")" <<<"$hashes"
   }
   globs="$(sin-flow-profile user notes_globs 2>/dev/null) $(sin-flow-profile "$1" get notes.paths 2>/dev/null)"

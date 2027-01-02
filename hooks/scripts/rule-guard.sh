@@ -69,6 +69,21 @@ gate_entries() {
   fi
 }
 
+not_light() {
+  awk -v names="$("$profile" "$1" get gates.light 2>/dev/null)" '
+    BEGIN { n = split(names, light, /[ ,]+/) }
+    {
+      for (i = 1; i <= n; i++) {
+        rest = " " $0 " "; size = length(light[i])
+        while (size && (at = index(rest, light[i]))) {
+          if (substr(rest, at - 1, 1) !~ /[A-Za-z0-9_.-]/ && substr(rest, at + size, 1) !~ /[A-Za-z0-9_.-]/) next
+          rest = substr(rest, at + 1)
+        }
+      }
+      print
+    }'
+}
+
 trimmed() { sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' | grep -v '^$'; }
 
 emit() {
@@ -135,7 +150,7 @@ case "$stage:$tool" in
     [ -n "$cmd" ] || exit 0
     case "$cmd" in *'<<'*) exit 0 ;; esac
     key=$(profile_key) && [ -n "$key" ] || exit 0
-    entries=$(gate_entries "$key" | trimmed)
+    entries=$(gate_entries "$key" | not_light "$key" | trimmed)
     [ -n "$entries" ] || exit 0
     detail=$(segments_of <<<"$cmd" | grep -Fx -f <(printf '%s\n' "$entries") | head -1)
     [ -n "$detail" ] || exit 0

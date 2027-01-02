@@ -10,6 +10,8 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 ok() { cases=$((cases + 1)); }
 
 plugin="$scratch/plugin"
+export STUB_LOG="$scratch/log"
+: > "$STUB_LOG"
 home="$scratch/home"
 cache="$home/.claude/state/sessions/s1.flow-stage"
 mkdir -p "$plugin/hooks/scripts" "$plugin/bin" "$home/.claude/state/sessions" "$scratch/cwd"
@@ -22,6 +24,7 @@ echo "${STUB_OPTION:-on}"
 STUB
 cat > "$plugin/bin/sin-flow-front" <<'STUB'
 #!/usr/bin/env bash
+[ "$1" != log ] || echo "$*" >> "$STUB_LOG"
 [ "$1" = whoami ] || exit 1
 printf '%s' "${STUB_WHOAMI:-}"
 STUB
@@ -86,6 +89,8 @@ ok
 reset
 out=$(STUB_WHOAMI="coordinator front-a /fronts/front-a" hook compact | jq -r '.hookSpecificOutput.additionalContext')
 case "$out" in *"front-a"*"/fronts/front-a"*"sin-flow-front inbox"*) ;; *) fail "case 5: got [$out]" ;; esac
+case "$out" in *"$plugin/skills/coordinator/SKILL.md again"*"front.md"*"sin-flow-front status front-a"*) ;; *) fail "case 5: the skill comes first: got [$out]" ;; esac
+case "$out" in *"do not investigate"*) fail "case 5: it still forbids a check of a fact" ;; *"a fact for the owner you read yourself"*) ;; *) fail "case 5: who checks a fact: got [$out]" ;; esac
 [ "$(STUB_WHOAMI="coordinator front-a /fronts/front-a" hook compact | jq -r '.hookSpecificOutput.hookEventName')" = SessionStart ] || fail "case 5: event name"
 ok
 
@@ -102,12 +107,19 @@ case "$out" in *"sin-flow-front inbox"*) ;; *) fail "case 8: got [$out]" ;; esac
 ok
 
 precompact() {
-  jq -cn '{session_id: "s1", hook_event_name: "PreCompact", trigger: "auto"}' \
+  jq -cn --arg a "${1:-}" '{session_id: "s1", hook_event_name: "PreCompact", trigger: "auto"} + (if $a == "" then {} else {agent_id: $a, agent_type: "general-purpose"} end)' \
     | HOME="$home" CLAUDE_PLUGIN_ROOT="$plugin" bash "$plugin/hooks/scripts/front-replay.sh"
 }
 
 out=$(STUB_WHOAMI="coordinator front-a /fronts/front-a" precompact)
 case "$out" in *"coordinates the front front-a"*"/fronts/front-a/front.md"*) ;; *) fail "case 8b: got [$out]" ;; esac
+ok
+
+[ "$(cat "$STUB_LOG")" = "log front-a coordinator compact: auto" ] || fail "case 8b: the log is [$(cat "$STUB_LOG")]"
+ok
+
+out=$(STUB_WHOAMI="coordinator front-a /fronts/front-a" precompact agent-1)
+[ -z "$out" ] && [ "$(wc -l < "$STUB_LOG" | tr -d ' ')" = 1 ] || fail "case 8d: a compaction of a subagent prints [$out], log [$(cat "$STUB_LOG")]"
 ok
 
 out=$(STUB_WHOAMI="worker front-a u1 plan /fronts/front-a" precompact)

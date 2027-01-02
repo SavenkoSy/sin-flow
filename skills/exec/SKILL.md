@@ -48,7 +48,6 @@ switching it breaks the prompt cache. An omitted model inherits this session's.
 | Coverage audit, scoped re-review | `sin-flow:read-only-analyst` | `audit` | none |
 | Adversarial check, the user's code question | `sin-flow:read-only-analyst` | `adversarial` | none |
 | Final review | `sin-flow:reviewer`, one per lens | `lens-<lens>` | none |
-| Pre-ship reviewer | the profile's `review.preship_agent` | `preship` | none |
 | Visual check | `sin-flow:implementer` | `visual` | none |
 | Visual judge: the shots of the visual check | `sin-flow:read-only-analyst` | `adversarial` | none |
 | QA check after the merge | `qa-scope`, `qa-designer`, `qa-executor-api`, `qa-executor-ui`, `qa-triage`, `qa-validator` | the role with the agent's name | none |
@@ -68,7 +67,7 @@ stop.
   first for new files), writing a brief, a ledger append, the issue diff, and the package install step of
   `reference/branch-setup.md`. A test run, a build, a log tail and a grep over app
   code go to `sin-flow:shipper` or an implementer.
-- With the option `exec_edit_lines` above 0, make a fix of that many lines or fewer yourself with `Edit`. The gate, the commit by `sin-flow:shipper` and the review of the fix diff stay the same.
+- With the option `exec_edit_lines` above 0, make a fix that changes that many lines or fewer yourself with `Edit`. The gate, the commit by `sin-flow:shipper` and the review of the fix diff stay the same.
 - Output whose size you cannot predict goes to a file you `grep -c`.
 - A return block is your artifact. Work from the block alone.
 
@@ -122,7 +121,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/exec/reference/waves.md` for each wave and fo
 
 ## Final gate and final review — once, through the review pipeline
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/exec/reference/final-review.md` and follow its seven steps once.
+Read `${CLAUDE_PLUGIN_ROOT}/skills/exec/reference/final-review.md` and follow its six steps once.
 
 ## Visual check — when the profile sets `ui.visual_check` and a unit has `UI surface: yes`
 
@@ -199,7 +198,7 @@ effect outside this checkout that norms say to ask about, a plan so broken every
   plan does not need is a separate PR.
 - A measurement that contradicts the plan → `⚠ CORRECTION` at that place in the plan, and say so.
 - Start a whole-suite gate when no implementer is live.
-- Hand over paths, not pasted content. Keep the workspace.
+- Keep the workspace.
 - A silent subagent is a `Ruling:`; a re-dispatch follows a check of its state.
 - A tool, script, hook or hand-off fails and you work around it → in the same turn run
   `sin-flow-inbox add exec "<error text>; <workaround>" "<file:line or ->"`. That row is the whole action: it records the defect in the inbox.

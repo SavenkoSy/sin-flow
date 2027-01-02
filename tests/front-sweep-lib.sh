@@ -4,7 +4,7 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/front-lib.sh"
 
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
-export APP="$scratch/app"
+export APP="$scratch/app" REAL_QA="$root/bin/sin-flow-qa"
 sweep_home="$FLOW_HOME/sweep"
 url=https://github.com/o/r/pull/7
 
@@ -40,7 +40,7 @@ STUB
 cat > "$scratch/stub/sin-flow-qa" <<'STUB'
 #!/usr/bin/env bash
 printf 'qa %s\n' "$*" >> "$CALLS"
-case "$1" in waiting) cat "$FAKE/qa.tsv" 2>/dev/null || true ;; wait) cat "$FAKE/qa-wait.out" 2>/dev/null || true ;; esac
+case "$1" in surface) exec "$REAL_QA" "$@" ;; waiting) cat "$FAKE/qa.tsv" 2>/dev/null || true ;; wait) cat "$FAKE/qa-wait.out" 2>/dev/null || true ;; esac
 STUB
 cat > "$scratch/stub/ps" <<'STUB'
 #!/usr/bin/env bash

@@ -19,14 +19,16 @@ limits as the executors: read through the measurement route of the profile, writ
 on the test account, restore each value. The line that `sin-flow-profile <key> get qa.fixtures` prints names each
 other write that may build an input.
 
+Start a script that loads a big copy of data with `sin-flow-turn <command>`, in the background, and wait for its end.
+Use the copy in the shared folder of the dispatch when it is there, and delete none.
+
 Check four exits before a `yes`:
 
 1. The `quote` of the row really states the `expected` result. Check this exit first, before a request. A row
    with no `quote` → quote the oracle from `scope.md` or the feature map.
 2. The environment is not the cause.
 3. The check itself is not wrong.
-4. A ruling does not cover it. A ruling is a row below `## Rulings` of `scope.md` or a decision of `decisions.md`.
-   Quote it in the bug file.
+4. A ruling does not cover it. Quote it in the bug file.
 
 Write `reproduced: yes` only with new evidence of your own, in `r<k>/evidence/B<n>.txt` or a screenshot beside it.
 An exit that holds gives `no`, with the exit in the bug file.
