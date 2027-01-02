@@ -50,21 +50,23 @@ case_done
 eq "case 2: the live line before the start" "$(line)" "Now: nothing · From you: nothing · Next: search"
 co set fv search state live
 eq "case 2: one runs, the other waits for it" "$(line)" "Now: 1 running · From you: nothing · Next: nothing"
+button=(--about "The buyer sees a button." --decide "Which name does it have?" --option "Search: short" --option "Find: friendly" --pick "Search, it is short" --checked "stage, 20 pages, 0 with Find")
+text=$(printf 'The buyer sees a button.\n\n**Decide**: Which name does it have?\n\n1. Search: short\n2. Find: friendly\n\n- **My pick**: Search, it is short\n- **Checked**: stage, 20 pages, 0 with Find')
 worker fv search ask "Which name does the button have?" >/dev/null
-run co question fv search 1 "name of the button" "$(printf 'The buyer sees a button.\nA: Search. B: Find.')"
-eq "case 2: the question" "$out" "q1: name of the button · $d/questions.md"
+run co question fv search 1 "name of the button" "${button[@]}"
+eq "case 2: the question" "$(head -1 <<<"$out")" "q1: name of the button · $d/questions.md"
 eq "case 2: the live line names it" "$(line)" "Now: 1 running · From you: 1 (name of the button) · Next: nothing · $d/questions.md"
-has "case 2: the file has the full text" "$(cat "$d/questions.md")" "$(printf 'The buyer sees a button.\nA: Search. B: Find.')"
-co question fv - "start of the release" "On Monday or on Tuesday?" >/dev/null
+has "case 2: the file has the full text" "$(cat "$d/questions.md")" "$text"
+co question fv - "start of the release" "${button[@]}" --about "The release is ready." >/dev/null
 has "case 2: the count" "$(line)" "From you: 2 (name of the button, start of the release)"
-run co question fv - "a name that is far too long for one line under the prompt" "x"
+run co question fv - "a name that is far too long for one line under the prompt" "${button[@]}"
 eq "case 2: a long name exits 2" "$rc" 2
 run co status fv --short
 eq "case 2: four lines" "$(head -4 <<<"$out")" "$(printf 'Done: 0 / 2\nNow: 1 (search exec)\nNext: nothing\nFrom you: 2 (name of the button, start of the release) · %s' "$d/questions.md")"
-eq "case 2: then each open question in full" "$(sed 1,4d <<<"$out")" "$(printf '\n**name of the button**\n\nThe buyer sees a button.\nA: Search. B: Find.\n\n**start of the release**\n\nOn Monday or on Tuesday?')"
+eq "case 2: then each open question in full" "$(sed 1,4d <<<"$out")" "$(printf '\n**name of the button**\n\n%s\n\n**start of the release**\n\n%s' "$text" "${text/The buyer sees a button./The release is ready.}")"
 run co inbox fv
 has "case 2: the inbox has each open question in full" "$out" "$(printf 'open question q1: unit `search`, asked ')"
-has "case 2: and its text" "$out" "$(printf '**name of the button**\n\nThe buyer sees a button.\nA: Search. B: Find.')"
+has "case 2: and its text" "$out" "$(printf '**name of the button**\n\n%s' "$text")"
 co answer fv 1 owner "Search, of course" >/dev/null
 has "case 2: his answer leaves the line" "$(line)" "From you: 1 (start of the release)"
 lacks "case 2: and the file" "$(cat "$d/questions.md")" "name of the button"
@@ -129,7 +131,10 @@ refused "a unit name of one word in code quotes" '--pick: "search" is the name o
 refused "a code" '--decide: "P-5" is a code of yours' "${good[@]}" --decide "Is P-5 good?"
 refused "a reply code" '--decide: "P ок" is a code of yours' "${good[@]}" --decide "Say «P ок» for the plan"
 refused "an earlier message" '--about: "попереднє повідомлення" points to another message' "${good[@]}" --about "Дивись попереднє повідомлення"
+refused "an earlier message in English" '--about: "previous message" points to another message' "${good[@]}" --about "See the previous message"
+refused "a message above" '--about: "message above" points to another message' "${good[@]}" --about "The numbers are in the message above"
 refused "a PR with no title" '--about: "PR 4395" has no title' "${good[@]}" --about "PR 4395 is green"
+refused "a number with no title" '--about: "#4395" has no title' "${good[@]}" --about "#4395 is green"
 refused "a link of a PR with no title" '--about: "/pull/12" has no title' "${good[@]}" --about "https://example.test/o/app/pull/12 is green"
 refused "a bare open point" '--open: "not checked yet": check it first, a subagent can read production' "${good[@]}" --open "not checked yet"
 refused "a bare check" '--checked: "не перевіряв": check it first' "${good[@]}" --checked "не перевіряв"
@@ -137,8 +142,18 @@ refused "an unknown part" "usage:" "${good[@]}" --why x
 refused "a part with no text" "usage:" "${good[@]}" --open
 ask - "words that are fine" "${good[@]}" --about 'The search page of COVID-19 tests. PR 4395 "Faster list" and "Shorter name" (#4396) are green.' --decide "A plan for 2 PRs: does PR 4395 go first?"
 eq "case 5: a title, a plain word and a long name pass: $out" "$rc" 0
-ask - "old form" "Is it Monday?"
-eq "case 5: the old form" "$rc $out" "0 q4: old form · $FLOW_HOME/fronts/fq/questions.md"
+rows=$(wc -l < "$q")
+new='--decide "<what he decides, in one sentence>" --option "<one way: what it changes>" --option "<the other way: what it changes>" --pick "<your option, and why>" --checked "<the read that can prove your pick wrong, its scope and its result>"'
+old_form() {
+  local name=$1 want=$2
+  shift 2
+  ask "$@"
+  eq "case 5: $name" "$rc $out" "2 sin-flow-front: not asked, a question has parts now. Fill each <...>: sin-flow-front question fq $want $new"
+  eq "case 5: $name writes no row" "$(wc -l < "$q")" "$rows"
+}
+old_form "the old form" '- "old form" --about "Is it \"Monday\" for 5\$? Yes."' - "old form" "$(printf 'Is it "Monday" for 5$?\nYes.')"
+old_form "the old form with a mail row" 'list-speed 1 "old form" --about "Is it Monday?"' list-speed 1 "old form" "Is it Monday?"
+old_form "no part and no text" 'list-speed 1 "old form" --about "<what the user of the product sees, and why it matters now>"' list-speed 1 "old form"
 options '{"coordinator":"on","front_max_live":0,"front_words":"|||||||||||||Рішення|Я б узяв"}'
 ask - "слова власника" "${good[@]}"
 has "case 5: the words of the option" "$out" "**Рішення**: Does"

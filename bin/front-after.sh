@@ -90,7 +90,7 @@ only_tests_and_docs() {
 }
 
 finish_plan() {
-  local json=$1 main=$2 ledger plan sha link check base head oid used out
+  local json=$1 main=$2 ledger plan sha link check ci base head oid used out
   ledger="$FLOW_HOME/work/$key/$id/progress.md"
   plan="$FLOW_HOME/work/$key/$id/plan.md"
   sha=$(jq -r '.mergeCommit.oid // empty' <<<"$json")
@@ -106,8 +106,9 @@ finish_plan() {
         [ "$check" = manual ] || [[ $out == JOINED:* ]] || has_coordinator || qa_ids+="$key"$'\t'"$main"$'\n'
       fi ;;
     *)
-      if [ -n "$("$prof" "$key" get ui.sweep 2>/dev/null)$("$prof" "$key" get ui.after_merge 2>/dev/null)" ] || [ "$("$prof" "$key" get ci.after_merge 2>/dev/null)" = on ]; then
-        if only_tests_and_docs "$link"; then printf 'after the merge: tests and docs only\n' >> "$ledger"
+      ci=$("$prof" "$key" get ci.after_merge 2>/dev/null || true)
+      if [ "$ci" = on ] || [ -n "$("$prof" "$key" get ui.sweep 2>/dev/null)$("$prof" "$key" get ui.after_merge 2>/dev/null)" ]; then
+        if [ "$ci" != on ] && only_tests_and_docs "$link"; then printf 'after the merge: tests and docs only\n' >> "$ledger"
         else start_exec "$main" "the checks after the merge" "$link" || return 1; fi
       fi ;;
   esac

@@ -58,27 +58,34 @@ claim_github() {
 }
 
 claim_adapter() {
-  local front=$1 unit=$2 key=$3 adapter=$4 status=$5 assign=$6 can me n who card_fault="" yours moved
-  can=$("$adapter" supports "$key" 2>/dev/null </dev/null) || return 0
+  local front=$1 unit=$2 key=$3 adapter=$4 status=$5 assign=$6 board can rows me n who at place card_fault yours moved stays
+  [ -n "$errf" ] || errf=$(mktemp)
+  board="$("$prof" "$key" dir)/board/state.json"
+  can=$("$adapter" supports "$key" 2>"$errf" </dev/null) && rows=$("$adapter" read "$key" 2>"$errf" </dev/null) &&
+    rows=$(jq -r --arg words "$(card_words "$front" "$unit" | tr ' ,;()<>`' '\n')" --argjson columns "$(jq -c '.scope.statuses // []' "$board" 2>/dev/null || echo '[]')" '
+      ($words | ascii_downcase | split("\n") | map(sub("[.:]+$"; "") | select(. != "")) | . + map(ltrimstr("gh-"))) as $named
+      | ($columns | map(ascii_downcase)) as $names | ($names | index("in progress")) as $to
+      | .[] | select((.n | tostring | ascii_downcase | IN($named[])) or ((.u // "") | ascii_downcase | . != "" and IN($named[])))
+      | (.s | ascii_downcase) as $at
+      | [.n, (.a | if length == 0 then "-" else join(",") end), .s,
+         (if $at == "in progress" then "there" elif $to != null and ($names | index($at) // 0) > $to then "after" else "before" end)] | @tsv' <<<"$rows" 2>"$errf") ||
+    { echo "card: not read: $(head -1 "$errf")"; return 0; }
   grep -qx status <<<"$can" || status=0
   grep -qx assign <<<"$can" || assign=0
-  me=$(jq -r '.owner // empty' "$("$prof" "$key" dir)/board/state.json" 2>/dev/null) || me=""
-  while IFS=$'\t' read -r n who; do
+  me=$(jq -r '.owner // empty' "$board" 2>/dev/null) || me=""
+  while IFS=$'\t' read -r n who at place; do
     [ -n "$n" ] || continue
     case ",$who," in ,-, | *",$me,"*) ;; *) echo "held: #$n by $who"; continue ;; esac
-    yours="" moved="" card_fault=""
+    yours="" moved="" stays="" card_fault=""
     if [ "$who" = - ] && [ "$assign" = 1 ] && [ -n "$me" ]; then
       if "$adapter" write assign "$key" "$n" "$me" >/dev/null 2>&1 </dev/null; then yours=yours; else card_fault="the adapter did not assign it"; fi
     fi
-    if [ "$status" = 1 ]; then
-      if "$adapter" write status "$key" "$n" "In progress" >/dev/null 2>&1 </dev/null; then moved="In progress"; else card_fault="the adapter did not move it"; fi
-    fi
-    card_result "$n" "$yours" "$moved" ""
-  done < <("$adapter" read "$key" 2>/dev/null </dev/null | jq -r --arg words "$(card_words "$front" "$unit" | tr ' ,;()<>`' '\n')" '
-    ($words | ascii_downcase | split("\n") | map(sub("[.:]+$"; "") | select(. != "")) | . + map(ltrimstr("gh-"))) as $named
-    | .[] | select((.s | ascii_downcase) != "in progress" or (.a | length) == 0)
-    | select((.n | tostring | ascii_downcase | IN($named[])) or ((.u // "") | ascii_downcase | . != "" and IN($named[])))
-    | [.n, (.a | if length == 0 then "-" else join(",") end)] | @tsv' 2>/dev/null)
+    case "$status$place" in
+      1after) stays=", and it stays in $at" ;;
+      1before) if "$adapter" write status "$key" "$n" "In progress" >/dev/null 2>&1 </dev/null; then moved="In progress"; else card_fault="the adapter did not move it"; fi ;;
+    esac
+    card_result "$n" "$yours" "$moved" "$stays"
+  done <<<"$rows"
 }
 
 claim_cards() {

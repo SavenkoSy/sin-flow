@@ -54,6 +54,7 @@ validate_key() {
   [ -z "$v" ] || { [ ${#v} -le 39 ] && [[ $v =~ ^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$ ]]; } || errs+=("merge.by '$v' is not a GitHub login")
   v=$(field_in "$f" merge.zone) || true
   [ -z "$v" ] || { [[ $v =~ ^[A-Za-z]+(/[A-Za-z0-9_+-]+)*$ ]] && [ -f "/usr/share/zoneinfo/$v" ]; } || errs+=("merge.zone '$v' is not a name of a time zone")
+  [ -z "$(field_in "$f" review.preship_agent)" ] || notes+=("review.preship_agent is not read any more: name the reviewer in the option extra_reviewers")
   v=$(field_in "$f" gates.light) || true
   [[ $v =~ $names_re ]] || errs+=("gates.light '$v' is not a list of command names")
   v=$(field_in "$f" size.limit) || true

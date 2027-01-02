@@ -114,6 +114,25 @@ passes "a pick with the same patch and no line" --base master --title "Release"
 
 g checkout -q -b release origin/stage
 passes "a branch from stage" --base master --title "Release"
+commit own new
+refuses "a branch from stage with a new commit of its own" --base master --title "Release"
+case "$out" in *'"own new" is not on origin/stage'*) ;; *) fail "the refusal does not name the commit: $out" ;; esac
+
+g checkout -q -b picks-two origin/master
+g cherry-pick stage~2 >/dev/null
+g cherry-pick stage >/dev/null
+passes "a release branch with two picks" --base master --title "Release"
+commit hot fix
+refuses "two picks and a commit that is not on stage" --base master --title "Release"
+g checkout -q -b picks-and-more picks
+commit hot fix
+refuses "a pick by its line and a commit that is not on stage" --base master --title "Release"
+g checkout -q -b pick-chain picks
+g commit -q --amend -m "Feature
+
+(cherry picked from commit $(g rev-parse fix))
+(cherry picked from commit $picked)"
+passes "a pick of a pick" --base master --title "Release"
 passes "stage itself" --base master --head stage --title "Release"
 
 g checkout -q -b squashed origin/master
@@ -130,6 +149,13 @@ g checkout -q -b late-pick origin/master
 g fetch -q "$scratch/else" stage
 g cherry-pick FETCH_HEAD >/dev/null
 passes "stage moved on GitHub after the last fetch" --base master --title "Release"
+
+g push -q origin stage:master
+passes "an old local stage" --base master --head stage --title "Release"
+g checkout -q stage
+commit feature local
+g checkout -q fix
+passes "a local stage with a commit that GitHub does not have" --base master --head stage --title "Release"
 
 g checkout -q fix
 profile "" $'\n## Inferred\nbase: stage (gh repo view); last 20 merged PRs by base: stage 20.\n'

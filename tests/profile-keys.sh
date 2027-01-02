@@ -57,6 +57,7 @@ check() {
 for v in 'pr-checks' 'brakeman, i18n-tasks' '"brakeman i18n-tasks"' 'bin/lint.sh' 'lint:css'; do check "OK p" "gates.light: $v"; done
 check "FAIL p: gates.light 'bin/lint && rm' is not a list of command names" 'gates.light: bin/lint && rm'
 check "FAIL p: gates.light '\`brakeman\`' is not a list of command names" 'gates.light: `brakeman`'
+check "OK p (review.preship_agent is not read any more: name the reviewer in the option extra_reviewers)" 'review.preship_agent: team-reviewer'
 for v in octocat a octo-cat-9; do check "OK p" "merge.by: $v"; done
 for v in @octocat 'octo cat' octocat- -octocat octo--cat octo_cat "$(printf 'a%.0s' $(seq 1 40))"; do check "FAIL p: merge.by '$v' is not a GitHub login" "merge.by: $v"; done
 for v in Europe/Kyiv UTC America/Argentina/Buenos_Aires; do check "OK p" "merge.zone: $v"; done

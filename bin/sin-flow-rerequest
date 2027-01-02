@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-gh_bin="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/sin-flow-gh"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+gh_bin="$here/sin-flow-gh"
+. "$here/gh-base.sh"
 gh() { "$gh_bin" "$@"; }
 
 [ $# -eq 1 ] || { echo "usage: sin-flow-rerequest <PR url>" >&2; exit 2; }
@@ -9,7 +11,7 @@ url=$1
 repo=${BASH_REMATCH[1]}
 n=${BASH_REMATCH[2]}
 
-pr=$(gh pr view "$url" --json author,state,isDraft,reviewDecision,baseRefName)
+pr=$(gh pr view "$url" --json author,state,isDraft,reviewDecision,baseRefName,headRefName,headRefOid)
 [ "$(jq -r .state <<<"$pr")" = OPEN ] || { echo "rerequest: none · PR not open"; exit 0; }
 [ "$(jq -r .isDraft <<<"$pr")" != true ] || { echo "rerequest: none · draft"; exit 0; }
 decision=$(jq -r .reviewDecision <<<"$pr")
@@ -18,15 +20,26 @@ author=$(jq -r .author.login <<<"$pr")
 configured=""
 ignored=""
 main_base=""
+slug=""
 if key=$(sin-flow-profile key 2>/dev/null); then
   configured=$(sin-flow-profile "$key" get review.request 2>/dev/null | tr ', ' '\n\n' || true)
   main_base=$(sin-flow-profile "$key" get repo.base 2>/dev/null || sin-flow-profile "$key" section Inferred 2>/dev/null | sed -n 's/^base: \([^ ;]*\).*/\1/p' | head -1 || true)
+  slug=$(sin-flow-profile "$key" get repo.slug 2>/dev/null || true)
   ignored=$(sin-flow-profile "$key" get review.ignored_approvers 2>/dev/null | tr ',' ' ' || true)
 fi
 base=$(jq -r '.baseRefName // ""' <<<"$pr")
 [ -z "$base" ] || [ -n "$main_base" ] || main_base=$(gh repo view "$repo" --json defaultBranchRef -q .defaultBranchRef.name 2>/dev/null || true)
-if [ -n "$base" ] && [ -n "$main_base" ] && [ "$base" != "$main_base" ] \
-  && [ "$(gh pr list --repo "$repo" --head "$base" --json number 2>/dev/null | jq length 2>/dev/null)" = 0 ]; then
+is_release() {
+  local oid
+  [ -n "$base" ] && [ -n "$main_base" ] && [ "$base" != "$main_base" ] || return 1
+  [ "$(jq -r '.headRefName // ""' <<<"$pr")" != "$main_base" ] || return 0
+  oid=$(jq -r '.headRefOid // ""' <<<"$pr")
+  [ -n "$oid" ] && [ "$slug" = "$repo" ] || return 1
+  git cat-file -e "$oid^{commit}" 2>/dev/null || GIT_TERMINAL_PROMPT=0 git fetch -q origin "refs/pull/$n/head" 2>/dev/null || true
+  git cat-file -e "$oid^{commit}" 2>/dev/null || return 1
+  on_stage "$base" "$oid" "$main_base"
+}
+if is_release; then
   echo "rerequest: none · release PR"
   exit 0
 fi

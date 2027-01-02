@@ -28,6 +28,13 @@ approve 61 2026-12-28T14:20:00Z
 run co merge fm
 has "case 1: approved" "$out" "#61 u61 · wait: lead merges, approved 2026-12-28T14:20:00Z"
 nothing "case 1" 0
+edit 61 '.reviews += [{author: {login: "bot"}, state: "APPROVED", submittedAt: "2026-12-28T18:00:00Z"}]'
+run co merge fm --dry
+has "case 1: a later approval of another person does not count" "$out" "#61 u61 · wait: lead merges, approved 2026-12-28T14:20:00Z"
+edit 61 '.reviewDecision = "" | .reviews |= map(select(.author.login == "bot"))'
+run co merge fm --dry
+has "case 1: only another person approved" "$out" "#61 u61 · wait: lead merges here and has not approved it yet"
+approve 61 2026-12-28T14:20:00Z
 edit 61 '.isDraft = true'
 run co merge fm --dry
 has "case 1: a draft" "$out" "#61 u61 · you: it is a draft, so lead cannot merge it"
@@ -98,6 +105,9 @@ clock "2026-12-28 13:00"
 echo '[{"number":60}]' > "$GH/based"
 waits
 eq "case 5: a PR on top of an open PR" "$(due)" ""
+: > "$GH/based"
+waits
+eq "case 5: GitHub gives no list" "$(due)" ""
 echo '[]' > "$GH/based"
 waits
 has "case 5: a release branch" "$(due)" "reminder due:"

@@ -352,4 +352,15 @@ mkdir -p .git/info
 echo '*.tsx diff=broken' > .git/info/attributes
 look_is "a code change of a screen with a text filter that fails" logic
 
+new_case on lib/a.rb
+reviewed=$head
+echo other > lib/a.rb
+git commit -qam other
+at_new_head
+review_pkg "" "$reviewed" ""
+git config diff.same.textconv "echo same #"
+mkdir -p .git/info
+echo '*.rb diff=same' > .git/info/attributes
+one_reason "an old review of a file whose text filter hides the change" review
+
 echo "ok: $cases cases"

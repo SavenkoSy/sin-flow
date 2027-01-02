@@ -54,7 +54,10 @@ place_of() { [ ! -f "$fronts/$1/places.tsv" ] || tget "$1" places.tsv "$2" "$3";
 place_unit() {
   local front=$1 unit=$2 key=$3 stage=$4 plan=$5 where why
   [ -f "$plan" ] || plan=""
-  IFS=$'\t' read -r where why < <(sin-flow-cloud place "$key" "$stage" ${plan:+"$plan"} 2>/dev/null || true) || true
+  case "$(uget "$front" "$unit" after)" in
+    pick:*) where=local why="the look that the user picks can be a file on this machine" ;;
+    *) IFS=$'\t' read -r where why < <(sin-flow-cloud place "$key" "$stage" ${plan:+"$plan"} 2>/dev/null || true) || true ;;
+  esac
   case "$where" in local | cloud) ;; *) where=local why="sin-flow-cloud gave no place" ;; esac
   uset "$front" "$unit" place "$where"
   place_note "$front" "$unit" place "$where" why "$why"
@@ -142,26 +145,35 @@ question_block() {
   text=$(printf '%s\n\n**%s**: %s\n\n%s\n- **%s**: %s\n- **%s**: %s\n%s' "$about" "$(label 14)" "$decide" "$options" "$(label 15)" "$pick" "$(label 16)" "$checked" "$open")
 }
 
+in_quotes() { printf '"%s"' "$(one_line "$1" | sed 's/[\\"$`]/\\&/g')"; }
+needs_parts() {
+  local front=$1 unit=$2 n=""
+  shift 2
+  if [ $# -eq 3 ] || [[ $1 =~ ^[0-9]+$ ]]; then n="$1 "; shift; fi
+  die 2 "not asked, a question has parts now. Fill each <...>: sin-flow-front question $front $unit $n$(in_quotes "$1") --about $(in_quotes "${2:-<what the user of the product sees, and why it matters now>}")" \
+    '--decide "<what he decides, in one sentence>" --option "<one way: what it changes>" --option "<the other way: what it changes>" --pick "<your option, and why>" --checked "<the read that can prove your pick wrong, its scope and its result>"'
+}
+
 cmd_question() {
-  local words=() front unit n=- short text="" q i parts=0
+  local words=() front unit n=- short text="" q i
   while [ $# -gt 0 ]; do
-    case "$1" in --about | --decide | --option | --pick | --checked | --open) parts=1; break ;; *) words+=("$1"); shift ;; esac
+    case "$1" in --about | --decide | --option | --pick | --checked | --open) break ;; *) words+=("$1"); shift ;; esac
   done
-  [ "${#words[@]}" -eq $((4 - parts)) ] || [ "${#words[@]}" -eq $((5 - parts)) ] || usage
+  case "$#:${#words[@]}" in 0:[45] | [1-9]*:[34]) ;; *) usage ;; esac
   front=${words[0]} unit=${words[1]} i=2
-  if [ "${#words[@]}" -eq $((5 - parts)) ]; then n=${words[2]}; i=3; fi
+  need_front "$front"
+  only_coord "$front"
+  [ $# -gt 0 ] || needs_parts "${words[@]}"
+  if [ "${#words[@]}" -eq 4 ]; then n=${words[2]}; i=3; fi
   short=$(one_line "${words[$i]}")
-  [ "$parts" = 1 ] || text=${words[$((i + 1))]}
   for ((i = 1; i <= $#; i += 2)); do
     case "${!i}" in --about | --decide | --option | --pick | --checked | --open) ;; *) usage ;; esac
     [ "$i" -lt $# ] || usage
   done
-  need_front "$front"
-  only_coord "$front"
   [ "$unit" = - ] || need_unit "$front" "$unit"
   [ "$n" = - ] || [ -n "$(tget "$front" mail.tsv "$n" n)" ] || die 1 "no mail row $n"
   [ -n "$short" ] && [ ${#short} -le 40 ] || die 2 "the short name of a question has 1 to 40 characters: '$short'"
-  [ "$parts" = 0 ] || question_block "$front" "$@"
+  question_block "$front" "$@"
   need_table "$front" questions.tsv "$questions_header"
   lock "$front"
   q=$(next_question "$front")
@@ -169,7 +181,7 @@ cmd_question() {
   render_questions "$front"
   unlock
   echo "$q: $short · $fronts/$front/questions.md"
-  [ "$parts" = 0 ] || printf 'Send the owner this block as it is:\n\n**%s**\n\n%s\n' "$short" "$text"
+  printf 'Send the owner this block as it is:\n\n**%s**\n\n%s\n' "$short" "$text"
 }
 
 next_question() { awk 'END { print "q" NR }' "$fronts/$1/questions.tsv"; }

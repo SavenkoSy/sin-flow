@@ -50,10 +50,12 @@ cmd_pick() {
 }
 
 answer_pick() {
-  local front=$1 q=$2 who=$3 took=$4 text=$5 line name file=""
+  local front=$1 q=$2 who=$3 took=$4 text=$5 line name newest file=""
   line=$(awk -F'\t' -v q="$q" '$1 == q' "$fronts/$front/questions.tsv")
   name=$(cut -f3 <<<"$line")
   name=${name#pick:}
+  newest=$(pick_row "$front" "$name" | cut -f1)
+  [ "$q" = "$newest" ] || die 1 "$q is an old question of pick:$name, the newest is $newest"
   case "$took" in
     none) ;;
     "" | 0* | *[!0-9]*) die 2 "$q is a pick: add --took <number> for the one that he took, or --took none" ;;

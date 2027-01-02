@@ -13,9 +13,24 @@ write_brief() {
   {
     printf 'Start the skill `sin-flow:%s` with the Skill tool. Arguments: `%s`. You work under the coordinator of the front `%s` as the unit `%s`. Read `%s/skills/coordinator/reference/worker.md` first and follow it.\n' \
       "$stage" "${args:-none}" "$front" "$unit" "$plugin"
-    pick_brief "$front" "$(uget "$front" "$unit" after)"
-    [ -z "$late" ] || cut -f2- <<<"$late"
+    user_words "$front" "$unit"
   } > "$brief"
+}
+user_words() {
+  pick_brief "$1" "$(uget "$1" "$2" after)"
+  [ -z "$late" ] || cut -f2- <<<"$late"
+}
+cloud_words() {
+  local more
+  late=$(late_answers "$front" "$unit")
+  more=$(one_line "$(user_words "$front" "$unit")")
+  [ -z "$more" ] || hargs+=("$more")
+}
+cloud_opened() {
+  printf '%s\n' "$out"
+  uset "$front" "$unit" state live title "$name"
+  case "$out" in "already: "* | *$'\n'"already: "*) ;; *) late_given "$front" ;; esac
+  claim_cards "$front" "$unit" || true
 }
 late_given() {
   local n

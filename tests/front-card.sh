@@ -177,8 +177,10 @@ cat > "$scratch/adapter" <<'STUB'
 #!/usr/bin/env bash
 printf 'adapter %s\n' "$*" >> "$CALLS"
 case "$1" in
-  supports) printf 'assign\nstatus\n' ;;
-  read) printf '[{"n":"AB-1","s":"Todo","a":[]},{"n":5,"s":"Todo","a":["colleague"]},{"n":6,"s":"Todo","a":["me"],"u":"https://t.test/6"}]' ;;
+  supports) [ ! -f "$BOARD/no-supports" ] || { echo "no session" >&2; exit 1; }; printf 'assign\nstatus\n' ;;
+  read) [ ! -f "$BOARD/no-read" ] || { printf 'HTTP 401\nsign in again\n' >&2; exit 1; }
+    [ ! -f "$BOARD/rows" ] || { cat "$BOARD/rows"; exit 0; }
+    printf '[{"n":"AB-1","s":"Todo","a":[]},{"n":5,"s":"Todo","a":["colleague"]},{"n":6,"s":"Todo","a":["me"],"u":"https://t.test/6"}]' ;;
 esac
 STUB
 chmod +x "$scratch/adapter"
@@ -200,6 +202,37 @@ head_of "ticket: https://t.test/6"
 begin
 opens
 eq "case 7: mine" "$(count 'adapter write assign') $(count 'adapter write status demo 6 In progress')" "0 1"
+case_done
+
+echo '{"owner":"me","scope":{"statuses":["Todo","In progress","QA"]}}' > "$FLOW_HOME/profiles/demo/board/state.json"
+row() {
+  begin gh-5
+  printf '[{"n":5,"s":"%s","a":[%s]}]' "$1" "$2" > "$BOARD/rows"
+  opens
+}
+row QA ""
+eq "case 8: a later column stays: $out" "$(count 'adapter write assign demo 5 me') $(count 'adapter write status')" "1 0"
+has "case 8: it says so" "$out" "card: #5 is yours now, and it stays in QA"
+row Todo ""
+eq "case 8: an earlier column moves" "$(count 'adapter write status demo 5 In progress')" 1
+row "In Progress" '"colleague"'
+eq "case 8: a colleague works on it" "$(count 'adapter write')" 0
+has "case 8: the line" "$out" "held: #5 by colleague"
+row "In Progress" '"me"'
+eq "case 8: a ticket that is right already" "$(count 'adapter write') $(grep -c card: <<<"$out" || true)" "0 0"
+case_done
+
+for call in no-read no-supports; do
+  begin gh-5
+  touch "$BOARD/$call"
+  opens
+  eq "case 9: $call does not stop the start" "$rc $(cellof "fc$n" u state) $(count 'adapter write')" "0 live 0"
+  eq "case 9: $call: one line" "$(grep card: <<<"$out")" "card: not read: $([ "$call" = no-read ] && echo "HTTP 401" || echo "no session")"
+done
+begin gh-5
+echo "<html>" > "$BOARD/rows"
+opens
+has "case 9: an answer that is no list" "$out" "card: not read: "
 case_done
 
 echo "front-card: $cases cases ok"

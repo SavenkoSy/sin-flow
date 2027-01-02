@@ -78,6 +78,10 @@ sets fw u1 state live pr -
 printf '{"ok":true,"result":{"terminals":[]}}' > "$FAKE/terminal-list.json"
 run co wait fw
 has "case 2: a tab that only the list does not have is no news" "$out" "no news"
+printf '{"ok":false,"error":{"code":"runtime_error","message":"busy"}}' > "$FAKE/terminal-show.json"
+echo 1 > "$FAKE/terminal-show.rc"
+run co wait fw
+has "case 2: a busy Orca is no dead tab" "$out" "no news"
 printf '{"ok":false,"error":{"code":"terminal_not_found","message":"no such tab"}}' > "$FAKE/terminal-show.json"
 echo 1 > "$FAKE/terminal-show.rc"
 run co wait fw
@@ -154,6 +158,9 @@ worker fn u1 report blocked "ui https://github.com/a/b/pull/7" >/dev/null
 eq "case 5: a blocked report with a PR" "$(cellof fn u1 state)" pr
 worker fn u1 report done "the two comments have an answer" >/dev/null
 eq "case 5: a later report with no link keeps the PR in sight" "$(cellof fn u1 state)" pr
+sets fn u1 state live
+worker fn u1 report done "the two comments have an answer" >/dev/null
+eq "case 5: the same after a new tab" "$(cellof fn u1 state) $(cellof fn u1 pr)" "pr https://github.com/a/b/pull/7"
 worker fn u1 report done "merged abcdef1234 https://github.com/a/b/pull/7" >/dev/null
 eq "case 5: merged" "$(cellof fn u1 state)" merged
 worker fn u1 report done "one more line" >/dev/null

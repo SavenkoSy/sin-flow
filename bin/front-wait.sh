@@ -114,8 +114,8 @@ report_state() {
   [ -z "$pr" ] || [ "$stage" != exec ] || uset "$front" "$unit" pr "$pr"
   ! awk -F'\t' -v u="$unit" 'NR > 1 && $3 == u && $4 == "next" && $9 == "open" { f = 1 } END { exit !f }' "$fronts/$front/mail.tsv" || return 0
   if [[ $text =~ ^merged\ [0-9a-f]{7,40} ]]; then uset "$front" "$unit" state merged
-  elif [ -n "$pr" ] && [ "$stage" = exec ]; then uset "$front" "$unit" state pr
-  elif [ "$kind" = "done" ] && { [ "$stage" != exec ] || [ "$(uget "$front" "$unit" pr)" = - ]; }; then uset "$front" "$unit" state "done"; fi
+  elif [ "$stage" = exec ] && { [ -n "$pr" ] || { [ "$kind" = "done" ] && [ "$(uget "$front" "$unit" pr)" != - ]; }; }; then uset "$front" "$unit" state pr
+  elif [ "$kind" = "done" ]; then uset "$front" "$unit" state "done"; fi
 }
 
 cmd_next() {

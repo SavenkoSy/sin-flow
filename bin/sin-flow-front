@@ -390,12 +390,11 @@ cmd_open() {
   open_args
 
   if [ "$place" = cloud ]; then
+    cloud_words
     [ ! -f "$d/account" ] || echo "account: $(account_name "$(cat "$d/account")") does not apply to a cloud session"
     out=$(sin-flow-handoff "${hargs[@]}" 2>&1) || rc=$?
     if [ "$rc" -eq 0 ]; then
-      printf '%s\n' "$out"
-      uset "$front" "$unit" state live title "$name"
-      claim_cards "$front" "$unit" || true
+      cloud_opened
       return 0
     fi
     grep -E '^(RETURNED |--place cloud: )' <<<"$out" || { printf '%s\n' "$out"; exit 4; }

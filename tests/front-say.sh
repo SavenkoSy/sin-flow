@@ -14,8 +14,8 @@ tool() { jq -cn '{type: "user", message: {content: [{type: "tool_result", conten
 queued() { jq -cn --arg t "$1" '{type: "attachment", attachment: {type: "queued_command", commandMode: "prompt", origin: {kind: "human"}, prompt: $t}}' >> "$talk"; }
 stop() {
   rc=0
-  out=$(jq -cn --arg m "$1" --arg t "$talk" --argjson more "${2:-"{}"}" '{session_id: "s1", hook_event_name: "Stop", stop_hook_active: false, transcript_path: $t, last_assistant_message: $m} + $more' |
-    ORCA_TERMINAL_HANDLE="${3:-term_coord}" CLAUDE_PLUGIN_ROOT="$root" /bin/bash "$root/hooks/scripts/front-say.sh" 2>&1) || rc=$?
+  jq -cn --arg m "$1" --arg t "$talk" --argjson more "${2:-"{}"}" '{session_id: "s1", hook_event_name: "Stop", stop_hook_active: false, transcript_path: $t, last_assistant_message: $m} + $more' > "$scratch/input"
+  out=$(ORCA_TERMINAL_HANDLE="${3:-term_coord}" CLAUDE_PLUGIN_ROOT="$root" /bin/bash "$root/hooks/scripts/front-say.sh" 2>&1 < "$scratch/input") || rc=$?
 }
 quiet() { eq "$1: exit 0" "$rc" 0; eq "$1: no text" "$out" ""; }
 goes_on() { eq "$1: exit 0" "$rc" 0; eq "$1: the turn goes on" "$(jq -r .decision <<<"$out")" block; has "$1: the reason" "$(jq -r .reason <<<"$out")" "$2"; }
@@ -72,12 +72,31 @@ quiet "case 4: the printed block"
 stop "$(printf '**release of the list**\n\nToday or Monday?')"
 quiet "case 4: a question with its row"
 mk fs-two
-co question fs-two - "Name of the page" "Homes or Houses?" >/dev/null
+since() {
+  printf '%s\t%s\n' "$(cut -f1,2 "$FLOW_HOME/fronts/fs/coordinator")" "$1" > "$scratch/bound"
+  cp "$scratch/bound" "$FLOW_HOME/fronts/fs/coordinator"
+}
+since 2026-01-01T00:00:00Z
+co question fs-two - "Name of the page" --about "The page is ready." --decide "Which name?" --option "Homes: warm" --option "Houses: exact" --pick "Homes, warm" --checked "stage, 3 pages, 0 with Houses" >/dev/null
 stop "Name of the page: Homes or Houses?"
 quiet "case 4: a row of another front of this tab"
 co answer fs q1 owner "today" >/dev/null
 stop "$(printf '**release of the list**\n\nToday or Monday?')"
 goes_on "case 4: an answered question has no open row" "has no row"
+has "case 4: the newest front of this tab" "$(jq -r .reason <<<"$out")" "sin-flow-front question fs-two <unit|->"
+since 2999-01-01T00:00:00Z
+stop "Do we release it today?"
+has "case 4: the order of the names does not count" "$(jq -r .reason <<<"$out")" "sin-flow-front question fs <unit|->"
+case_done
+
+news
+CLAUDE_CODE_REMOTE=true stop "Do we release it today?"
+quiet "case 6: a cloud session"
+jq -cn '[range(1500)] | map("x" * 1000) | .[] | {type: "user", message: {content: [{type: "tool_result", content: .}]}}' >> "$talk"
+[ "$(wc -c < "$talk")" -gt 1500000 ] || fail "case 6: the turn is short"
+stop "Do we release it today?"
+goes_on "case 6: a long turn" "has no row"
+jq -e '[.hooks.Stop[].hooks[].command | select(contains("/hooks/scripts/front-say.sh"))] | length == 1' "$root/hooks/hooks.json" >/dev/null || fail "case 6: the manifest has no front-say.sh"
 case_done
 
 owner "ok"

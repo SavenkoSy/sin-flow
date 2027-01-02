@@ -70,10 +70,18 @@ case_done
 begin
 sets "$ft" u1 place cloud
 co answer "$ft" 1 owner "Find" >/dev/null
-sets "$ft" u1 state planned stage exec
+sets "$ft" u1 state planned stage exec target /p/seed.md extra -
+clear
+printf 'already: a cloud session works on demo 12-3 since today\n' > "$FAKE/handoff.out"
 run co open "$ft" u1
-eq "case 4: a cloud unit has no brief, so the row stays" "$rc $(mailcell "$ft" 1 state)" "0 answered-unsent"
+eq "case 4: a session that runs already did not get it, so the row stays" "$rc $(mailcell "$ft" 1 state)" "0 answered-unsent"
 has "case 4: in the inbox" "$(co inbox "$ft")" "answered-unsent"
+sets "$ft" u1 state planned
+rm "$FAKE/handoff.out"
+clear
+run co open "$ft" u1
+has "case 4: the cloud session gets the late answer: $out" "$(grep '^handoff ' "$CALLS")" "sin-flow:exec /p/seed.md An answer that came after the hand-off. It replaces the default in the file: Which name does the button have? Search or Find → Find"
+eq "case 4: then it is answered" "$rc $(mailcell "$ft" 1 state)" "0 answered"
 case_done
 
 begin

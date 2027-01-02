@@ -86,6 +86,11 @@ co pick fp new-year "Which look does the article get?" "$scratch/looks/window.pn
 eq "case 5: a newer drawing takes the place of the open one" "$(qcell q2 7) $(qcell q2 8) $(qcell q3 7)" "answered replaced by q3 open"
 run co answer fp q3 owner "the kitchen, with snow" --took 2
 eq "case 5: exit: $out" "$rc" 0
+run co answer fp q2 owner "no, the window" --took 1
+eq "case 5: an answer to an old drawing" "$rc" 1
+has "case 5: the newer question is named" "$out" "q2 is an old question of pick:new-year, the newest is q3"
+eq "case 5: the old row stays" "$(qcell q2 8)" "replaced by q3"
+run co answer fp q3 owner "the kitchen, with snow" --took 2
 has "case 5: the file is named" "$out" "picked q3: 2, $scratch/looks/kitchen one.png"
 eq "case 5: the row" "$(qcell q3 7) $(qcell q3 8)" "answered took 2 · the kitchen, with snow"
 grep -qE '^- [0-9-]+ [0-9:]+ UTC\. The owner, on new year, he took 2 \(.*/kitchen one\.png\): "the kitchen, with snow"$' "$d/front.md" || fail "case 5: no decision line: $(cat "$d/front.md")"
@@ -95,7 +100,17 @@ eq "case 5: the unit opens: $out" "$rc $(cellof fp page state)" "0 live"
 has "case 5: its brief has the pick" "$(cat "$d/briefs/page-exec.txt")" "The user picked this look: $scratch/looks/kitchen one.png. The words of the user: \"the kitchen, with snow\"."
 case_done
 
-co question fp - "day" "Monday?" >/dev/null
+printf '#!/usr/bin/env bash\n[ "$1" != place ] || printf "cloud\\texec is a cloud stage\\n"\n' > "$scratch/stub/sin-flow-cloud"
+co add fp story demo - exec /work/app auto pick:new-year app/c >/dev/null
+eq "case 5: a unit with a pick runs where its file is" "$(cellof fp story place)" local
+co add fp film demo - exec /work/app cloud pick:new-year app/d /p/plan.md >/dev/null
+clear
+run co open fp film
+eq "case 5: a place that the coordinator named: $out" "$rc $(cellof fp film state)" "0 live"
+has "case 5: the cloud session gets the pick" "$(grep '^handoff ' "$CALLS")" "sin-flow:exec /p/plan.md The user picked this look: $scratch/looks/kitchen one.png. The words of the user: \"the kitchen, with snow\"."
+case_done
+
+co question fp - "day" --about "The page is ready." --decide "Which day?" --option "Monday: a calm start" --option "Friday: more readers" --pick "Monday, calm" --checked "the plan, 2 days free" >/dev/null
 run co answer fp q4 owner --took 1 "Monday"
 eq "case 6: a plain question takes no number" "$rc" 2
 run co answer fp q4 owner "Monday"
