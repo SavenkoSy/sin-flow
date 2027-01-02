@@ -1,6 +1,6 @@
 # sin-flow
 
-A Claude Code plugin: the ticket-to-PR flow as skills, agents, hooks and CLIs.
+A Claude Code plugin: a coordinator and the stages of the flow as skills, agents, hooks and CLIs.
 
 - The scripts in `bin/` are on the Bash PATH while the plugin is enabled. Call the scripts in `bin/` by name.
 - Reference plugin files through `${CLAUDE_PLUGIN_ROOT}`.

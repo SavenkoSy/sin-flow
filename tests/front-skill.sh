@@ -118,8 +118,8 @@ for flag in $(grep -ohE 'sin-flow-handoff( [^ `]+)* --[a-z]+' "$skill" "$worker"
 done
 
 grep -qE '^\| `/sin-flow:coordinator` \|' "$root/README.md" && ok || fail "README.md misses the coordinator row"
-grep -E '"description": "Ticket-to-PR' "$root/.claude-plugin/plugin.json" | grep -qF 'coordinator' && ok || fail "plugin.json description misses coordinator"
-grep -E '"description": "Ticket-to-PR' "$root/.claude-plugin/marketplace.json" | grep -qF 'coordinator' && ok || fail "marketplace.json description misses coordinator"
+grep -E '"description": "One message in' "$root/.claude-plugin/plugin.json" | grep -qF 'coordinator' && ok || fail "plugin.json description misses coordinator"
+grep -E '"description": "One message in' "$root/.claude-plugin/marketplace.json" | grep -qF 'coordinator' && ok || fail "marketplace.json description misses coordinator"
 grep -E '^- `stage`:' "$root/skills/learning/SKILL.md" | grep -qF '`coordinator`' && ok || fail "learning stage list misses coordinator"
 
 echo "front-skill: $cases cases ok"
