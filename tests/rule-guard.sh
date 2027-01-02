@@ -81,13 +81,13 @@ for rule in plan-ask impl-suite never; do
 
   rm -f "$log"
   while IFS= read -r hook_input; do
-    out=$(printf '%s' "$hook_input" | bash "$guard")
+    out=$(bash "$guard" <<<"$hook_input")
     expect_eq "$rule off output" "" "$out"
   done <<<"$inputs"
   expect_eq "$rule off log" "0" "$(log_rows)"
 
   while IFS= read -r hook_input; do
-    out=$(printf '%s' "$hook_input" | env "$option=log" bash "$guard")
+    out=$(env "$option=log" bash "$guard" <<<"$hook_input")
     expect_eq "$rule log output" "" "$out"
   done <<<"$inputs"
   expect_eq "$rule log rows" "$marked" "$(log_rows)"
@@ -96,7 +96,7 @@ for rule in plan-ask impl-suite never; do
 
   rm -f "$log"
   while IFS= read -r hook_input; do
-    out=$(printf '%s' "$hook_input" | env "$option=block" bash "$guard")
+    out=$(env "$option=block" bash "$guard" <<<"$hook_input")
     expect_eq "$rule block decision" "deny" "$(jq -r '.hookSpecificOutput.permissionDecision' <<<"$out")"
     expect_eq "$rule block text" "$text" "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$out")"
   done <<<"$inputs"

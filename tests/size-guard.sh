@@ -161,8 +161,9 @@ denied "an empty size.skip denies a file that no glob skips" "$(SIZE_SKIP= run_a
 
 fresh; mkfile big.md 25000; stage
 nojq_err="$scratch/nojq.err"
-nojq_out=$(jq -cn --arg c "$repo" '{session_id: "s1", tool_name: "Bash", cwd: $c, tool_input: {command: "git commit -m x"}}' \
-  | env PATH="$scratch/nojq" CLAUDE_PLUGIN_ROOT="$plugin" "$(command -v bash)" "$plugin/hooks/scripts/size-guard.sh" 2>"$nojq_err")
+nojq_in="$scratch/nojq.json"
+jq -cn --arg c "$repo" '{session_id: "s1", tool_name: "Bash", cwd: $c, tool_input: {command: "git commit -m x"}}' > "$nojq_in"
+nojq_out=$(env PATH="$scratch/nojq" CLAUDE_PLUGIN_ROOT="$plugin" "$(command -v bash)" "$plugin/hooks/scripts/size-guard.sh" <"$nojq_in" 2>"$nojq_err")
 allowed "jq is not on PATH" "$nojq_out"
 eq "jq is not on PATH: no command runs and nothing is printed to stderr" "" "$(cat "$nojq_err")"
 
